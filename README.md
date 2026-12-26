@@ -9,6 +9,7 @@
 > - **iPhone / iPad（Safari 2 步安装）**：
 >   1. 使用 **Safari** 打开 `https://pengzuhao.github.io/openDict/`，点击底部工具栏的 **「分享」** 按钮（带向上箭头的方框）；
 >   2. 向下滑动点击 **「添加到主屏幕」** → 右上角 **「添加」**，即可像原生 App 一样从桌面全屏启动并离线背词。
+>   - 详细图文操作、AI 私密激活、数据防丢与云同步恢复请见：[iPhone 完整使用指南（docs/IPHONE_USER_GUIDE.md）](./docs/IPHONE_USER_GUIDE.md)
 > - **Android（Chrome / Edge）**：打开链接后点击页面顶部的 **「安装到桌面」** 提示，或浏览器菜单中的 **「安装应用」** 即可。
 
 - **零账号、零订阅**：词库、学习进度、生词本与 AI 缓存全部存储在本地 IndexedDB（Dexie），无需注册即可离线学习。
