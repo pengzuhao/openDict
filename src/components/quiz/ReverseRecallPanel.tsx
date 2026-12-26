@@ -1,0 +1,511 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  ArrowRight,
+  BookmarkCheck,
+  BookmarkPlus,
+  CheckCircle2,
+  HelpCircle,
+  RotateCcw,
+  Volume2,
+  XCircle,
+} from 'lucide-react';
+import { db, saveQuizSession } from '../../db';
+import { playWordAudio } from '../../core/audio';
+import { buildChapterSummaries, recordWordReview } from '../../core/srs';
+import { diffSpelling, getProgressiveHint, type SpellingCharDiff } from '../../core/clozeEngine';
+import type {
+  AccentType,
+  AiCacheEntry,
+  WordEntry,
+  WordParaphrasePayload,
+} from '../../types';
+import { PosBadge } from '../word/PosBadge';
+
+type RecallSource = 'chapter' | 'wordbook' | 'highfreq';
+
+interface ReverseRecallPanelProps {
+  words: WordEntry[];
+  initialChapter?: number;
+  defaultAccent: AccentType;
+}
+
+function maskTargetInText(text: string, targetWord: string): string {
+  if (!text || !targetWord) return text;
+  const escaped = targetWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`\\b${escaped}\\w*`, 'gi'), '____');
+}
+
+export function ReverseRecallPanel({
+  words,
+  initialChapter,
+  defaultAccent,
+}: ReverseRecallPanelProps) {
+  const chapters = useMemo(() => buildChapterSummaries(words), [words]);
+  const [source, setSource] = useState<RecallSource>('chapter');
+  const [selectedChapter, setSelectedChapter] = useState<number>(initialChapter ?? 1);
+
+  const [sessionQueue, setSessionQueue] = useState<WordEntry[]>([]);
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [inputVal, setInputVal] = useState('');
+  const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
+  const [checkedResult, setCheckedResult] = useState<{
+    isCorrect: boolean;
+    chars: SpellingCharDiff[];
+  } | null>(null);
+  const [correctCount, setCorrectCount] = useState(0);
+  const [wrongWordIds, setWrongWordIds] = useState<string[]>([]);
+  const [addedToBookIds, setAddedToBookIds] = useState<Record<string, boolean>>({});
+  const [isFinished, setIsFinished] = useState(false);
+
+  const startedAtRef = useRef<number>(Date.now());
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (initialChapter && initialChapter > 0) {
+      setSelectedChapter(initialChapter);
+    }
+  }, [initialChapter]);
+
+  // Load cached paraphrases so we can show Basic -> Band 7-8+ upgrade prompts when available
+  const paraphraseCacheMap =
+    useLiveQuery(async () => {
+      const entries = (await db.aiCache
+        .where('type')
+        .equals('word_paraphrase')
+        .toArray()) as AiCacheEntry<WordParaphrasePayload>[];
+      const map = new Map<string, WordParaphrasePayload>();
+      for (const entry of entries) {
+        if (entry.isActive || !map.has(entry.targetKey)) {
+          map.set(entry.targetKey, entry.payload);
+        }
+      }
+      return map;
+    }, []) ?? new Map<string, WordParaphrasePayload>();
+
+  const poolWords = useMemo(() => {
+    if (source === 'chapter') {
+      return words
+        .filter((w) => w.chapter === selectedChapter)
+        .sort((a, b) => a.orderInChapter - b.orderInChapter);
+    }
+    if (source === 'wordbook') {
+      return words.filter(
+        (w) => w.inWordbook && (w.bookStatus === 'forgot' || w.bookStatus === 'fuzzy'),
+      );
+    }
+    return words.filter((w) => w.isHighFreq);
+  }, [words, source, selectedChapter]);
+
+  useEffect(() => {
+    setSessionQueue(poolWords);
+    setCurrentIdx(0);
+    setInputVal('');
+    setHintLevel(0);
+    setCheckedResult(null);
+    setCorrectCount(0);
+    setWrongWordIds([]);
+    setAddedToBookIds({});
+    setIsFinished(false);
+    startedAtRef.current = Date.now();
+  }, [source, selectedChapter, poolWords.length]);
+
+  const currentWord = sessionQueue[currentIdx];
+  const currentParaphrase = currentWord ? paraphraseCacheMap.get(currentWord.id) : undefined;
+
+  const handleCheck = () => {
+    if (!currentWord || checkedResult) return;
+    const result = diffSpelling(inputVal, currentWord.word);
+    setCheckedResult(result);
+    if (result.isCorrect) {
+      setCorrectCount((c) => c + 1);
+    } else {
+      setWrongWordIds((prev) =>
+        prev.includes(currentWord.id) ? prev : [...prev, currentWord.id],
+      );
+    }
+  };
+
+  const handleAddWordbook = async (wordId: string) => {
+    await recordWordReview(wordId, 'forgot');
+    setAddedToBookIds((prev) => ({ ...prev, [wordId]: true }));
+  };
+
+  const handleNext = () => {
+    if (!currentWord) return;
+    const isLast = currentIdx + 1 >= sessionQueue.length;
+    if (isLast) {
+      setIsFinished(true);
+      const durationSec = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
+      void saveQuizSession({
+        id: `recall-${Date.now()}`,
+        mode: currentParaphrase?.basicSynonyms?.length ? 'reverse_paraphrase' : 'reverse_def',
+        chapter: source === 'chapter' ? selectedChapter : undefined,
+        totalCount: sessionQueue.length,
+        correctCount,
+        wrongWordIds,
+        durationSec,
+        createdAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    setCurrentIdx((i) => i + 1);
+    setInputVal('');
+    setHintLevel(0);
+    setCheckedResult(null);
+    // Focus synchronously inside user gesture so iOS WKWebView keeps keyboard open
+    inputRef.current?.focus();
+  };
+
+  const handleRestart = (onlyWrong = false) => {
+    const nextQueue = onlyWrong
+      ? sessionQueue.filter((w) => wrongWordIds.includes(w.id))
+      : poolWords;
+    setSessionQueue(nextQueue);
+    setCurrentIdx(0);
+    setInputVal('');
+    setHintLevel(0);
+    setCheckedResult(null);
+    setCorrectCount(0);
+    setWrongWordIds([]);
+    setAddedToBookIds({});
+    setIsFinished(false);
+    startedAtRef.current = Date.now();
+  };
+
+  const primaryMeaning = currentWord?.posMeanings[0];
+  const englishPrompt = primaryMeaning?.englishDef?.trim();
+  const basicSynonyms = currentParaphrase?.basicSynonyms ?? [];
+
+  return (
+    <div className="min-w-0 space-y-3">
+      {/* Source Selector */}
+      <div className="space-y-2.5 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-stone-100 p-1 dark:bg-slate-800/80">
+          {(
+            [
+              { id: 'chapter', label: '当前章节' },
+              { id: 'wordbook', label: '单词本错词' },
+              { id: 'highfreq', label: '高频词' },
+            ] as { id: RecallSource; label: string }[]
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              data-testid={`recall-source-${item.id}`}
+              onClick={() => setSource(item.id)}
+              className={`min-h-[44px] touch-manipulation rounded-lg px-2 text-xs font-semibold transition-all ${
+                source === item.id
+                  ? 'bg-white text-[#1E3A5F] shadow-xs dark:bg-slate-900 dark:text-blue-300'
+                  : 'text-stone-600 hover:text-stone-900 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {source === 'chapter' && (
+          <select
+            aria-label="释义反推章节"
+            value={selectedChapter}
+            onChange={(e) => setSelectedChapter(Number(e.target.value))}
+            className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-[#F7F5F0]/70 px-3 text-base font-semibold text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          >
+            {chapters.map((ch) => (
+              <option key={ch.chapter} value={ch.chapter}>
+                {`Ch.${ch.chapter} · ${ch.title}（${ch.total}词）`}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Main Recall Card */}
+      {sessionQueue.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center dark:border-slate-700 dark:bg-[#1B1F23]">
+          <p className="text-sm font-semibold text-stone-800 dark:text-slate-200">
+            当前词源暂无可练习词条
+          </p>
+          <p className="mt-1 text-xs text-stone-500 dark:text-slate-400">
+            {source === 'wordbook'
+              ? '单词本目前暂无「忘记 / 模糊」待巩固词条，先去「今日背词」标记生词，或切换到「当前章节」练习。'
+              : '请切换其他章节或词源。'}
+          </p>
+        </div>
+      ) : isFinished ? (
+        <div
+          data-testid="recall-summary"
+          className="space-y-4 rounded-2xl border border-stone-200/90 bg-white p-5 text-center shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]"
+        >
+          <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-600 dark:text-emerald-400" />
+          <div>
+            <h3 className="text-lg font-bold text-stone-900 dark:text-slate-100">本轮释义反推完成</h3>
+            <p className="mt-1 text-sm text-stone-600 dark:text-slate-300">
+              准确反推{' '}
+              <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                {correctCount}
+              </span>{' '}
+              / {sessionQueue.length} 词（正确率{' '}
+              {Math.round((correctCount / Math.max(1, sessionQueue.length)) * 100)}%）
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {wrongWordIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleRestart(true)}
+                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white hover:bg-[#162d4a] dark:bg-blue-700"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>重练 {wrongWordIds.length} 个未命中词</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleRestart(false)}
+              className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 text-xs font-semibold text-stone-800 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>再来一轮</span>
+            </button>
+          </div>
+        </div>
+      ) : currentWord ? (
+        <div className="space-y-4 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+          {/* Progress */}
+          <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-slate-400">
+            <span className="font-semibold text-stone-800 dark:text-slate-200">
+              第 {currentIdx + 1} / {sessionQueue.length} 题
+            </span>
+            <span>
+              已命中 <strong className="text-emerald-700 dark:text-emerald-400">{correctCount}</strong> 词
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-slate-800">
+            <div
+              className="h-full rounded-full bg-[#1E3A5F] transition-all dark:bg-blue-500"
+              style={{ width: `${((currentIdx + 1) / sessionQueue.length) * 100}%` }}
+            />
+          </div>
+
+          {/* Prompt Box */}
+          <div className="space-y-2.5 rounded-xl bg-[#F7F5F0] p-4 dark:bg-slate-800/60">
+            {/* POS Hint & Grammar pattern */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                目标词性：
+              </span>
+              {currentWord.pos.map((tag) => (
+                <PosBadge key={tag} pos={tag} size="sm" />
+              ))}
+              {primaryMeaning?.pattern && (
+                <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] text-[#1E3A5F] break-words ring-1 ring-stone-200 dark:bg-slate-900 dark:text-blue-300 dark:ring-slate-700">
+                  {maskTargetInText(primaryMeaning.pattern, currentWord.word)}
+                </span>
+              )}
+            </div>
+
+            {/* English definition prompt */}
+            {englishPrompt ? (
+              <div className="space-y-1">
+                <p className="text-[11px] font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+                  英文释义反推（Band 7–8+ 目标词）
+                </p>
+                <p className="font-oxford text-[15px] leading-relaxed font-medium text-stone-900 break-words dark:text-slate-100">
+                  {maskTargetInText(englishPrompt, currentWord.word)}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <p className="text-[11px] font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+                  中文释义反推
+                </p>
+                <p className="text-sm font-semibold text-stone-900 dark:text-slate-100">
+                  {currentWord.posMeanings.map((m) => `${m.pos} ${m.meaning}`).join('；')}
+                </p>
+              </div>
+            )}
+
+            {/* Basic synonym upgrade prompt if paraphrase cache exists */}
+            {basicSynonyms.length > 0 && (
+              <div className="border-t border-stone-200/80 pt-2 dark:border-slate-700/80">
+                <p className="mb-1 text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                  写作/阅读基础词升级提示：
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {basicSynonyms.map((syn, idx) => (
+                    <span
+                      key={`${syn}-${idx}`}
+                      className="rounded-lg bg-white px-2 py-0.5 text-xs font-medium text-stone-700 ring-1 ring-stone-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700"
+                    >
+                      {syn}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Progressive first-letter hint toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="btn-recall-hint"
+                onClick={() => setHintLevel((prev) => (prev === 0 ? 1 : prev === 1 ? 2 : 0))}
+                className="inline-flex min-h-[38px] touch-manipulation items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {hintLevel === 0
+                    ? '首字母提示'
+                    : hintLevel === 1
+                      ? '显示更多字母'
+                      : '隐藏提示'}
+                </span>
+              </button>
+
+              {hintLevel !== 0 && (
+                <span className="font-mono text-xs font-semibold text-[#1E3A5F] dark:text-blue-300">
+                  {getProgressiveHint(currentWord.word, currentWord.pos, hintLevel)}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Answer Input (readOnly on checked state keeps focus & Enter-to-next smooth) */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (checkedResult) {
+                handleNext();
+              } else {
+                handleCheck();
+              }
+            }}
+            className="space-y-2.5"
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              data-testid="recall-input"
+              value={inputVal}
+              onChange={(e) => {
+                if (!checkedResult) {
+                  setInputVal(e.target.value);
+                }
+              }}
+              readOnly={Boolean(checkedResult)}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="输入对应的雅思高分目标词，按 Enter 核对..."
+              className="min-h-[48px] w-full rounded-xl border border-stone-300 bg-white px-3.5 text-center font-mono text-base font-semibold tracking-wide text-stone-900 placeholder:font-sans placeholder:text-xs placeholder:font-normal placeholder:tracking-normal placeholder:text-stone-400 focus:border-[#1E3A5F] focus:outline-none read-only:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:read-only:bg-slate-800/60"
+            />
+
+            {!checkedResult ? (
+              <button
+                type="submit"
+                data-testid="btn-recall-check"
+                className="inline-flex min-h-[46px] w-full touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-sm font-semibold text-white hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>核对答案</span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                data-testid="btn-recall-next"
+                className="inline-flex min-h-[46px] w-full touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-sm font-semibold text-white hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+              >
+                <span>{currentIdx + 1 >= sessionQueue.length ? '查看本轮成绩' : '下一题（Enter）'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+          </form>
+
+          {/* Reveal Feedback */}
+          {checkedResult && (
+            <div
+              data-testid="recall-result"
+              className={`space-y-3 rounded-xl border p-3.5 ${
+                checkedResult.isCorrect
+                  ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/70 dark:bg-emerald-950/30'
+                  : 'border-rose-200 bg-rose-50/70 dark:border-rose-800/70 dark:bg-rose-950/30'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-sm font-bold">
+                  {checkedResult.isCorrect ? (
+                    <>
+                      <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
+                      <span className="text-emerald-800 dark:text-emerald-200">反推准确！</span>
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="h-4.5 w-4.5 text-rose-600 dark:text-rose-400" />
+                      <span className="text-rose-800 dark:text-rose-200">
+                        正确答案：{currentWord.word}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void playWordAudio(currentWord.word, defaultAccent)}
+                    aria-label="播放发音"
+                    className="inline-flex h-9 w-9 touch-manipulation items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-recall-wordbook"
+                    onClick={() => void handleAddWordbook(currentWord.id)}
+                    className={`inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold ${
+                      addedToBookIds[currentWord.id]
+                        ? 'border-emerald-300 bg-emerald-100/70 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200'
+                        : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200'
+                    }`}
+                  >
+                    {addedToBookIds[currentWord.id] ? (
+                      <>
+                        <BookmarkCheck className="h-3.5 w-3.5" />
+                        <span>已入单词本</span>
+                      </>
+                    ) : (
+                      <>
+                        <BookmarkPlus className="h-3.5 w-3.5" />
+                        <span>加入单词本</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Full POS Meanings */}
+              <div className="space-y-1 text-xs text-stone-700 dark:text-slate-300">
+                {currentWord.posMeanings.map((pm, idx) => (
+                  <p key={`${pm.pos}-${idx}`} className="leading-relaxed">
+                    <span className="mr-1.5 font-mono font-bold text-[#1E3A5F] dark:text-blue-300">
+                      {pm.pos}
+                    </span>
+                    <span className="font-medium">{pm.meaning}</span>
+                    {pm.pattern && (
+                      <span className="ml-1.5 font-mono text-[11px] text-amber-800 dark:text-amber-300">
+                        ({pm.pattern})
+                      </span>
+                    )}
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}

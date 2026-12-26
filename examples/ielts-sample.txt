@@ -1,0 +1,9 @@
+# OpenDict IELTS 示例词表（支持 Tab、竖线或行内多词性解析）
+ambiguous	adj.	模棱两可的，含糊不清的	Ambiguous exam rubrics often confuse candidates.
+bolster	vt.	加强，支撑，巩固	Public investment can bolster regional employment during recessions.
+coincide	vi.	同时发生；一致 (with)	The heatwave coincided with peak electricity demand.
+demographics	n.	人口统计数据，人口结构	Shifting demographics are reshaping national pension systems.
+endorse | vt. | 公开赞同，背书 | Medical associations endorsed the new school nutrition guidelines.
+impede | vt. | 阻碍，妨碍 | Poor transport links can impede rural economic development.
+mediate | vt.&vi. | 调解，斡旋 (between) | Independent councils often mediate disputes between tenants and landlords.
+subsequent | adj. | 随后的，后来的 | Subsequent studies confirmed the initial link between noise and sleep loss.

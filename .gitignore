@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.autopilot/
+.DS_Store
+*.local.json
+playwright-report/
+test-results/
+ios/
+android/
+coverage/
+.env
+.env.local

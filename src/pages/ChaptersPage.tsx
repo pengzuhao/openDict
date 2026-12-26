@@ -1,0 +1,532 @@
+import { useMemo, useState } from 'react';
+import {
+  BookOpen,
+  ChevronRight,
+  Flame,
+  Play,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
+import { AudioButton } from '../components/word/AudioButton';
+import {
+  BookStatusBadge,
+  PosBadge,
+  UsagePatternPill,
+} from '../components/word/PosBadge';
+import { WordDetailSheet } from '../components/word/WordDetailSheet';
+import { WordEditorModal } from '../components/word/WordEditorModal';
+import { buildChapterSummaries } from '../core/srs';
+import {
+  ALL_IELTS_TOPICS,
+  TOPIC_LABELS,
+  type AppSettings,
+  type IeltsTopic,
+  type PosTag,
+  type WordEntry,
+} from '../types';
+
+export interface ChaptersPageProps {
+  words: WordEntry[];
+  settings: AppSettings;
+  onStartChapterStudy: (chapter: number) => void;
+  onOpenChapterStory: (chapter: number) => void;
+  onNavigateSettings: () => void;
+}
+
+const PRIMARY_POS_FILTERS: Array<{ value: PosTag | 'all'; label: string }> = [
+  { value: 'all', label: '全部词性' },
+  { value: 'vt.', label: 'vt.' },
+  { value: 'vi.', label: 'vi.' },
+  { value: 'n.', label: 'n.' },
+  { value: 'adj.', label: 'adj.' },
+  { value: 'adv.', label: 'adv.' },
+  { value: 'prep.', label: 'prep.' },
+  { value: 'v.', label: 'v.' },
+  { value: 'phrase', label: 'phrase' },
+];
+
+const PAGE_BATCH_SIZE = 60;
+
+export function ChaptersPage({
+  words,
+  settings,
+  onStartChapterStudy,
+  onOpenChapterStory,
+  onNavigateSettings,
+}: ChaptersPageProps) {
+  const [selectedChapter, setSelectedChapter] = useState<number | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [posFilter, setPosFilter] = useState<PosTag | 'all'>('all');
+  const [highFreqOnly, setHighFreqOnly] = useState(false);
+  const [topicFilter, setTopicFilter] = useState<IeltsTopic | 'all'>('all');
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_BATCH_SIZE);
+
+  const [detailWordId, setDetailWordId] = useState<string | null>(null);
+  const [editorState, setEditorState] = useState<{
+    open: boolean;
+    word: WordEntry | null;
+  }>({ open: false, word: null });
+
+  const chapterSummaries = useMemo(() => buildChapterSummaries(words), [words]);
+
+  const detailWord = useMemo(
+    () => (detailWordId ? words.find((w) => w.id === detailWordId) ?? null : null),
+    [words, detailWordId],
+  );
+
+  const filteredWords = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return words
+      .filter((w) => {
+        if (selectedChapter !== 'all' && w.chapter !== selectedChapter) return false;
+        if (posFilter !== 'all' && !w.pos.includes(posFilter)) return false;
+        if (highFreqOnly && !w.isHighFreq) return false;
+        if (topicFilter !== 'all' && !w.topics.includes(topicFilter)) return false;
+        if (query) {
+          const hitWord = w.word.toLowerCase().includes(query);
+          const hitMeaning = w.posMeanings.some(
+            (m) =>
+              m.meaning.toLowerCase().includes(query) ||
+              (m.pattern?.toLowerCase().includes(query) ?? false) ||
+              (m.englishDef?.toLowerCase().includes(query) ?? false),
+          );
+          if (!hitWord && !hitMeaning) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.chapter !== b.chapter) return a.chapter - b.chapter;
+        if (a.orderInChapter !== b.orderInChapter) {
+          return a.orderInChapter - b.orderInChapter;
+        }
+        return a.word.localeCompare(b.word);
+      });
+  }, [words, selectedChapter, posFilter, highFreqOnly, topicFilter, searchQuery]);
+
+  const displayedWords = filteredWords.slice(0, visibleLimit);
+  const hasMore = filteredWords.length > visibleLimit;
+
+  const hasActiveFilters =
+    selectedChapter !== 'all' ||
+    posFilter !== 'all' ||
+    highFreqOnly ||
+    topicFilter !== 'all' ||
+    searchQuery.trim().length > 0;
+
+  const resetFilters = () => {
+    setSelectedChapter('all');
+    setPosFilter('all');
+    setHighFreqOnly(false);
+    setTopicFilter('all');
+    setSearchQuery('');
+    setVisibleLimit(PAGE_BATCH_SIZE);
+  };
+
+  return (
+    <div className="space-y-3.5" data-testid="chapters-page">
+      {/* Horizontal Scrollable Chapter Cards */}
+      <section className="min-w-0">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            章节进度（共 {chapterSummaries.length} 章 · {words.length} 词）
+          </h2>
+          {selectedChapter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedChapter('all');
+                setVisibleLimit(PAGE_BATCH_SIZE);
+              }}
+              className="text-xs font-semibold text-[var(--brand-ink)] hover:underline"
+            >
+              查看全部章节
+            </button>
+          )}
+        </div>
+
+        <div
+          className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1"
+          data-testid="chapter-cards-strip"
+        >
+          {/* All Chapters Summary Card */}
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedChapter('all');
+              setVisibleLimit(PAGE_BATCH_SIZE);
+            }}
+            data-testid="chapter-card-all"
+            className={`flex w-[142px] shrink-0 flex-col justify-between rounded-2xl border p-3 text-left transition-colors ${
+              selectedChapter === 'all'
+                ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)]/70'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]'
+            }`}
+          >
+            <div>
+              <span className="text-[11px] font-semibold text-[var(--ink-muted)]">全词库</span>
+              <p className="mt-0.5 text-sm font-bold text-[var(--ink-primary)]">全部章节</p>
+            </div>
+            <div className="mt-3 flex items-baseline justify-between text-xs text-[var(--ink-secondary)]">
+              <span>{words.length} 词</span>
+              <span>{chapterSummaries.length} 章</span>
+            </div>
+          </button>
+
+          {/* Individual Chapter Cards */}
+          {chapterSummaries.map((ch) => {
+            const isSelected = selectedChapter === ch.chapter;
+            const learnedCount = ch.total - ch.newCount;
+            const progressPct = ch.total > 0 ? Math.round((learnedCount / ch.total) * 100) : 0;
+            const statusMeta = ch.isCompleted
+              ? {
+                  label: '已完成',
+                  cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+                }
+              : learnedCount > 0
+                ? {
+                    label: '学习中',
+                    cls: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+                  }
+                : {
+                    label: '未开始',
+                    cls: 'bg-[var(--bg-subtle)] text-[var(--ink-muted)] border-[var(--border-hairline)]',
+                  };
+
+            return (
+              <div
+                key={ch.chapter}
+                data-testid={`chapter-card-${ch.chapter}`}
+                onClick={() => {
+                  setSelectedChapter(isSelected ? 'all' : ch.chapter);
+                  setVisibleLimit(PAGE_BATCH_SIZE);
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedChapter(isSelected ? 'all' : ch.chapter);
+                    setVisibleLimit(PAGE_BATCH_SIZE);
+                  }
+                }}
+                className={`flex w-[224px] shrink-0 cursor-pointer flex-col justify-between rounded-2xl border p-3 transition-colors ${
+                  isSelected
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)]/55'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-[var(--brand-ink)]">
+                      Ch.{ch.chapter}
+                    </span>
+                    <span
+                      className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.cls}`}
+                    >
+                      {statusMeta.label}
+                    </span>
+                  </div>
+                  <p className="mt-1 truncate text-sm font-semibold text-[var(--ink-primary)]">
+                    {ch.title}
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--brand-primary)]"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                    <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                      {learnedCount}/{ch.total}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onStartChapterStudy(ch.chapter);
+                    }}
+                    data-testid={`btn-start-chapter-${ch.chapter}`}
+                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--brand-primary)] px-2 text-xs font-semibold text-white hover:bg-[var(--brand-hover)]"
+                  >
+                    <Play className="h-3 w-3" />
+                    开始本章
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenChapterStory(ch.chapter);
+                    }}
+                    data-testid={`btn-story-chapter-${ch.chapter}`}
+                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
+                  >
+                    <BookOpen className="h-3 w-3" />
+                    本章故事
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Compact Filter Bar */}
+      <section className="space-y-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-xs">
+        {/* Search + Manual Add */}
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setVisibleLimit(PAGE_BATCH_SIZE);
+              }}
+              placeholder="搜索单词、中文释义或 vt./vi. 搭配..."
+              data-testid="chapters-search-input"
+              className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] pr-9 pl-9 text-base sm:text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="清空搜索"
+                className="absolute top-1/2 right-1.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setEditorState({ open: true, word: null })}
+            data-testid="btn-add-word"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl bg-[var(--brand-primary)] px-3 text-xs font-semibold text-white hover:bg-[var(--brand-hover)]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>新增</span>
+          </button>
+        </div>
+
+        {/* Horizontal POS Filter Pills */}
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5" data-testid="pos-filter-bar">
+          {PRIMARY_POS_FILTERS.map((item) => {
+            const active = posFilter === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => {
+                  setPosFilter(item.value);
+                  setVisibleLimit(PAGE_BATCH_SIZE);
+                }}
+                aria-pressed={active}
+                data-testid={`pos-filter-${item.value.replace('.', '')}`}
+                className={`min-h-[44px] shrink-0 rounded-xl border px-3 font-mono text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* High-Freq Toggle + Topic Selector + Count */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setHighFreqOnly((prev) => !prev);
+                setVisibleLimit(PAGE_BATCH_SIZE);
+              }}
+              aria-pressed={highFreqOnly}
+              data-testid="filter-high-freq"
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                highFreqOnly
+                  ? 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
+              }`}
+            >
+              <Flame className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              仅看高频
+            </button>
+
+            <select
+              aria-label="按雅思场景筛选"
+              value={topicFilter}
+              onChange={(e) => {
+                setTopicFilter(e.target.value as IeltsTopic | 'all');
+                setVisibleLimit(PAGE_BATCH_SIZE);
+              }}
+              data-testid="filter-topic"
+              className="min-h-[44px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 text-base sm:text-sm font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+            >
+              <option value="all">全部场景</option>
+              {ALL_IELTS_TOPICS.map((topic) => (
+                <option key={topic} value={topic}>
+                  {TOPIC_LABELS[topic]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+            <span data-testid="chapters-result-count">共 {filteredWords.length} 词</span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="font-semibold text-[var(--brand-ink)] hover:underline"
+              >
+                重置
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Word List */}
+      {displayedWords.length === 0 ? (
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-4 py-10 text-center">
+          <p className="text-sm font-medium text-[var(--ink-primary)]">没有符合当前筛选条件的词条</p>
+          <p className="mt-1 text-xs text-[var(--ink-muted)]">
+            可以清空关键词或放宽词性、高频与场景筛选条件
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-4 min-h-[44px] rounded-xl border border-[var(--border-strong)] px-4 text-xs font-semibold text-[var(--ink-primary)]"
+            >
+              清空全部筛选
+            </button>
+          )}
+        </div>
+      ) : (
+        <div
+          className="grid grid-cols-1 gap-2 md:grid-cols-1"
+          data-testid="chapters-word-list"
+        >
+          {displayedWords.map((word) => {
+            const firstMeaning = word.posMeanings[0];
+            const highlightedPattern = word.posMeanings.find(
+              (m) => (m.pos === 'vi.' || m.pos === 'vt.') && m.pattern,
+            );
+
+            return (
+              <div
+                key={word.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => setDetailWordId(word.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setDetailWordId(word.id);
+                  }
+                }}
+                data-testid={`word-row-${word.id}`}
+                className="flex cursor-pointer items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-3 transition-colors hover:border-[var(--border-strong)]"
+              >
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-oxford text-base font-bold text-[var(--ink-primary)]">
+                      {word.word}
+                    </span>
+                    {word.isHighFreq && (
+                      <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 text-[10px] font-semibold leading-none text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                        高频
+                      </span>
+                    )}
+                    <BookStatusBadge status={word.bookStatus} />
+                    <span className="font-mono text-[10px] text-[var(--ink-muted)]">
+                      Ch.{word.chapter}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {word.pos.length > 0 ? (
+                      word.pos.map((tag) => <PosBadge key={tag} pos={tag} size="xs" />)
+                    ) : (
+                      <span className="rounded border border-dashed border-amber-400 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
+                        待补全词性
+                      </span>
+                    )}
+                    {highlightedPattern?.pattern && (
+                      <UsagePatternPill
+                        pos={highlightedPattern.pos}
+                        pattern={highlightedPattern.pattern}
+                        compact
+                      />
+                    )}
+                  </div>
+
+                  {firstMeaning && (
+                    <p className="line-clamp-1 text-xs text-[var(--ink-secondary)]">
+                      {firstMeaning.meaning}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <AudioButton
+                    word={word.word}
+                    accent={settings.accent}
+                    showPhonetic={false}
+                    size="sm"
+                    stopPropagation
+                    testId={`row-audio-${word.id}`}
+                  />
+                  <ChevronRight className="h-4 w-4 text-[var(--ink-muted)]" />
+                </div>
+              </div>
+            );
+          })}
+
+          {hasMore && (
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((prev) => prev + PAGE_BATCH_SIZE)}
+              className="mt-1 min-h-[46px] w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"
+            >
+              加载更多词条（剩余 {filteredWords.length - visibleLimit} 词）
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Detail Sheet */}
+      <WordDetailSheet
+        word={detailWord}
+        preferredAccent={settings.accent}
+        showPhonetics={settings.showPhonetics}
+        onClose={() => setDetailWordId(null)}
+        onEdit={(w) => {
+          setDetailWordId(null);
+          setEditorState({ open: true, word: w });
+        }}
+        onOpenChapterStory={onOpenChapterStory}
+        onNavigateSettings={onNavigateSettings}
+      />
+
+      {/* Add / Edit Modal */}
+      <WordEditorModal
+        isOpen={editorState.open}
+        initialWord={editorState.word}
+        defaultChapter={typeof selectedChapter === 'number' ? selectedChapter : 1}
+        onClose={() => setEditorState({ open: false, word: null })}
+      />
+    </div>
+  );
+}
