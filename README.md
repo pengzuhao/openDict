@@ -87,8 +87,15 @@ pnpm dev --host
 ### 6. BYOK AI 主备自动容灾路由与私密加密激活链接
 
 - **主备自动容灾路由（零服务器、大陆直连免费额度）**：内置一键免费预设（推荐主通道 **魔搭 ModelScope** + 备用通道 **硅基流动 SiliconFlow 免费 Qwen**，同时支持 DeepSeek、Google Gemini 与本地免密 **Ollama**）。开启「限额/故障自动切换备用通道」后，主通道遇到 `429` 限额、`5xx` 或超时时浏览器自动无缝切至备用通道，并支持独立测试主/备连通性。
-- **AES-256-GCM `#cfg=` 私密激活链接（同步 iPhone / 好友设备免手敲 Key）**：在「设置 → BYOK AI 模型配置」点击「**生成私密激活链接**」，浏览器本地通过 PBKDF2-SHA256 + AES-256-GCM 将主备配置加密编码进 URL `#cfg=` 片段（`#` 井号后的内容按 HTTP 规范绝不发送给 GitHub Pages 服务器）。在 iPhone Safari 打开链接后，地址栏 `#cfg=` 密文立即被自动抹除，输入口令本地解密并存入 IndexedDB。
-- **隐私优先备份**：支持 CSV 导出与 JSON 全量备份；导出 JSON 时**默认自动剥离主通道与备用通道的 API Key**（仅在手动勾选时包含）。
+- **AES-256-GCM `#cfg=` 私密激活链接（同步 iPhone / 好友设备免手敲 Key）**：在「设置 → BYOK AI 模型配置」点击「**生成私密激活链接**」，浏览器本地通过 PBKDF2-SHA256 + AES-256-GCM 将主备配置（及可选的 GitHub 私有云同步配置）加密编码进 URL `#cfg=` 片段（`#` 井号后的内容按 HTTP 规范绝不发送给 GitHub Pages 服务器）。在 iPhone Safari 打开链接后，地址栏 `#cfg=` 密文立即被自动抹除，输入口令本地解密并存入 IndexedDB，支持解锁后一键从云端拉回全部学习进度。
+- **隐私优先备份**：支持 CSV 导出与 JSON 全量备份；导出 JSON 时**默认自动剥离主通道与备用通道的 API Key 以及 GitHub Token**（仅在手动勾选时包含）。
+
+### 7. GitHub 私有 Secret Gist 云同步（$0 免费 · 换机/清缓存防丢）
+
+- **零自建服务器、仅自己可见**：在「设置管理 → GitHub 私有 Gist 云同步」中填入仅勾选 `gist` 权限的 GitHub Personal Access Token (classic)，即可将词库、章节初学状态、生词本二次标记、SRS 进度、AI 缓存与抽查计划双向同步至严格私有的 Secret Gist（`public: false`）。
+- **绝对不上传密钥**：同步文件 `opendict-sync.json` 在上传前强制剔除所有 AI API Key 与 GitHub Token；采用基于时间戳的智能合并策略，避免多设备切换时覆盖更新的本地进度。
+- **持久化存储与无感自动同步**：启动时自动调用 `navigator.storage.persist()` 申请系统持久存储保护；开启自动同步后，背词完成 4 秒防抖静默同步，并在切后台（`visibilitychange`）时自动保底同步。
+- **v2 `#cfg=` 换机一键恢复**：生成加密激活链接时勾选「同时打包 GitHub 私有云同步」，在新手机解锁后直接点击「**立即从云端拉回全部数据**」，30 秒完成配置 + 进度全量迁移。
 
 ---
 

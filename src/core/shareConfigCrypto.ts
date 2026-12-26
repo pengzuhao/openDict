@@ -1,6 +1,12 @@
-import type { AiFallbackConfig, AiProviderConfig, AiProviderType } from '../types';
+import type {
+  AiFallbackConfig,
+  AiProviderConfig,
+  AiProviderType,
+  CloudSyncConfig,
+} from '../types';
 
-const FORMAT_VERSION = 1;
+const FORMAT_VERSION_V1 = 1;
+const FORMAT_VERSION_V2 = 2;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const MIN_CIPHERTEXT_BYTES = 16; // AES-GCM 128-bit authentication tag
@@ -8,6 +14,16 @@ const PBKDF2_ITERATIONS = 120_000;
 
 const DECRYPT_ERROR_MESSAGE = '解锁口令错误或激活链接已损坏，请核对后重试';
 const VALID_PROVIDERS = new Set<AiProviderType>(['openai_compatible', 'gemini', 'ollama']);
+
+export type ShareableCloudSyncConfig = Pick<
+  CloudSyncConfig,
+  'enabled' | 'provider' | 'token' | 'gistId' | 'autoSync'
+>;
+
+export interface EncryptedShareBundle {
+  ai: AiProviderConfig;
+  cloudSync?: ShareableCloudSyncConfig;
+}
 
 function getCryptoApi(): Crypto {
   const cryptoObj = globalThis.crypto;
@@ -163,6 +179,36 @@ function validateAndNormalizeAiConfig(raw: unknown): AiProviderConfig {
   return normalized;
 }
 
+function validateAndNormalizeShareCloudSync(raw: unknown): ShareableCloudSyncConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('激活链接中的云同步配置格式无效，已拒绝导入');
+  }
+  const obj = raw as Record<string, unknown>;
+  if (obj.provider !== 'github_gist') {
+    throw new Error('激活链接中的云同步服务商类型无效，已拒绝导入');
+  }
+  if (typeof obj.enabled !== 'boolean') {
+    throw new Error('激活链接中的云同步开关字段无效，已拒绝导入');
+  }
+  if (typeof obj.token !== 'string') {
+    throw new Error('激活链接中的云同步 Token 字段格式无效，已拒绝导入');
+  }
+  if (obj.gistId !== undefined && typeof obj.gistId !== 'string') {
+    throw new Error('激活链接中的 Gist ID 字段格式无效，已拒绝导入');
+  }
+  if (obj.autoSync !== undefined && typeof obj.autoSync !== 'boolean') {
+    throw new Error('激活链接中的自动同步开关字段无效，已拒绝导入');
+  }
+
+  return {
+    enabled: obj.enabled,
+    provider: 'github_gist',
+    token: obj.token.trim(),
+    gistId: typeof obj.gistId === 'string' ? obj.gistId.trim() : '',
+    autoSync: typeof obj.autoSync === 'boolean' ? obj.autoSync : true,
+  };
+}
+
 async function deriveAesKey(
   passphrase: string,
   salt: Uint8Array,
@@ -195,13 +241,9 @@ async function deriveAesKey(
   );
 }
 
-/**
- * Encrypt an `AiProviderConfig` (including optional `fallback`) using Web Crypto
- * PBKDF2-SHA256 (120,000 iterations) + AES-256-GCM into a compact URL-safe Base64url string.
- * Binary format: [version=1 (1B), salt (16B), iv (12B), ciphertext+tag].
- */
-export async function encryptAiConfigToHashPayload(
-  ai: AiProviderConfig,
+async function encryptJsonPayload(
+  versionByte: number,
+  data: unknown,
   passphrase: string,
 ): Promise<string> {
   const cleanPassphrase = passphrase.trim();
@@ -209,16 +251,14 @@ export async function encryptAiConfigToHashPayload(
     throw new Error('解锁口令至少需要 4 位字符，请设置更安全的口令');
   }
 
-  const sanitized = validateAndNormalizeAiConfig(ai);
   const cryptoObj = getCryptoApi();
-
   const salt = new Uint8Array(SALT_BYTES);
   const iv = new Uint8Array(IV_BYTES);
   cryptoObj.getRandomValues(salt);
   cryptoObj.getRandomValues(iv);
 
   const key = await deriveAesKey(cleanPassphrase, salt, ['encrypt']);
-  const plaintext = new TextEncoder().encode(JSON.stringify(sanitized));
+  const plaintext = new TextEncoder().encode(JSON.stringify(data));
 
   const cipherBuffer = await cryptoObj.subtle.encrypt(
     { name: 'AES-GCM', iv: new Uint8Array(iv) },
@@ -228,12 +268,134 @@ export async function encryptAiConfigToHashPayload(
   const ciphertext = new Uint8Array(cipherBuffer);
 
   const packed = new Uint8Array(1 + SALT_BYTES + IV_BYTES + ciphertext.byteLength);
-  packed[0] = FORMAT_VERSION;
+  packed[0] = versionByte;
   packed.set(salt, 1);
   packed.set(iv, 1 + SALT_BYTES);
   packed.set(ciphertext, 1 + SALT_BYTES + IV_BYTES);
 
   return bytesToBase64Url(packed);
+}
+
+async function decryptRawJsonPayload(payload: string, passphrase: string): Promise<unknown> {
+  const cleanPassphrase = passphrase.trim();
+  if (!cleanPassphrase) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  const packed = base64UrlToBytes(payload);
+  if (packed.length < 1 + SALT_BYTES + IV_BYTES + MIN_CIPHERTEXT_BYTES) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+  if (packed[0] !== FORMAT_VERSION_V1 && packed[0] !== FORMAT_VERSION_V2) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  const salt = packed.slice(1, 1 + SALT_BYTES);
+  const iv = packed.slice(1 + SALT_BYTES, 1 + SALT_BYTES + IV_BYTES);
+  const ciphertext = packed.slice(1 + SALT_BYTES + IV_BYTES);
+
+  const cryptoObj = getCryptoApi();
+  const key = await deriveAesKey(cleanPassphrase, salt, ['decrypt']);
+
+  let decryptedBuffer: ArrayBuffer;
+  try {
+    decryptedBuffer = await cryptoObj.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(iv) },
+      key,
+      new Uint8Array(ciphertext),
+    );
+  } catch {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  try {
+    const jsonText = new TextDecoder().decode(new Uint8Array(decryptedBuffer));
+    return JSON.parse(jsonText);
+  } catch {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+}
+
+/**
+ * Encrypt an `EncryptedShareBundle` (`ai` + optional `cloudSync`) using Web Crypto
+ * PBKDF2-SHA256 (120,000 iterations) + AES-256-GCM into a URL-safe Base64url string.
+ * Plaintext format: `{ v: 2, ai, cloudSync? }`.
+ */
+export async function encryptShareBundleToHashPayload(
+  bundle: EncryptedShareBundle,
+  passphrase: string,
+): Promise<string> {
+  if (!bundle || typeof bundle !== 'object') {
+    throw new Error('分享配置包格式无效');
+  }
+  const sanitizedAi = validateAndNormalizeAiConfig(bundle.ai);
+  const sanitizedCloudSync =
+    bundle.cloudSync !== undefined
+      ? validateAndNormalizeShareCloudSync(bundle.cloudSync)
+      : undefined;
+
+  const envelope: {
+    v: 2;
+    ai: AiProviderConfig;
+    cloudSync?: ShareableCloudSyncConfig;
+  } = {
+    v: 2,
+    ai: sanitizedAi,
+    ...(sanitizedCloudSync ? { cloudSync: sanitizedCloudSync } : {}),
+  };
+
+  return encryptJsonPayload(FORMAT_VERSION_V2, envelope, passphrase);
+}
+
+/**
+ * Decrypt and validate an `EncryptedShareBundle` from a Base64url `#cfg=` payload.
+ * Seamlessly accepts:
+ * - v2 envelope: `{ v: 2, ai, cloudSync? }`
+ * - v1 envelope: `{ v: 1, ai }`
+ * - legacy v1 raw `AiProviderConfig` JSON: `{ provider, baseUrl, apiKey, model, ... }`
+ */
+export async function decryptShareBundleFromHashPayload(
+  payload: string,
+  passphrase: string,
+): Promise<EncryptedShareBundle> {
+  const parsed = await decryptRawJsonPayload(payload, passphrase);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if ('v' in obj) {
+    if (obj.v === 1) {
+      const ai = validateAndNormalizeAiConfig(obj.ai);
+      return { ai };
+    }
+    if (obj.v === 2) {
+      const ai = validateAndNormalizeAiConfig(obj.ai);
+      const result: EncryptedShareBundle = { ai };
+      if (obj.cloudSync !== undefined && obj.cloudSync !== null) {
+        result.cloudSync = validateAndNormalizeShareCloudSync(obj.cloudSync);
+      }
+      return result;
+    }
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  // Legacy v1 raw AiProviderConfig payload
+  const ai = validateAndNormalizeAiConfig(parsed);
+  return { ai };
+}
+
+/**
+ * Encrypt an `AiProviderConfig` (including optional `fallback`) using Web Crypto
+ * PBKDF2-SHA256 (120,000 iterations) + AES-256-GCM into a compact URL-safe Base64url string.
+ * Binary format: [version=1 (1B), salt (16B), iv (12B), ciphertext+tag].
+ */
+export async function encryptAiConfigToHashPayload(
+  ai: AiProviderConfig,
+  passphrase: string,
+): Promise<string> {
+  const sanitized = validateAndNormalizeAiConfig(ai);
+  return encryptJsonPayload(FORMAT_VERSION_V1, sanitized, passphrase);
 }
 
 /**
@@ -267,51 +429,14 @@ export function extractEncryptedHashPayload(hash: string): string | null {
 /**
  * Decrypt and strictly validate an `AiProviderConfig` from a Base64url `#cfg=` payload.
  * Rejects wrong passphrases, tampered bytes, unsupported versions, and unsafe URLs.
+ * Backward-compatible with both v1 and v2 payloads.
  */
 export async function decryptAiConfigFromHashPayload(
   payload: string,
   passphrase: string,
 ): Promise<AiProviderConfig> {
-  const cleanPassphrase = passphrase.trim();
-  if (!cleanPassphrase) {
-    throw new Error(DECRYPT_ERROR_MESSAGE);
-  }
-
-  const packed = base64UrlToBytes(payload);
-  if (packed.length < 1 + SALT_BYTES + IV_BYTES + MIN_CIPHERTEXT_BYTES) {
-    throw new Error(DECRYPT_ERROR_MESSAGE);
-  }
-  if (packed[0] !== FORMAT_VERSION) {
-    throw new Error(DECRYPT_ERROR_MESSAGE);
-  }
-
-  const salt = packed.slice(1, 1 + SALT_BYTES);
-  const iv = packed.slice(1 + SALT_BYTES, 1 + SALT_BYTES + IV_BYTES);
-  const ciphertext = packed.slice(1 + SALT_BYTES + IV_BYTES);
-
-  const cryptoObj = getCryptoApi();
-  const key = await deriveAesKey(cleanPassphrase, salt, ['decrypt']);
-
-  let decryptedBuffer: ArrayBuffer;
-  try {
-    decryptedBuffer = await cryptoObj.subtle.decrypt(
-      { name: 'AES-GCM', iv: new Uint8Array(iv) },
-      key,
-      new Uint8Array(ciphertext),
-    );
-  } catch {
-    throw new Error(DECRYPT_ERROR_MESSAGE);
-  }
-
-  let parsed: unknown;
-  try {
-    const jsonText = new TextDecoder().decode(new Uint8Array(decryptedBuffer));
-    parsed = JSON.parse(jsonText);
-  } catch {
-    throw new Error(DECRYPT_ERROR_MESSAGE);
-  }
-
-  return validateAndNormalizeAiConfig(parsed);
+  const bundle = await decryptShareBundleFromHashPayload(payload, passphrase);
+  return bundle.ai;
 }
 
 /**

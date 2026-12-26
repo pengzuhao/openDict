@@ -12,17 +12,26 @@ import { AlertTriangle, RotateCw } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import { UnlockInviteModal } from './components/settings/EncryptedInviteModal';
 import { warmUpAudio } from './core/audio';
-import { extractEncryptedHashPayload } from './core/shareConfigCrypto';
+import {
+  extractEncryptedHashPayload,
+  type EncryptedShareBundle,
+} from './core/shareConfigCrypto';
 import { buildChapterSummaries } from './core/srs';
-import { db, DEFAULT_AI_FALLBACK_CONFIG, ensureSeedData } from './db';
+import {
+  db,
+  DEFAULT_AI_FALLBACK_CONFIG,
+  DEFAULT_CLOUD_SYNC_CONFIG,
+  ensureSeedData,
+} from './db';
 import { useAppSettings } from './hooks/useAppSettings';
+import { useCloudAutoSync } from './hooks/useCloudAutoSync';
 import { AdminPublishPage } from './pages/AdminPublishPage';
 import { ChaptersPage } from './pages/ChaptersPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StudioPage } from './pages/StudioPage';
 import { TodayStudyPage } from './pages/TodayStudyPage';
 import { WordbookPage } from './pages/WordbookPage';
-import type { AiProviderConfig, AppTab, StoryMode, WordEntry } from './types';
+import type { AppSettings, AppTab, StoryMode, WordEntry } from './types';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -116,6 +125,12 @@ function OpenDictApp() {
   );
   const [pendingInvitePayload, setPendingInvitePayload] = useState<string | null>(null);
 
+  const cloudSync = useCloudAutoSync({
+    settings,
+    bootReady: bootState === 'ready',
+    paused: Boolean(pendingInvitePayload),
+  });
+
   useEffect(() => {
     const consumeEncryptedHash = () => {
       const payload = extractEncryptedHashPayload(window.location.hash);
@@ -134,16 +149,24 @@ function OpenDictApp() {
     return () => window.removeEventListener('hashchange', consumeEncryptedHash);
   }, []);
 
-  const handleApplyInviteAiConfig = useCallback(
-    async (decryptedAi: AiProviderConfig) => {
-      await updateSettings({
+  const handleApplyShareBundle = useCallback(
+    async (bundle: EncryptedShareBundle) => {
+      const patch: Partial<AppSettings> = {
         ai: {
-          ...decryptedAi,
-          fallback: decryptedAi.fallback
-            ? { ...DEFAULT_AI_FALLBACK_CONFIG, ...decryptedAi.fallback }
+          ...bundle.ai,
+          fallback: bundle.ai.fallback
+            ? { ...DEFAULT_AI_FALLBACK_CONFIG, ...bundle.ai.fallback }
             : { ...DEFAULT_AI_FALLBACK_CONFIG, enabled: false },
         },
-      });
+      };
+      if (bundle.cloudSync) {
+        patch.cloudSync = {
+          ...DEFAULT_CLOUD_SYNC_CONFIG,
+          ...bundle.cloudSync,
+          lastSyncError: undefined,
+        };
+      }
+      await updateSettings(patch);
     },
     [updateSettings],
   );
@@ -252,6 +275,11 @@ function OpenDictApp() {
     );
   }
 
+  const headerCloudSyncStatus =
+    settings.cloudSync?.enabled && settings.cloudSync?.token?.trim()
+      ? cloudSync.syncStatus
+      : 'off';
+
   return (
     <AppShell
       activeTab={activeTab}
@@ -265,6 +293,8 @@ function OpenDictApp() {
       onCycleTheme={() => void cycleTheme()}
       layoutMode={settings.layoutMode}
       onChangeLayoutMode={(mode) => void setLayoutMode(mode)}
+      cloudSyncStatus={headerCloudSyncStatus}
+      onTriggerCloudSync={() => void cloudSync.triggerManualSync()}
     >
       {activeTab === 'today' && (
         <TodayStudyPage
@@ -319,6 +349,10 @@ function OpenDictApp() {
           settings={settings}
           onUpdateSettings={updateSettings}
           onOpenAdmin={() => setActiveTab('admin')}
+          storagePersisted={cloudSync.storagePersisted}
+          cloudSyncStatus={cloudSync.syncStatus}
+          onTriggerCloudSync={cloudSync.triggerManualSync}
+          onTriggerCloudPull={cloudSync.triggerManualPull}
         />
       )}
 
@@ -333,7 +367,8 @@ function OpenDictApp() {
 
       <UnlockInviteModal
         payload={pendingInvitePayload}
-        onApplyAiConfig={handleApplyInviteAiConfig}
+        onApplyShareBundle={handleApplyShareBundle}
+        onPullCloudBackup={cloudSync.triggerManualPull}
         onDismiss={() => setPendingInvitePayload(null)}
       />
     </AppShell>

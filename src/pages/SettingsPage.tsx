@@ -32,8 +32,15 @@ import {
   type ExportFileResult,
 } from '../core/exporter';
 import { AI_PROVIDER_PRESETS, AiClientError, testAiConnection } from '../core/aiClient';
+import { pullSyncFromGist, syncWithGist } from '../core/gistSync';
 import { ImportWizard } from '../components/import/ImportWizard';
+import { CloudSyncCard } from '../components/settings/CloudSyncCard';
 import { GenerateInviteModal } from '../components/settings/EncryptedInviteModal';
+import type {
+  CloudSyncStatus,
+  ManualPullResult,
+  ManualSyncResult,
+} from '../hooks/useCloudAutoSync';
 import type {
   AccentType,
   AiFallbackConfig,
@@ -41,6 +48,7 @@ import type {
   AiProviderPresetKey,
   AiProviderType,
   AppSettings,
+  CloudSyncConfig,
   LayoutMode,
   ThemeMode,
 } from '../types';
@@ -161,10 +169,18 @@ export function SettingsPage({
   settings,
   onUpdateSettings,
   onOpenAdmin,
+  storagePersisted = null,
+  cloudSyncStatus = 'idle',
+  onTriggerCloudSync,
+  onTriggerCloudPull,
 }: {
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onOpenAdmin?: () => void;
+  storagePersisted?: boolean | null;
+  cloudSyncStatus?: CloudSyncStatus;
+  onTriggerCloudSync?: (overrideConfig?: CloudSyncConfig) => Promise<ManualSyncResult>;
+  onTriggerCloudPull?: (overrideConfig?: CloudSyncConfig) => Promise<ManualPullResult>;
 }) {
   const stats = useLiveQuery(async () => {
     const [words, aiCacheCount, quizCount] = await Promise.all([
@@ -522,6 +538,59 @@ export function SettingsPage({
   const fallbackRequiresKey = draftFallback.provider !== 'ollama';
   const isPipelineEnabled = Boolean(settings.adminPipeline?.enabled);
 
+  const handleCloudSyncFallback = async (
+    overrideConfig?: CloudSyncConfig,
+  ): Promise<ManualSyncResult> => {
+    if (onTriggerCloudSync) {
+      return onTriggerCloudSync(overrideConfig);
+    }
+    try {
+      const res = await syncWithGist(overrideConfig ?? settings.cloudSync);
+      return {
+        ok: true,
+        gistId: res.gistId,
+        syncedAt: res.syncedAt,
+        wordCount: res.wordCount,
+        pulledWords: res.pulledWords,
+        createdNewGist: res.createdNewGist,
+        message: `已双向同步 ${res.wordCount} 词`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : '云同步失败',
+      };
+    }
+  };
+
+  const handleCloudPullFallback = async (
+    overrideConfig?: CloudSyncConfig,
+  ): Promise<ManualPullResult> => {
+    if (onTriggerCloudPull) {
+      return onTriggerCloudPull(overrideConfig);
+    }
+    try {
+      const res = await pullSyncFromGist(overrideConfig ?? settings.cloudSync);
+      return {
+        ok: true,
+        gistId: res.gistId,
+        syncedAt: res.syncedAt,
+        mergedWords: res.mergedWords,
+        mergedAiCache: res.mergedAiCache,
+        mergedCheckPlans: res.mergedCheckPlans,
+        foundRemote: res.foundRemote,
+        message: res.foundRemote
+          ? `已从云端恢复（合并 ${res.mergedWords} 条词条）`
+          : '云端尚未发现私有 Gist 备份',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : '从云端恢复失败',
+      };
+    }
+  };
+
   return (
     <div className="min-w-0 space-y-4 pb-6">
       {/* 0. Admin Word Publishing Console Entry Card */}
@@ -570,6 +639,16 @@ export function SettingsPage({
           </button>
         </div>
       </section>
+
+      {/* 0.5 GitHub Private Secret Gist Cloud Sync Card */}
+      <CloudSyncCard
+        settings={settings}
+        storagePersisted={storagePersisted}
+        cloudSyncStatus={cloudSyncStatus}
+        onUpdateSettings={onUpdateSettings}
+        onTriggerSync={handleCloudSyncFallback}
+        onTriggerPull={handleCloudPullFallback}
+      />
 
       {/* 1. Local Data Safety & Backup Card */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
@@ -1139,6 +1218,7 @@ export function SettingsPage({
       <GenerateInviteModal
         open={shareModalOpen}
         aiConfig={buildCleanedAiConfig()}
+        cloudSync={settings.cloudSync}
         hasUnsavedChanges={isAiDirty}
         onClose={() => setShareModalOpen(false)}
       />

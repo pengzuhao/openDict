@@ -6,14 +6,18 @@ export const BACKUP_SCHEMA_VERSION = 2;
 /**
  * Build a full OpenDict JSON backup payload (v2: includes 9-attribute words,
  * AI cache, quiz sessions, admin draft words, AI check plans, and settings).
- * By default, STRIPS both `settings.ai.apiKey` and `settings.ai.fallback.apiKey`
- * so exported files never leak secrets.
+ * By default, STRIPS `settings.ai.apiKey`, `settings.ai.fallback.apiKey`,
+ * AND `settings.cloudSync.token` so exported files and cloud sync payloads
+ * never leak secrets.
  */
-export async function buildExportBackup(options: {
-  includeApiKey?: boolean;
-  database?: OpenDictDB;
-} = {}): Promise<ExportBackupPayload> {
-  const database = options.database ?? db;
+export async function buildExportBackup(
+  options: {
+    includeApiKey?: boolean;
+    database?: OpenDictDB;
+  } = {},
+  databaseArg?: OpenDictDB,
+): Promise<ExportBackupPayload> {
+  const database = databaseArg ?? options.database ?? db;
   const includeApiKey = Boolean(options.includeApiKey);
 
   const [words, aiCache, quizSessions, draftWords, checkPlans, settings] = await Promise.all([
@@ -38,6 +42,10 @@ export async function buildExportBackup(options: {
             },
           }
         : {}),
+    },
+    cloudSync: {
+      ...settings.cloudSync,
+      token: includeApiKey ? settings.cloudSync.token : '',
     },
   };
 

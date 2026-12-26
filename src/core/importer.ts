@@ -947,15 +947,18 @@ function parseJsonCandidates(
       checkPlans = backup.checkPlans;
     }
     if (backup.settings && typeof backup.settings === 'object') {
-      // Never allow imported backups to restore or flip the default-OFF adminPipeline switch
-      // or overwrite local AI provider credentials (`ai.apiKey` and `ai.fallback.apiKey`).
+      // Never allow imported backups to restore or flip the default-OFF adminPipeline switch,
+      // overwrite local AI provider credentials (`ai.apiKey` and `ai.fallback.apiKey`),
+      // or overwrite local cloud sync credentials (`cloudSync.token`).
       const {
         adminPipeline: _strippedAdminPipeline,
         ai: _strippedAi,
+        cloudSync: _strippedCloudSync,
         ...safeImportedSettings
       } = backup.settings;
       void _strippedAdminPipeline;
       void _strippedAi;
+      void _strippedCloudSync;
       importedSettings = safeImportedSettings;
     }
   } else {
@@ -1565,8 +1568,9 @@ export async function commitImport(
         }
         if (typeof s.autoPlayAudio === 'boolean') safePatch.autoPlayAudio = s.autoPlayAudio;
         if (typeof s.showPhonetics === 'boolean') safePatch.showPhonetics = s.showPhonetics;
-        // Security: NEVER restore `adminPipeline` or AI secrets (`ai.apiKey` / `ai.fallback.apiKey`)
-        // from imported JSON backups so an untrusted backup cannot flip admin switches or clobber local keys.
+        // Security: NEVER restore `adminPipeline`, AI secrets (`ai.apiKey` / `ai.fallback.apiKey`),
+        // or cloud sync secrets (`cloudSync.token`) from imported JSON backups so an untrusted
+        // backup cannot flip admin switches or clobber local credentials.
         if (Object.keys(safePatch).length > 0) {
           await saveSettings(safePatch, database);
         }

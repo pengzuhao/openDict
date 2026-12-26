@@ -7,6 +7,7 @@ import type {
   AiFallbackConfig,
   AiProviderConfig,
   AppSettings,
+  CloudSyncConfig,
   PosMeaning,
   QuizSessionRecord,
   WordEntry,
@@ -47,6 +48,14 @@ export const DEFAULT_ADMIN_PIPELINE_CONFIG: AdminPipelineConfig = {
   autoEnrichWithAi: false,
 };
 
+export const DEFAULT_CLOUD_SYNC_CONFIG: CloudSyncConfig = {
+  enabled: false,
+  provider: 'github_gist',
+  token: '',
+  gistId: '',
+  autoSync: true,
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
   key: 'app',
   accent: 'uk',
@@ -60,6 +69,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     fallback: { ...DEFAULT_AI_FALLBACK_CONFIG },
   },
   adminPipeline: { ...DEFAULT_ADMIN_PIPELINE_CONFIG },
+  cloudSync: { ...DEFAULT_CLOUD_SYNC_CONFIG },
   seedVersion: 0,
 };
 
@@ -177,6 +187,7 @@ export async function getSettings(database: OpenDictDB = db): Promise<AppSetting
         fallback: { ...DEFAULT_AI_FALLBACK_CONFIG },
       },
       adminPipeline: { ...DEFAULT_ADMIN_PIPELINE_CONFIG },
+      cloudSync: { ...DEFAULT_CLOUD_SYNC_CONFIG },
     };
   }
   return {
@@ -195,11 +206,16 @@ export async function getSettings(database: OpenDictDB = db): Promise<AppSetting
       ...DEFAULT_ADMIN_PIPELINE_CONFIG,
       ...(existing.adminPipeline ?? {}),
     },
+    cloudSync: {
+      ...DEFAULT_CLOUD_SYNC_CONFIG,
+      ...(existing.cloudSync ?? {}),
+    },
   };
 }
 
 /**
- * Persist partial settings updates cleanly with deep merge for nested `ai` (including `ai.fallback`) and `adminPipeline`.
+ * Persist partial settings updates cleanly with deep merge for nested `ai` (including `ai.fallback`),
+ * `adminPipeline`, and `cloudSync`.
  */
 export async function saveSettings(
   patch: Partial<Omit<AppSettings, 'key'>>,
@@ -238,6 +254,16 @@ export async function saveSettings(
           ...patch.adminPipeline,
         }
       : { ...current.adminPipeline },
+    cloudSync: patch.cloudSync
+      ? {
+          ...DEFAULT_CLOUD_SYNC_CONFIG,
+          ...current.cloudSync,
+          ...patch.cloudSync,
+        }
+      : {
+          ...DEFAULT_CLOUD_SYNC_CONFIG,
+          ...current.cloudSync,
+        },
   };
   await database.settings.put(next);
   return next;
@@ -380,6 +406,10 @@ export async function ensureSeedData(
         adminPipeline: {
           ...DEFAULT_ADMIN_PIPELINE_CONFIG,
           ...(existingSettings?.adminPipeline ?? {}),
+        },
+        cloudSync: {
+          ...DEFAULT_CLOUD_SYNC_CONFIG,
+          ...(existingSettings?.cloudSync ?? {}),
         },
         seedVersion: CURRENT_SEED_VERSION,
       };

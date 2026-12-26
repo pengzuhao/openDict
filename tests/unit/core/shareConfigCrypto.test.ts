@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   buildEncryptedInviteUrl,
   decryptAiConfigFromHashPayload,
+  decryptShareBundleFromHashPayload,
   encryptAiConfigToHashPayload,
+  encryptShareBundleToHashPayload,
   extractEncryptedHashPayload,
   maskApiKey,
+  type EncryptedShareBundle,
 } from '../../../src/core/shareConfigCrypto';
 import { AI_PROVIDER_PRESETS, type AiProviderConfig } from '../../../src/types';
 
@@ -242,5 +245,59 @@ describe('shareConfigCrypto - Web Crypto AES-256-GCM invite links', () => {
     expect(maskApiKey('abc')).toBe('****');
     expect(maskApiKey('abcd1234')).toBe('ab****34');
     expect(maskApiKey('ms-1234567890abcdef8f2a')).toBe('ms-****8f2a');
+  });
+
+  it('round-trips v2 EncryptedShareBundle (ai + cloudSync) and stays 100% backward-compatible with v1 payloads', async () => {
+    const bundle: EncryptedShareBundle = {
+      ai: FULL_CONFIG,
+      cloudSync: {
+        enabled: true,
+        provider: 'github_gist',
+        token: 'ghp_bundle_secret_token_9988',
+        gistId: 'gist-abc-123',
+        autoSync: true,
+      },
+    };
+
+    const v2Payload = await encryptShareBundleToHashPayload(bundle, 'sync-pass-2026');
+    expect(v2Payload).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(v2Payload).not.toContain('ghp_bundle_secret');
+    expect(v2Payload).not.toContain('ms-secret');
+
+    const decodedV2 = await decryptShareBundleFromHashPayload(v2Payload, 'sync-pass-2026');
+    expect(decodedV2).toEqual(bundle);
+
+    // Backward-compatible decryptAiConfigFromHashPayload also decodes v2 payloads
+    const decodedAiOnlyFromV2 = await decryptAiConfigFromHashPayload(v2Payload, 'sync-pass-2026');
+    expect(decodedAiOnlyFromV2).toEqual(FULL_CONFIG);
+
+    // Legacy v1 raw payload (produced by encryptAiConfigToHashPayload) decodes cleanly as { ai }
+    const v1RawPayload = await encryptAiConfigToHashPayload(FULL_CONFIG, 'legacy-pass');
+    const decodedFromRawV1 = await decryptShareBundleFromHashPayload(v1RawPayload, 'legacy-pass');
+    expect(decodedFromRawV1).toEqual({ ai: FULL_CONFIG });
+
+    // Legacy v1 envelope payload `{ v: 1, ai }` decodes cleanly as { ai }
+    const v1EnvelopePayload = await craftRawEncryptedPayload({ v: 1, ai: FULL_CONFIG }, 'env-pass');
+    const decodedFromEnvV1 = await decryptShareBundleFromHashPayload(v1EnvelopePayload, 'env-pass');
+    expect(decodedFromEnvV1).toEqual({ ai: FULL_CONFIG });
+
+    // Rejects invalid cloudSync provider in tampered v2 payload
+    const badCloudProviderPayload = await craftRawEncryptedPayload(
+      {
+        v: 2,
+        ai: FULL_CONFIG,
+        cloudSync: {
+          enabled: true,
+          provider: 'dropbox',
+          token: 'tok',
+          gistId: '',
+          autoSync: true,
+        },
+      },
+      'bad-cloud-pass',
+    );
+    await expect(
+      decryptShareBundleFromHashPayload(badCloudProviderPayload, 'bad-cloud-pass'),
+    ).rejects.toThrow(/云同步服务商类型无效/);
   });
 });

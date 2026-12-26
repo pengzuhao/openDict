@@ -377,6 +377,71 @@ describe('Exporter security & 9-attribute round-trip', () => {
     }
   });
 
+  it('strips cloudSync.token by default on export, deep-merges cloudSync defaults in read-only getSettings(), and never overwrites local cloudSync.token on import', async () => {
+    const coldSettings = await getSettings(testDb);
+    expect(coldSettings.cloudSync).toEqual({
+      enabled: false,
+      provider: 'github_gist',
+      token: '',
+      gistId: '',
+      autoSync: true,
+    });
+
+    await saveSettings(
+      {
+        accent: 'us',
+        cloudSync: {
+          enabled: true,
+          provider: 'github_gist',
+          token: 'ghp_device_a_secret_token_xyz',
+          gistId: 'gist-device-a',
+          autoSync: true,
+        },
+      },
+      testDb,
+    );
+
+    const defaultJson = await exportBackupJson({ database: testDb });
+    expect(defaultJson).not.toContain('ghp_device_a_secret_token_xyz');
+    expect(JSON.parse(defaultJson).settings.cloudSync.token).toBe('');
+
+    const backupWithSecrets = await exportBackupJson({ includeApiKey: true, database: testDb });
+    expect(JSON.parse(backupWithSecrets).settings.cloudSync.token).toBe(
+      'ghp_device_a_secret_token_xyz',
+    );
+
+    const targetDb = new OpenDictDB(`OpenDictKeepCloudToken_${Date.now()}_${Math.random()}`);
+    try {
+      await saveSettings(
+        {
+          accent: 'uk',
+          cloudSync: {
+            enabled: true,
+            provider: 'github_gist',
+            token: 'ghp_local_device_b_token_keep',
+            gistId: 'gist-device-b',
+            autoSync: true,
+          },
+        },
+        targetDb,
+      );
+
+      const preview = previewImport(backupWithSecrets, {
+        fileName: 'backup-with-cloud-token.json',
+        existingWords: await targetDb.words.toArray(),
+      });
+      expect(preview.importedSettings?.cloudSync).toBeUndefined();
+
+      await commitImport(preview, { database: targetDb });
+      const after = await getSettings(targetDb);
+      expect(after.accent).toBe('us');
+      expect(after.cloudSync.token).toBe('ghp_local_device_b_token_keep');
+      expect(after.cloudSync.gistId).toBe('gist-device-b');
+    } finally {
+      await targetDb.delete();
+    }
+  });
+
   it('round-trips all 9 word attributes, learnedInChapter, drafts, checkPlans & non-secret settings without overwriting local apiKey', async () => {
     await ensureSeedData(testDb);
 

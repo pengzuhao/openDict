@@ -289,6 +289,16 @@ export interface AdminPipelineConfig {
   autoEnrichWithAi: boolean;
 }
 
+export interface CloudSyncConfig {
+  enabled: boolean;
+  provider: 'github_gist';
+  token: string;
+  gistId: string;
+  autoSync: boolean;
+  lastSyncedAt?: string;
+  lastSyncError?: string;
+}
+
 export type AdminDraftStatus = 'candidate' | 'verified' | 'ready' | 'published';
 
 export type AdminDraftWordAttributes = Omit<
@@ -403,6 +413,7 @@ export interface AppSettings {
   showPhonetics: boolean;
   ai: AiProviderConfig;
   adminPipeline: AdminPipelineConfig;
+  cloudSync: CloudSyncConfig;
   lastBackupAt?: string;
   seedVersion?: number;
 }

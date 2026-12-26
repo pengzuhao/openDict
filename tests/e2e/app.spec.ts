@@ -1002,4 +1002,288 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       await freshContext.close();
     }
   });
+
+  test('9. GitHub Private Secret Gist cloud sync, zero-secret upload verification, and v2 #cfg= fresh-browser full progress recovery', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    const dummyAiKey = 'sk-cloud-sync-secret-ai-9876';
+    const dummyGistToken = 'ghp_mock_test_token_1234';
+    const mockGistId = 'gist-abc-123';
+
+    let storedGistContent: string | null = null;
+    let postCallCount = 0;
+
+    const attachGistMock = async (targetPage: Page) => {
+      await targetPage.route('https://api.github.com/gists**', async (route) => {
+        const req = route.request();
+        const method = req.method();
+        const url = req.url();
+        const authHeader = req.headers()['authorization'] ?? '';
+        expect(authHeader).toBe(`Bearer ${dummyGistToken}`);
+
+        if (method === 'GET' && !url.includes(`/${mockGistId}`)) {
+          const listPayload = storedGistContent
+            ? [
+                {
+                  id: mockGistId,
+                  public: false,
+                  files: {
+                    'opendict-sync.json': {
+                      filename: 'opendict-sync.json',
+                    },
+                  },
+                },
+              ]
+            : [];
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(listPayload),
+          });
+          return;
+        }
+
+        if (method === 'POST') {
+          postCallCount += 1;
+          const body = req.postDataJSON() as {
+            public?: boolean;
+            files?: Record<string, { content?: string }>;
+          };
+          expect(body.public, 'Created Gist MUST be strictly private (public === false)').toBe(
+            false,
+          );
+          const syncContent = body.files?.['opendict-sync.json']?.content ?? '';
+          expect(syncContent.length).toBeGreaterThan(20);
+          expect(syncContent, 'Uploaded sync JSON must contain ZERO AI API keys').not.toContain(
+            dummyAiKey,
+          );
+          expect(syncContent, 'Uploaded sync JSON must contain ZERO GitHub tokens').not.toContain(
+            dummyGistToken,
+          );
+          const parsedBackup = JSON.parse(syncContent) as {
+            includesApiKey: boolean;
+            settings: {
+              ai: { apiKey: string; fallback?: { apiKey: string } };
+              cloudSync: { token: string };
+            };
+          };
+          expect(parsedBackup.includesApiKey).toBe(false);
+          expect(parsedBackup.settings.ai.apiKey).toBe('');
+          expect(parsedBackup.settings.cloudSync.token).toBe('');
+
+          storedGistContent = syncContent;
+          await route.fulfill({
+            status: 201,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: mockGistId,
+              public: false,
+              files: {
+                'opendict-sync.json': {
+                  filename: 'opendict-sync.json',
+                  content: storedGistContent,
+                  truncated: false,
+                },
+              },
+            }),
+          });
+          return;
+        }
+
+        if (method === 'PATCH' && url.includes(`/${mockGistId}`)) {
+          const body = req.postDataJSON() as {
+            files?: Record<string, { content?: string }>;
+          };
+          const syncContent = body.files?.['opendict-sync.json']?.content ?? '';
+          expect(syncContent).not.toContain(dummyAiKey);
+          expect(syncContent).not.toContain(dummyGistToken);
+          storedGistContent = syncContent;
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: mockGistId,
+              public: false,
+              files: {
+                'opendict-sync.json': {
+                  filename: 'opendict-sync.json',
+                  content: storedGistContent,
+                  truncated: false,
+                },
+              },
+            }),
+          });
+          return;
+        }
+
+        if (method === 'GET' && url.includes(`/${mockGistId}`)) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: mockGistId,
+              public: false,
+              files: {
+                'opendict-sync.json': {
+                  filename: 'opendict-sync.json',
+                  content: storedGistContent ?? '{}',
+                  truncated: false,
+                },
+              },
+            }),
+          });
+          return;
+        }
+
+        await route.fulfill({ status: 404, body: JSON.stringify({ message: 'Not Found' }) });
+      });
+    };
+
+    await attachGistMock(page);
+    await bootApp(page);
+
+    // 1. Create real user learning progress: add first word to Wordbook & mark learned
+    const syncedWord = (await page.getByTestId('study-headword').innerText()).trim();
+    expect(syncedWord.length).toBeGreaterThan(0);
+    await page.getByTestId('study-toggle-wordbook').click();
+    await expect(page.getByTestId('study-toggle-wordbook')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('study-mark-learned').click();
+    await expect(page.getByTestId('study-headword')).not.toHaveText(syncedWord);
+    await expect(page.getByTestId('today-progress-strip')).toContainText('已学 1 / 20');
+
+    // 2. Configure AI key + GitHub Private Gist Cloud Sync in Settings
+    await page.getByTestId('nav-tab-settings').click();
+    await expect(page.getByTestId('cloud-sync-card')).toBeVisible();
+    await expect(page.getByTestId('storage-persisted-badge')).toBeVisible();
+
+    await page.getByTestId('preset-primary-modelscope').click();
+    await page.getByTestId('input-ai-apikey').fill(dummyAiKey);
+    await page.getByTestId('btn-save-ai').click();
+    await expect(page.getByText('AI 配置已保存至本地 IndexedDB')).toBeVisible();
+
+    const cloudToggle = page.getByTestId('toggle-cloud-sync');
+    await expect(cloudToggle).toHaveAttribute('aria-checked', 'false');
+    await cloudToggle.click();
+    await expect(cloudToggle).toHaveAttribute('aria-checked', 'true');
+
+    await page.getByTestId('input-gist-token').fill(dummyGistToken);
+    await page.getByTestId('btn-save-cloud-sync').click();
+    await expect(page.getByText('云同步配置已保存至本机 IndexedDB')).toBeVisible();
+
+    // Trigger manual two-way sync -> POST /gists (public === false, zero secrets) -> returns gist-abc-123
+    await page.getByTestId('btn-gist-sync').click();
+    await expect(page.getByTestId('cloud-sync-status')).toBeVisible();
+    await expect(page.getByTestId('cloud-sync-status')).toContainText('已');
+    await expect(page.getByTestId('input-gist-id')).toHaveValue(mockGistId);
+    expect(postCallCount).toBeGreaterThanOrEqual(1);
+    expect(storedGistContent).toBeTruthy();
+    await assertNoHorizontalOverflow(page, 'settings-cloud-sync-enabled');
+
+    // Verify compact header cloud button appears and header titles NEVER truncate in 480px desktop frame
+    await expect(page.getByTestId('header-cloud-sync-btn')).toBeVisible();
+    for (const [tabId, expectedTitle] of [
+      ['nav-tab-today', '今日学习'],
+      ['nav-tab-studio', '故事抽查'],
+      ['header-admin-btn', '后台发布'],
+    ] as const) {
+      await page.getByTestId(tabId).click();
+      const heading = page.locator('header h1');
+      await expect(heading).toHaveText(expectedTitle);
+      const isTruncated = await heading.evaluate(
+        (el) => el.scrollWidth > el.clientWidth + 1,
+      );
+      expect(isTruncated, `Header title "${expectedTitle}" must not truncate`).toBe(false);
+      await assertNoHorizontalOverflow(page, `header-cloud-sync-${tabId}`);
+    }
+
+    // 3. Generate v2 encrypted #cfg= invite link with checkbox-include-cloud-sync checked
+    await page.getByTestId('nav-tab-settings').click();
+    await page.getByTestId('btn-open-share-link').click();
+    const generateModal = page.getByTestId('invite-generate-modal');
+    await expect(generateModal).toBeVisible();
+
+    const includeCloudCheckbox = generateModal.getByTestId('checkbox-include-cloud-sync');
+    await expect(includeCloudCheckbox).toBeVisible();
+    await expect(includeCloudCheckbox).toBeChecked();
+
+    await generateModal.getByTestId('input-generate-passphrase').fill('cloud2026');
+    await generateModal.getByTestId('btn-generate-invite-url').click();
+
+    const urlLocator = generateModal.getByTestId('generated-invite-url');
+    await expect(urlLocator).toBeVisible();
+    const inviteUrl = (await urlLocator.innerText()).trim();
+    expect(inviteUrl).toContain('#cfg=');
+    expect(inviteUrl).not.toContain(dummyAiKey);
+    expect(inviteUrl).not.toContain(dummyGistToken);
+
+    // 4. Open #cfg= URL in a brand-new empty browser context with mock Gist server
+    const viewport =
+      page.viewportSize() ??
+      (testInfo.project.name === 'desktop'
+        ? { width: 1280, height: 800 }
+        : { width: 390, height: 844 });
+    const freshContext = await browser.newContext({ viewport });
+    const freshPage = await freshContext.newPage();
+    const freshTracker = attachErrorTracker(freshPage);
+    await freshPage.route('https://dict.youdao.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'audio/mpeg', body: Buffer.alloc(0) }),
+    );
+    await attachGistMock(freshPage);
+
+    try {
+      await freshPage.goto(inviteUrl);
+      await expect(freshPage.getByTestId('bottom-nav')).toBeVisible();
+
+      // Hash MUST be immediately cleared from address bar
+      const scrubbedHash = await freshPage.evaluate(() => window.location.hash);
+      expect(scrubbedHash).toBe('');
+
+      const unlockModal = freshPage.getByTestId('invite-unlock-modal');
+      await expect(unlockModal).toBeVisible();
+      await unlockModal.getByTestId('input-invite-passphrase').fill('cloud2026');
+      await unlockModal.getByTestId('btn-unlock-invite').click();
+
+      const unlockSuccess = unlockModal.getByTestId('invite-unlock-success');
+      await expect(unlockSuccess).toBeVisible();
+      await expect(unlockSuccess).toContainText('GitHub 私有 Gist 云同步（已包含）');
+      await expect(unlockSuccess).toContainText(mockGistId);
+      await assertNoHorizontalOverflow(freshPage, 'v2-invite-unlock-success');
+
+      // Pull all synced progress directly from unlock screen
+      const pullBtn = unlockModal.getByTestId('btn-unlock-pull-cloud');
+      await expect(pullBtn).toBeVisible();
+      await pullBtn.click();
+
+      const pullStatus = unlockModal.getByTestId('unlock-pull-status');
+      await expect(pullStatus).toBeVisible();
+      await expect(pullStatus).toContainText('已从云端');
+
+      await unlockModal.getByTestId('btn-invite-start-using').click();
+      await expect(unlockModal).toBeHidden();
+
+      // Verify learned progress & synced wordbook item restored into the fresh browser
+      await expect(freshPage.getByTestId('today-progress-strip')).toContainText('已学 1 / 20');
+      await expect(freshPage.getByTestId('today-progress-strip')).toContainText('生词本 1');
+
+      await freshPage.getByTestId('nav-tab-wordbook').click();
+      await expect(
+        freshPage.getByTestId(`wordbook-item-${syncedWord.toLowerCase()}`),
+      ).toBeVisible();
+      await assertNoHorizontalOverflow(freshPage, 'fresh-browser-restored-wordbook');
+
+      // Verify Cloud Sync settings also restored in Settings
+      await freshPage.getByTestId('nav-tab-settings').click();
+      await expect(freshPage.getByTestId('toggle-cloud-sync')).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(freshPage.getByTestId('input-gist-id')).toHaveValue(mockGistId);
+      await expect(freshPage.getByTestId('input-gist-token')).toHaveValue(dummyGistToken);
+
+      assertZeroErrors(freshTracker);
+    } finally {
+      await freshContext.close();
+    }
+  });
 });

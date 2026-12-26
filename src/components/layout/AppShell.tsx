@@ -2,10 +2,13 @@ import type { ReactNode } from 'react';
 import {
   Bookmark,
   BookOpen,
+  Cloud,
+  CloudOff,
   Database,
   Layers,
   Monitor,
   Moon,
+  RefreshCw,
   Settings,
   Smartphone,
   Sparkles,
@@ -40,6 +43,8 @@ export interface AppShellProps {
   onCycleTheme: () => void;
   layoutMode: LayoutMode;
   onChangeLayoutMode: (mode: LayoutMode) => void;
+  cloudSyncStatus?: 'off' | 'idle' | 'syncing' | 'synced' | 'error';
+  onTriggerCloudSync?: () => void;
   children: ReactNode;
 }
 
@@ -55,6 +60,8 @@ export function AppShell({
   onCycleTheme,
   layoutMode,
   onChangeLayoutMode,
+  cloudSyncStatus,
+  onTriggerCloudSync,
   children,
 }: AppShellProps) {
   const pageTitle =
@@ -130,6 +137,43 @@ export function AppShell({
                   US
                 </span>
               </button>
+
+              {/* Compact Cloud Sync Status Button (shown ONLY when cloud sync is enabled) */}
+              {cloudSyncStatus && cloudSyncStatus !== 'off' && (
+                <button
+                  type="button"
+                  onClick={() => onTriggerCloudSync?.()}
+                  disabled={cloudSyncStatus === 'syncing'}
+                  title={
+                    cloudSyncStatus === 'syncing'
+                      ? '云同步进行中...'
+                      : cloudSyncStatus === 'synced'
+                        ? '云同步已完成（点击立即双向同步）'
+                        : cloudSyncStatus === 'error'
+                          ? '云同步异常（点击重试）'
+                          : '云同步已开启（点击立即双向同步）'
+                  }
+                  aria-label="云同步"
+                  data-testid="header-cloud-sync-btn"
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                    cloudSyncStatus === 'synced'
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : cloudSyncStatus === 'error'
+                        ? 'border-rose-300 bg-rose-50 text-rose-600 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300'
+                        : cloudSyncStatus === 'syncing'
+                          ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {cloudSyncStatus === 'syncing' ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : cloudSyncStatus === 'error' ? (
+                    <CloudOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Cloud className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
 
               {/* Theme Toggle */}
               <button

@@ -3,24 +3,30 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Cloud,
+  CloudDownload,
   Copy,
   Eye,
   EyeOff,
   KeyRound,
   Link2,
   Lock,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Unlock,
   X,
 } from 'lucide-react';
+import { pullSyncFromGist, GistSyncError } from '../../core/gistSync';
 import {
   buildEncryptedInviteUrl,
-  decryptAiConfigFromHashPayload,
-  encryptAiConfigToHashPayload,
+  decryptShareBundleFromHashPayload,
+  encryptShareBundleToHashPayload,
   maskApiKey,
+  type EncryptedShareBundle,
 } from '../../core/shareConfigCrypto';
-import type { AiProviderConfig } from '../../types';
+import type { ManualPullResult } from '../../hooks/useCloudAutoSync';
+import type { AiProviderConfig, CloudSyncConfig } from '../../types';
 
 function formatHost(rawUrl: string): string {
   const trimmed = rawUrl.trim();
@@ -90,6 +96,7 @@ function buildEncryptableAiConfig(ai: AiProviderConfig): AiProviderConfig {
 export interface GenerateInviteModalProps {
   open: boolean;
   aiConfig: AiProviderConfig;
+  cloudSync?: CloudSyncConfig;
   hasUnsavedChanges?: boolean;
   onClose: () => void;
 }
@@ -97,11 +104,13 @@ export interface GenerateInviteModalProps {
 export function GenerateInviteModal({
   open,
   aiConfig,
+  cloudSync,
   hasUnsavedChanges = false,
   onClose,
 }: GenerateInviteModalProps) {
   const [passphrase, setPassphrase] = useState('');
   const [showPassphrase, setShowPassphrase] = useState(false);
+  const [includeCloudSync, setIncludeCloudSync] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
@@ -111,6 +120,7 @@ export function GenerateInviteModal({
     if (!open) return;
     setPassphrase('');
     setShowPassphrase(false);
+    setIncludeCloudSync(true);
     setErrorMsg(null);
     setGeneratedUrl(null);
     setCopied(false);
@@ -130,6 +140,7 @@ export function GenerateInviteModal({
   if (!open) return null;
 
   const fallbackEnabled = Boolean(aiConfig.fallback?.enabled);
+  const hasShareableCloudSync = Boolean(cloudSync?.enabled && cloudSync.token.trim());
 
   const handleGenerate = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -144,8 +155,22 @@ export function GenerateInviteModal({
 
     setIsGenerating(true);
     try {
-      const sanitized = buildEncryptableAiConfig(aiConfig);
-      const payload = await encryptAiConfigToHashPayload(sanitized, trimmedPass);
+      const sanitizedAi = buildEncryptableAiConfig(aiConfig);
+      const bundle: EncryptedShareBundle = {
+        ai: sanitizedAi,
+        ...(hasShareableCloudSync && includeCloudSync && cloudSync
+          ? {
+              cloudSync: {
+                enabled: true,
+                provider: 'github_gist',
+                token: cloudSync.token.trim(),
+                gistId: cloudSync.gistId.trim(),
+                autoSync: Boolean(cloudSync.autoSync),
+              },
+            }
+          : {}),
+      };
+      const payload = await encryptShareBundleToHashPayload(bundle, trimmedPass);
       const url = buildEncryptedInviteUrl(window.location.href, payload);
       setGeneratedUrl(url);
     } catch (err) {
@@ -236,12 +261,49 @@ export function GenerateInviteModal({
             </div>
           )}
 
+          {hasShareableCloudSync && includeCloudSync && cloudSync && (
+            <div className="border-t border-[var(--border-hairline)] pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                  <Cloud className="h-3.5 w-3.5 shrink-0" />
+                  <span>GitHub 私有云同步</span>
+                </span>
+                <span className="truncate font-mono text-[11px] text-[var(--ink-primary)]">
+                  {cloudSync.gistId.trim() || '自动发现已有备份'}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
+                <span>Gist Token</span>
+                <span className="font-mono">{maskApiKey(cloudSync.token)}</span>
+              </div>
+            </div>
+          )}
+
           {hasUnsavedChanges && (
             <p className="border-t border-[var(--border-hairline)] pt-2 text-[11px] text-amber-800 dark:text-amber-300">
               提示：当前将按表单中的最新草稿加密，关闭后别忘了点击「保存 AI 配置」保留在本机。
             </p>
           )}
         </div>
+
+        {/* Optional Cloud Sync inclusion checkbox */}
+        {hasShareableCloudSync && (
+          <label className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-primary)]">
+            <input
+              type="checkbox"
+              data-testid="checkbox-include-cloud-sync"
+              checked={includeCloudSync}
+              onChange={(e) => {
+                setIncludeCloudSync(e.target.checked);
+                setGeneratedUrl(null);
+              }}
+              className="h-4 w-4 shrink-0 rounded border-[var(--border-strong)] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
+            />
+            <span className="leading-snug font-medium">
+              同时打包 GitHub 私有云同步（新 iPhone 解锁后一键拉回全部进度）
+            </span>
+          </label>
+        )}
 
         {/* Passphrase form */}
         <form onSubmit={handleGenerate} className="mt-3.5 space-y-3">
@@ -348,31 +410,40 @@ export function GenerateInviteModal({
 
 export interface UnlockInviteModalProps {
   payload: string | null;
-  onApplyAiConfig: (ai: AiProviderConfig) => Promise<void>;
+  onApplyShareBundle: (bundle: EncryptedShareBundle) => Promise<void>;
+  onPullCloudBackup?: (cloudSync: CloudSyncConfig) => Promise<ManualPullResult>;
   onDismiss: () => void;
 }
 
 export function UnlockInviteModal({
   payload,
-  onApplyAiConfig,
+  onApplyShareBundle,
+  onPullCloudBackup,
   onDismiss,
 }: UnlockInviteModalProps) {
   const [passphrase, setPassphrase] = useState('');
   const [showPassphrase, setShowPassphrase] = useState(false);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [unlockedConfig, setUnlockedConfig] = useState<AiProviderConfig | null>(null);
+  const [unlockedBundle, setUnlockedBundle] = useState<EncryptedShareBundle | null>(null);
+  const [isPullingCloud, setIsPullingCloud] = useState(false);
+  const [cloudPullResult, setCloudPullResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     if (payload) {
       setPassphrase('');
       setShowPassphrase(false);
       setErrorMsg(null);
-      setUnlockedConfig(null);
+      setUnlockedBundle(null);
+      setIsPullingCloud(false);
+      setCloudPullResult(null);
     }
   }, [payload]);
 
-  if (!payload && !unlockedConfig) return null;
+  if (!payload && !unlockedBundle) return null;
 
   const handleUnlock = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -386,9 +457,9 @@ export function UnlockInviteModal({
 
     setIsUnlocking(true);
     try {
-      const decrypted = await decryptAiConfigFromHashPayload(payload, passphrase);
-      await onApplyAiConfig(decrypted);
-      setUnlockedConfig(decrypted);
+      const decrypted = await decryptShareBundleFromHashPayload(payload, passphrase);
+      await onApplyShareBundle(decrypted);
+      setUnlockedBundle(decrypted);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : '解锁口令错误或激活链接已损坏，请核对后重试',
@@ -398,12 +469,66 @@ export function UnlockInviteModal({
     }
   };
 
+  const handlePullCloudNow = async () => {
+    if (!unlockedBundle?.cloudSync?.enabled || !unlockedBundle.cloudSync.token.trim()) return;
+    setIsPullingCloud(true);
+    setCloudPullResult(null);
+    const syncConfig: CloudSyncConfig = {
+      enabled: true,
+      provider: 'github_gist',
+      token: unlockedBundle.cloudSync.token.trim(),
+      gistId: unlockedBundle.cloudSync.gistId.trim(),
+      autoSync: unlockedBundle.cloudSync.autoSync,
+    };
+
+    try {
+      if (onPullCloudBackup) {
+        const res = await onPullCloudBackup(syncConfig);
+        setCloudPullResult({
+          ok: res.ok,
+          message: res.message,
+        });
+      } else {
+        const res = await pullSyncFromGist(syncConfig);
+        if (!res.foundRemote) {
+          setCloudPullResult({
+            ok: true,
+            message: '云端暂未找到已有备份，稍后学习进度将自动同步。',
+          });
+        } else {
+          setCloudPullResult({
+            ok: true,
+            message: `已从云端拉回全部数据（合并 ${res.mergedWords} 条词条、${res.mergedAiCache} 条 AI 缓存）`,
+          });
+        }
+      }
+    } catch (err) {
+      setCloudPullResult({
+        ok: false,
+        message:
+          err instanceof GistSyncError
+            ? err.hint
+            : err instanceof Error
+              ? err.message
+              : '从云端拉取备份失败，请稍后在设置页重试',
+      });
+    } finally {
+      setIsPullingCloud(false);
+    }
+  };
+
   const handleFinish = () => {
-    setUnlockedConfig(null);
+    setUnlockedBundle(null);
     setPassphrase('');
     setErrorMsg(null);
+    setCloudPullResult(null);
     onDismiss();
   };
+
+  const unlockedConfig = unlockedBundle?.ai ?? null;
+  const hasUnlockedCloudSync = Boolean(
+    unlockedBundle?.cloudSync?.enabled && unlockedBundle.cloudSync.token.trim(),
+  );
 
   return (
     <div
@@ -425,7 +550,7 @@ export function UnlockInviteModal({
                   id="invite-unlock-title"
                   className="text-base font-bold text-[var(--ink-primary)]"
                 >
-                  AI 通道已解密并激活
+                  {hasUnlockedCloudSync ? 'AI 通道与云同步已激活' : 'AI 通道已解密并激活'}
                 </h3>
                 <p className="text-xs text-[var(--ink-secondary)]">
                   配置已安全写入本机 IndexedDB，可立即离线/直连使用
@@ -468,16 +593,85 @@ export function UnlockInviteModal({
                   </div>
                 </div>
               )}
+
+              {hasUnlockedCloudSync && unlockedBundle?.cloudSync && (
+                <div className="space-y-1 border-t border-[var(--border-hairline)] pt-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                      <Cloud className="h-3.5 w-3.5 shrink-0" />
+                      <span>GitHub 私有 Gist 云同步（已包含）</span>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ink-secondary)]">
+                    <span className="truncate font-mono">
+                      {unlockedBundle.cloudSync.gistId || '自动发现已有备份'}
+                    </span>
+                    <span className="shrink-0 font-mono text-[var(--ink-muted)]">
+                      Token: {maskApiKey(unlockedBundle.cloudSync.token)}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
-            <button
-              type="button"
-              data-testid="btn-invite-start-using"
-              onClick={handleFinish}
-              className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
-            >
-              <span>开始使用</span>
-            </button>
+            {cloudPullResult && (
+              <div
+                role={cloudPullResult.ok ? 'status' : 'alert'}
+                data-testid="unlock-pull-status"
+                className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${
+                  cloudPullResult.ok
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200'
+                    : 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200'
+                }`}
+              >
+                {cloudPullResult.ok ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                )}
+                <span className="break-words font-medium">{cloudPullResult.message}</span>
+              </div>
+            )}
+
+            {hasUnlockedCloudSync ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  data-testid="btn-unlock-pull-cloud"
+                  onClick={() => void handlePullCloudNow()}
+                  disabled={isPullingCloud}
+                  className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-50"
+                >
+                  {isPullingCloud ? (
+                    <RefreshCw className="h-4 w-4 shrink-0 animate-spin" />
+                  ) : (
+                    <CloudDownload className="h-4 w-4 shrink-0" />
+                  )}
+                  <span>
+                    {isPullingCloud ? '正在从云端拉回全部数据...' : '立即从云端拉回全部数据'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="btn-invite-start-using"
+                  onClick={handleFinish}
+                  disabled={isPullingCloud}
+                  className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-sm font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+                >
+                  <span>{cloudPullResult?.ok ? '完成并开始使用' : '直接开始使用'}</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="btn-invite-start-using"
+                onClick={handleFinish}
+                className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
+              >
+                <span>开始使用</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-3.5">
