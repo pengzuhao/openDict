@@ -312,9 +312,9 @@ describe('Exporter security & 9-attribute round-trip', () => {
     expect(coldSettings.ai.fallback).toEqual({
       enabled: false,
       provider: 'openai_compatible',
-      baseUrl: 'https://api.siliconflow.cn/v1',
+      baseUrl: 'https://qianfan.baidubce.com/v2',
       apiKey: '',
-      model: 'Qwen/Qwen2.5-7B-Instruct',
+      model: 'ernie-speed-128k',
     });
 
     // Backup that intentionally includes API keys (e.g., includeApiKey: true export)

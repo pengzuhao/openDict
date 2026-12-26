@@ -66,7 +66,7 @@ const PROVIDER_PRESETS: Record<
 > = {
   openai_compatible: {
     name: 'OpenAI / DeepSeek 兼容',
-    shortDesc: '支持 OpenAI、DeepSeek、OpenRouter、硅基流动',
+    shortDesc: '支持魔搭、百度千帆、OpenAI、DeepSeek、OpenRouter',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
     label: 'OpenAI 兼容接口',
@@ -95,7 +95,7 @@ const QUICK_PRIMARY_PRESETS: Array<{
   label: string;
 }> = [
   { key: 'modelscope', label: '魔搭 ModelScope（每日2000次）' },
-  { key: 'siliconflow', label: '硅基流动（免费 Qwen）' },
+  { key: 'qianfan', label: '百度千帆（永久免费）' },
   { key: 'deepseek', label: 'DeepSeek' },
   { key: 'gemini', label: 'Gemini' },
   { key: 'ollama', label: 'Ollama 本地' },
@@ -105,8 +105,8 @@ const QUICK_FALLBACK_PRESETS: Array<{
   key: AiProviderPresetKey;
   label: string;
 }> = [
-  { key: 'siliconflow', label: '硅基流动免费 Qwen' },
-  { key: 'modelscope', label: '魔搭 ModelScope' },
+  { key: 'modelscope_backup', label: '魔搭备选（DeepSeek）' },
+  { key: 'qianfan', label: '百度千帆（免费 ERNIE）' },
   { key: 'gemini', label: 'Gemini' },
   { key: 'ollama', label: 'Ollama' },
 ];
@@ -384,12 +384,23 @@ export function SettingsPage({
     setIsTestingFallbackAi(false);
 
     const preset = AI_PROVIDER_PRESETS[presetKey];
-    updateDraftFallback((prev) => ({
-      ...prev,
-      provider: preset.provider,
-      baseUrl: preset.baseUrl,
-      model: preset.model,
-    }));
+    updateDraftAi((prev) => {
+      const prevFallback = prev.fallback ?? DEFAULT_AI_FALLBACK_CONFIG;
+      const shouldReusePrimaryKey =
+        !prevFallback.apiKey.trim() &&
+        prev.apiKey.trim().length > 0 &&
+        prev.baseUrl.trim() === preset.baseUrl;
+      return {
+        ...prev,
+        fallback: {
+          ...prevFallback,
+          provider: preset.provider,
+          baseUrl: preset.baseUrl,
+          model: preset.model,
+          apiKey: shouldReusePrimaryKey ? prev.apiKey.trim() : prevFallback.apiKey,
+        },
+      };
+    });
     setFallbackTestResult(null);
   };
 
@@ -944,7 +955,7 @@ export function SettingsPage({
                 </span>
               </div>
               <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
-                主通道遇到 429 限额、5xx 或超时时，浏览器自动无缝切换至备用通道（推荐：主魔搭 + 备硅基流动，大陆直连零代理）。
+                主通道遇到 429 限额、5xx 或超时时，浏览器自动无缝切换至备用通道（推荐：主魔搭 Qwen + 备魔搭 DeepSeek 或百度千帆，大陆直连零代理）。
               </p>
             </div>
             <button
@@ -1023,7 +1034,7 @@ export function SettingsPage({
                     const value = e.target.value;
                     updateDraftFallback((prev) => ({ ...prev, baseUrl: value }));
                   }}
-                  placeholder={AI_PROVIDER_PRESETS.siliconflow.baseUrl}
+                  placeholder={AI_PROVIDER_PRESETS.qianfan.baseUrl}
                   className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
                 />
               </div>
@@ -1044,7 +1055,7 @@ export function SettingsPage({
                     const value = e.target.value;
                     updateDraftFallback((prev) => ({ ...prev, model: value }));
                   }}
-                  placeholder={AI_PROVIDER_PRESETS.siliconflow.model}
+                  placeholder={AI_PROVIDER_PRESETS.qianfan.model}
                   className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 font-mono text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
                 />
               </div>

@@ -21,9 +21,9 @@ export const CURRENT_SEED_VERSION = 2;
 export const DEFAULT_AI_FALLBACK_CONFIG: AiFallbackConfig = {
   enabled: false,
   provider: 'openai_compatible',
-  baseUrl: 'https://api.siliconflow.cn/v1',
+  baseUrl: 'https://qianfan.baidubce.com/v2',
   apiKey: '',
-  model: 'Qwen/Qwen2.5-7B-Instruct',
+  model: 'ernie-speed-128k',
 };
 
 export const DEFAULT_AI_CONFIG: AiProviderConfig = {

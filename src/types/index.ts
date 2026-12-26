@@ -353,7 +353,8 @@ export interface AiProviderConfig {
 
 export type AiProviderPresetKey =
   | 'modelscope'
-  | 'siliconflow'
+  | 'modelscope_backup'
+  | 'qianfan'
   | 'deepseek'
   | 'gemini'
   | 'ollama';
@@ -372,11 +373,17 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderPresetKey, AiProviderPreset> 
     baseUrl: 'https://api-inference.modelscope.cn/v1',
     model: 'Qwen/Qwen3.8-Flash-Next',
   },
-  siliconflow: {
-    label: '硅基流动 SiliconFlow（免费 Qwen）',
+  modelscope_backup: {
+    label: '魔搭备选（DeepSeek 免费）',
     provider: 'openai_compatible',
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    model: 'Qwen/Qwen2.5-7B-Instruct',
+    baseUrl: 'https://api-inference.modelscope.cn/v1',
+    model: 'deepseek-ai/DeepSeek-V4.1-Flash',
+  },
+  qianfan: {
+    label: '百度千帆（永久免费 ERNIE）',
+    provider: 'openai_compatible',
+    baseUrl: 'https://qianfan.baidubce.com/v2',
+    model: 'ernie-speed-128k',
   },
   deepseek: {
     label: 'DeepSeek',

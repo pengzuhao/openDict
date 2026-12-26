@@ -362,9 +362,9 @@ const MODELSCOPE_WITH_SILICONFLOW_FALLBACK: AiProviderConfig = {
   fallback: {
     enabled: true,
     provider: 'openai_compatible',
-    baseUrl: AI_PROVIDER_PRESETS.siliconflow.baseUrl,
-    apiKey: 'sf-fallback-key',
-    model: AI_PROVIDER_PRESETS.siliconflow.model,
+    baseUrl: AI_PROVIDER_PRESETS.qianfan.baseUrl,
+    apiKey: 'qf-fallback-key',
+    model: AI_PROVIDER_PRESETS.qianfan.model,
   },
 };
 
@@ -375,10 +375,15 @@ describe('AI_PROVIDER_PRESETS & Primary -> Fallback automatic routing', () => {
       baseUrl: 'https://api-inference.modelscope.cn/v1',
       model: 'Qwen/Qwen3.8-Flash-Next',
     });
-    expect(AI_PROVIDER_PRESETS.siliconflow).toMatchObject({
+    expect(AI_PROVIDER_PRESETS.modelscope_backup).toMatchObject({
       provider: 'openai_compatible',
-      baseUrl: 'https://api.siliconflow.cn/v1',
-      model: 'Qwen/Qwen2.5-7B-Instruct',
+      baseUrl: 'https://api-inference.modelscope.cn/v1',
+      model: 'deepseek-ai/DeepSeek-V4.1-Flash',
+    });
+    expect(AI_PROVIDER_PRESETS.qianfan).toMatchObject({
+      provider: 'openai_compatible',
+      baseUrl: 'https://qianfan.baidubce.com/v2',
+      model: 'ernie-speed-128k',
     });
     expect(AI_PROVIDER_PRESETS.deepseek.baseUrl).toBe('https://api.deepseek.com/v1');
     expect(AI_PROVIDER_PRESETS.gemini.provider).toBe('gemini');
@@ -425,7 +430,7 @@ describe('AI_PROVIDER_PRESETS & Primary -> Fallback automatic routing', () => {
     expect(fetchSpy.mock.calls[0]![0]).toBe('https://api-inference.modelscope.cn/v1/chat/completions');
   });
 
-  it('seamlessly fails over to SiliconFlow fallback on primary 429 RATE_LIMIT', async () => {
+  it('seamlessly fails over to Baidu Qianfan fallback on primary 429 RATE_LIMIT', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
@@ -433,7 +438,7 @@ describe('AI_PROVIDER_PRESETS & Primary -> Fallback automatic routing', () => {
       )
       .mockResolvedValueOnce(
         mockJsonResponse({
-          choices: [{ message: { content: '{"ok":true,"via":"siliconflow"}' } }],
+          choices: [{ message: { content: '{"ok":true,"via":"qianfan"}' } }],
         }),
       );
 
@@ -444,18 +449,18 @@ describe('AI_PROVIDER_PRESETS & Primary -> Fallback automatic routing', () => {
       (r) => r as { ok: boolean; via: string },
     );
 
-    expect(data).toEqual({ ok: true, via: 'siliconflow' });
+    expect(data).toEqual({ ok: true, via: 'qianfan' });
     expect(meta).toMatchObject({
       route: 'fallback',
-      model: 'Qwen/Qwen2.5-7B-Instruct',
-      providerLabel: 'Qwen/Qwen2.5-7B-Instruct（备用容灾）',
+      model: 'ernie-speed-128k',
+      providerLabel: 'ernie-speed-128k（备用容灾）',
     });
     expect(meta.fallbackReason).toContain('429');
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(fetchSpy.mock.calls[0]![0]).toBe('https://api-inference.modelscope.cn/v1/chat/completions');
-    expect(fetchSpy.mock.calls[1]![0]).toBe('https://api.siliconflow.cn/v1/chat/completions');
+    expect(fetchSpy.mock.calls[1]![0]).toBe('https://qianfan.baidubce.com/v2/chat/completions');
     expect((fetchSpy.mock.calls[1]![1]?.headers as Record<string, string>).Authorization).toBe(
-      'Bearer sf-fallback-key',
+      'Bearer qf-fallback-key',
     );
   });
 
@@ -627,7 +632,7 @@ describe('AI_PROVIDER_PRESETS & Primary -> Fallback automatic routing', () => {
       const entry = await generateWordAnalysis(sampleWord, MODELSCOPE_WITH_SILICONFLOW_FALLBACK, {
         database: testDb,
       });
-      expect(entry.providerLabel).toBe('Qwen/Qwen2.5-7B-Instruct（备用容灾）');
+      expect(entry.providerLabel).toBe('ernie-speed-128k（备用容灾）');
       expect(entry.payload.word).toBe('mitigate');
     } finally {
       await testDb.delete();

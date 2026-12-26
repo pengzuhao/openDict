@@ -67,9 +67,9 @@ const FULL_CONFIG: AiProviderConfig = {
   fallback: {
     enabled: true,
     provider: 'openai_compatible',
-    baseUrl: AI_PROVIDER_PRESETS.siliconflow.baseUrl,
-    apiKey: 'sf-secret-fallback-9c3b',
-    model: AI_PROVIDER_PRESETS.siliconflow.model,
+    baseUrl: AI_PROVIDER_PRESETS.qianfan.baseUrl,
+    apiKey: 'qf-secret-fallback-9c3b',
+    model: AI_PROVIDER_PRESETS.qianfan.model,
   },
 };
 

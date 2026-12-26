@@ -838,9 +838,9 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await page.getByTestId('nav-tab-settings').click();
 
     const dummyPrimaryKey = 'ms-e2e-primary-secret-8f2a';
-    const dummyFallbackKey = 'sf-e2e-fallback-secret-9c4d';
+    const dummyFallbackKey = 'qf-e2e-fallback-secret-9c4d';
 
-    // 1. Configure ModelScope primary + SiliconFlow fallback via Quick Free Presets
+    // 1. Configure ModelScope primary + Baidu Qianfan fallback via Quick Free Presets
     await page.getByTestId('preset-primary-modelscope').click();
     await expect(page.getByTestId('input-ai-baseurl')).toHaveValue(
       'https://api-inference.modelscope.cn/v1',
@@ -853,11 +853,11 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await fallbackSwitch.click();
     await expect(fallbackSwitch).toHaveAttribute('aria-checked', 'true');
 
-    await page.getByTestId('preset-fallback-siliconflow').click();
+    await page.getByTestId('preset-fallback-qianfan').click();
     await expect(page.getByTestId('input-fallback-baseurl')).toHaveValue(
-      'https://api.siliconflow.cn/v1',
+      'https://qianfan.baidubce.com/v2',
     );
-    await expect(page.getByTestId('input-fallback-model')).toHaveValue('Qwen/Qwen2.5-7B-Instruct');
+    await expect(page.getByTestId('input-fallback-model')).toHaveValue('ernie-speed-128k');
     await page.getByTestId('input-fallback-apikey').fill(dummyFallbackKey);
     await expect(page.getByTestId('btn-test-fallback-ai')).toBeVisible();
 
@@ -949,15 +949,15 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       await expect(unlockSuccess).toContainText('api-inference.modelscope.cn');
       await expect(unlockSuccess).toContainText('Qwen/Qwen3.8-Flash-Next');
       await expect(unlockSuccess).toContainText('ms-****8f2a');
-      await expect(unlockSuccess).toContainText('api.siliconflow.cn');
-      await expect(unlockSuccess).toContainText('Qwen/Qwen2.5-7B-Instruct');
-      await expect(unlockSuccess).toContainText('sf-****9c4d');
+      await expect(unlockSuccess).toContainText('qianfan.baidubce.com');
+      await expect(unlockSuccess).toContainText('ernie-speed-128k');
+      await expect(unlockSuccess).toContainText('qf-****9c4d');
       await assertNoHorizontalOverflow(freshPage, 'invite-unlock-success');
 
       await unlockModal.getByTestId('btn-invite-start-using').click();
       await expect(unlockModal).toBeHidden();
 
-      // Verify both Primary (ModelScope) & Fallback (SiliconFlow) configs are active in Settings
+      // Verify both Primary (ModelScope) & Fallback (Baidu Qianfan) configs are active in Settings
       await freshPage.getByTestId('nav-tab-settings').click();
       await expect(freshPage.getByTestId('input-ai-baseurl')).toHaveValue(
         'https://api-inference.modelscope.cn/v1',
@@ -969,11 +969,9 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
         'true',
       );
       await expect(freshPage.getByTestId('input-fallback-baseurl')).toHaveValue(
-        'https://api.siliconflow.cn/v1',
+        'https://qianfan.baidubce.com/v2',
       );
-      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue(
-        'Qwen/Qwen2.5-7B-Instruct',
-      );
+      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue('ernie-speed-128k');
       await expect(freshPage.getByTestId('input-fallback-apikey')).toHaveValue(dummyFallbackKey);
 
       // Reload fresh page and verify persistence in IndexedDB across reload
@@ -990,11 +988,9 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
         'true',
       );
       await expect(freshPage.getByTestId('input-fallback-baseurl')).toHaveValue(
-        'https://api.siliconflow.cn/v1',
+        'https://qianfan.baidubce.com/v2',
       );
-      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue(
-        'Qwen/Qwen2.5-7B-Instruct',
-      );
+      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue('ernie-speed-128k');
       await expect(freshPage.getByTestId('input-fallback-apikey')).toHaveValue(dummyFallbackKey);
 
       assertZeroErrors(freshTracker);
