@@ -1,4 +1,17 @@
-import type { AiProviderConfig } from '../types';
+import {
+  AI_PROVIDER_PRESETS,
+  type AiFallbackConfig,
+  type AiProviderConfig,
+} from '../types';
+
+export { AI_PROVIDER_PRESETS };
+
+export interface AiCallMeta {
+  route: 'primary' | 'fallback';
+  model: string;
+  providerLabel: string;
+  fallbackReason?: string;
+}
 
 export type AiErrorCode =
   | 'MISSING_CONFIG'
@@ -568,7 +581,58 @@ async function requestOllama(
   return readOpenAiText(data);
 }
 
-export async function callAiJson<T>(
+export function isFallbackEligibleError(err: unknown): boolean {
+  if (!(err instanceof AiClientError)) return false;
+  if (
+    err.code === 'RATE_LIMIT' ||
+    err.code === 'TIMEOUT' ||
+    err.code === 'NETWORK_OR_CORS'
+  ) {
+    return true;
+  }
+  if (
+    err.code === 'HTTP_ERROR' &&
+    (err.status === 402 ||
+      err.status === 403 ||
+      (err.status !== undefined && err.status >= 500))
+  ) {
+    return true;
+  }
+  if (err.code === 'AUTH_ERROR' && err.status === 403) {
+    return true;
+  }
+  return false;
+}
+
+function isFallbackConfigured(fallback?: AiFallbackConfig): fallback is AiFallbackConfig {
+  if (!fallback || !fallback.enabled) return false;
+  if (!fallback.baseUrl?.trim() || !fallback.model?.trim()) return false;
+  if (fallback.provider !== 'ollama' && !fallback.apiKey?.trim()) return false;
+  try {
+    const parsed = new URL(fallback.baseUrl.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function formatRouteProviderLabel(config: AiProviderConfig): string {
+  const custom = config.label?.trim();
+  const model = config.model?.trim();
+  if (custom && model) {
+    return custom.includes(model) ? custom : `${custom} · ${model}`;
+  }
+  if (custom) return custom;
+  const providerName =
+    config.provider === 'gemini'
+      ? 'Gemini'
+      : config.provider === 'ollama'
+        ? 'Ollama'
+        : 'OpenAI 兼容';
+  return model ? `${providerName} · ${model}` : providerName;
+}
+
+async function executeSingleAiJson<T>(
   config: AiProviderConfig,
   systemPrompt: string,
   userPrompt: string,
@@ -604,14 +668,110 @@ export async function callAiJson<T>(
   }
 }
 
+export async function callAiJsonWithMeta<T>(
+  config: AiProviderConfig,
+  systemPrompt: string,
+  userPrompt: string,
+  validator: (raw: unknown) => T,
+  signal?: AbortSignal,
+): Promise<{ data: T; meta: AiCallMeta }> {
+  try {
+    const data = await executeSingleAiJson(config, systemPrompt, userPrompt, validator, signal);
+    return {
+      data,
+      meta: {
+        route: 'primary',
+        model: config.model.trim(),
+        providerLabel: formatRouteProviderLabel(config),
+      },
+    };
+  } catch (primaryErr: unknown) {
+    if (
+      signal?.aborted ||
+      !isFallbackEligibleError(primaryErr) ||
+      !isFallbackConfigured(config.fallback)
+    ) {
+      throw primaryErr;
+    }
+
+    const fallbackConfig: AiProviderConfig = {
+      provider: config.fallback.provider,
+      baseUrl: config.fallback.baseUrl,
+      apiKey: config.fallback.apiKey,
+      model: config.fallback.model,
+      temperature: config.temperature,
+      timeoutMs: config.timeoutMs,
+    };
+
+    try {
+      const data = await executeSingleAiJson(
+        fallbackConfig,
+        systemPrompt,
+        userPrompt,
+        validator,
+        signal,
+      );
+      const fallbackModel = fallbackConfig.model.trim();
+      return {
+        data,
+        meta: {
+          route: 'fallback',
+          model: fallbackModel,
+          providerLabel: `${fallbackModel}（备用容灾）`,
+          fallbackReason: primaryErr instanceof Error ? primaryErr.message : String(primaryErr),
+        },
+      };
+    } catch (fallbackErr: unknown) {
+      const primaryMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+      const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+      const code =
+        fallbackErr instanceof AiClientError
+          ? fallbackErr.code
+          : primaryErr instanceof AiClientError
+            ? primaryErr.code
+            : 'HTTP_ERROR';
+      const status =
+        fallbackErr instanceof AiClientError
+          ? fallbackErr.status
+          : primaryErr instanceof AiClientError
+            ? primaryErr.status
+            : undefined;
+      throw new AiClientError(
+        code,
+        `主线路失败（${primaryMsg}），且备用容灾线路也失败（${fallbackMsg}）`,
+        '主备两条 AI 线路均未能响应，请检查网络连接、账户额度与「设置」中的主备 API Key 配置。',
+        status,
+      );
+    }
+  }
+}
+
+export async function callAiJson<T>(
+  config: AiProviderConfig,
+  systemPrompt: string,
+  userPrompt: string,
+  validator: (raw: unknown) => T,
+  signal?: AbortSignal,
+): Promise<T> {
+  const { data } = await callAiJsonWithMeta(config, systemPrompt, userPrompt, validator, signal);
+  return data;
+}
+
 export async function testAiConnection(
   config: AiProviderConfig,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; latencyMs: number; model: string; message: string }> {
+): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  model: string;
+  message: string;
+  route?: 'primary' | 'fallback';
+  fallbackReason?: string;
+}> {
   validateAiConfig(config);
   const startedAt = Date.now();
 
-  const result = await callAiJson(
+  const { data: result, meta } = await callAiJsonWithMeta(
     config,
     'You are a connectivity test endpoint. Reply ONLY with valid JSON: {"ok": true, "message": "pong"}.',
     'Return {"ok": true, "message": "pong"}',
@@ -640,11 +800,14 @@ export async function testAiConnection(
   );
 
   const latencyMs = Math.max(1, Date.now() - startedAt);
-  const model = config.model.trim();
+  const model = meta.model;
+  const routeNote = meta.route === 'fallback' ? ' · 已自动切换至备用容灾线路' : '';
   return {
     ok: result.ok,
     latencyMs,
     model,
-    message: `连接成功（${latencyMs}ms · 模型：${model}）`,
+    route: meta.route,
+    fallbackReason: meta.fallbackReason,
+    message: `连接成功（${latencyMs}ms · 模型：${model}${routeNote}）`,
   };
 }

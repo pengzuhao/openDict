@@ -10,9 +10,11 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AlertTriangle, RotateCw } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
+import { UnlockInviteModal } from './components/settings/EncryptedInviteModal';
 import { warmUpAudio } from './core/audio';
+import { extractEncryptedHashPayload } from './core/shareConfigCrypto';
 import { buildChapterSummaries } from './core/srs';
-import { db, ensureSeedData } from './db';
+import { db, DEFAULT_AI_FALLBACK_CONFIG, ensureSeedData } from './db';
 import { useAppSettings } from './hooks/useAppSettings';
 import { AdminPublishPage } from './pages/AdminPublishPage';
 import { ChaptersPage } from './pages/ChaptersPage';
@@ -20,7 +22,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { StudioPage } from './pages/StudioPage';
 import { TodayStudyPage } from './pages/TodayStudyPage';
 import { WordbookPage } from './pages/WordbookPage';
-import type { AppTab, StoryMode, WordEntry } from './types';
+import type { AiProviderConfig, AppTab, StoryMode, WordEntry } from './types';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -111,6 +113,39 @@ function OpenDictApp() {
   const [studioSubTab, setStudioSubTab] = useState<'story' | 'plan' | undefined>('story');
   const [studioStoryMode, setStudioStoryMode] = useState<StoryMode | undefined>(
     'chapter_story',
+  );
+  const [pendingInvitePayload, setPendingInvitePayload] = useState<string | null>(null);
+
+  useEffect(() => {
+    const consumeEncryptedHash = () => {
+      const payload = extractEncryptedHashPayload(window.location.hash);
+      if (payload) {
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + window.location.search,
+        );
+        setPendingInvitePayload(payload);
+      }
+    };
+
+    consumeEncryptedHash();
+    window.addEventListener('hashchange', consumeEncryptedHash);
+    return () => window.removeEventListener('hashchange', consumeEncryptedHash);
+  }, []);
+
+  const handleApplyInviteAiConfig = useCallback(
+    async (decryptedAi: AiProviderConfig) => {
+      await updateSettings({
+        ai: {
+          ...decryptedAi,
+          fallback: decryptedAi.fallback
+            ? { ...DEFAULT_AI_FALLBACK_CONFIG, ...decryptedAi.fallback }
+            : { ...DEFAULT_AI_FALLBACK_CONFIG, enabled: false },
+        },
+      });
+    },
+    [updateSettings],
   );
 
   const initializeDatabase = useCallback(async () => {
@@ -295,6 +330,12 @@ function OpenDictApp() {
           onBack={() => setActiveTab('settings')}
         />
       )}
+
+      <UnlockInviteModal
+        payload={pendingInvitePayload}
+        onApplyAiConfig={handleApplyInviteAiConfig}
+        onDismiss={() => setPendingInvitePayload(null)}
+      />
     </AppShell>
   );
 }

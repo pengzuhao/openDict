@@ -322,6 +322,14 @@ export interface AdminDraftWord {
 
 export type AiProviderType = 'openai_compatible' | 'gemini' | 'ollama';
 
+export interface AiFallbackConfig {
+  enabled: boolean;
+  provider: AiProviderType;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
 export interface AiProviderConfig {
   provider: AiProviderType;
   baseUrl: string;
@@ -330,7 +338,55 @@ export interface AiProviderConfig {
   label?: string;
   temperature?: number;
   timeoutMs?: number;
+  fallback?: AiFallbackConfig;
 }
+
+export type AiProviderPresetKey =
+  | 'modelscope'
+  | 'siliconflow'
+  | 'deepseek'
+  | 'gemini'
+  | 'ollama';
+
+export interface AiProviderPreset {
+  label: string;
+  provider: AiProviderType;
+  baseUrl: string;
+  model: string;
+}
+
+export const AI_PROVIDER_PRESETS: Record<AiProviderPresetKey, AiProviderPreset> = {
+  modelscope: {
+    label: '魔搭 ModelScope（每日免费）',
+    provider: 'openai_compatible',
+    baseUrl: 'https://api-inference.modelscope.cn/v1',
+    model: 'Qwen/Qwen3.8-Flash-Next',
+  },
+  siliconflow: {
+    label: '硅基流动 SiliconFlow（免费 Qwen）',
+    provider: 'openai_compatible',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    model: 'Qwen/Qwen2.5-7B-Instruct',
+  },
+  deepseek: {
+    label: 'DeepSeek',
+    provider: 'openai_compatible',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+  },
+  gemini: {
+    label: 'Google Gemini',
+    provider: 'gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    model: 'gemini-2.5-flash',
+  },
+  ollama: {
+    label: 'Ollama 本地离线',
+    provider: 'ollama',
+    baseUrl: 'http://localhost:11434/v1',
+    model: 'qwen2.5:7b',
+  },
+};
 
 export type AccentType = 'uk' | 'us';
 export type ThemeMode = 'system' | 'light' | 'dark';

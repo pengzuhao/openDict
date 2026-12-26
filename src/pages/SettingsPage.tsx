@@ -11,17 +11,19 @@ import {
   EyeOff,
   FileSpreadsheet,
   Laptop,
+  Link2,
   RotateCcw,
   Save,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Shuffle,
   Smartphone,
   Sliders,
   Wifi,
   Wrench,
 } from 'lucide-react';
-import { db, restoreMissingBuiltinWords } from '../db';
+import { db, DEFAULT_AI_FALLBACK_CONFIG, restoreMissingBuiltinWords } from '../db';
 import {
   exportBackupJson,
   exportFile,
@@ -29,11 +31,14 @@ import {
   markBackupCompleted,
   type ExportFileResult,
 } from '../core/exporter';
-import { AiClientError, testAiConnection } from '../core/aiClient';
+import { AI_PROVIDER_PRESETS, AiClientError, testAiConnection } from '../core/aiClient';
 import { ImportWizard } from '../components/import/ImportWizard';
+import { GenerateInviteModal } from '../components/settings/EncryptedInviteModal';
 import type {
   AccentType,
+  AiFallbackConfig,
   AiProviderConfig,
+  AiProviderPresetKey,
   AiProviderType,
   AppSettings,
   LayoutMode,
@@ -76,6 +81,37 @@ const PROVIDER_PRESETS: Record<
     requiresKey: false,
   },
 };
+
+const QUICK_PRIMARY_PRESETS: Array<{
+  key: AiProviderPresetKey;
+  label: string;
+}> = [
+  { key: 'modelscope', label: '魔搭 ModelScope（每日2000次）' },
+  { key: 'siliconflow', label: '硅基流动（免费 Qwen）' },
+  { key: 'deepseek', label: 'DeepSeek' },
+  { key: 'gemini', label: 'Gemini' },
+  { key: 'ollama', label: 'Ollama 本地' },
+];
+
+const QUICK_FALLBACK_PRESETS: Array<{
+  key: AiProviderPresetKey;
+  label: string;
+}> = [
+  { key: 'siliconflow', label: '硅基流动免费 Qwen' },
+  { key: 'modelscope', label: '魔搭 ModelScope' },
+  { key: 'gemini', label: 'Gemini' },
+  { key: 'ollama', label: 'Ollama' },
+];
+
+function normalizeDraftAi(ai: AiProviderConfig): AiProviderConfig {
+  return {
+    ...ai,
+    fallback: {
+      ...DEFAULT_AI_FALLBACK_CONFIG,
+      ...(ai.fallback ?? {}),
+    },
+  };
+}
 
 function formatBackupTime(iso?: string): string {
   if (!iso) return '尚未备份';
@@ -154,12 +190,13 @@ export function SettingsPage({
   const [isExporting, setIsExporting] = useState(false);
 
   // BYOK AI draft form state — protected against external non-AI settings updates via isAiDirtyRef
-  const [draftAi, setDraftAi] = useState<AiProviderConfig>({ ...settings.ai });
+  const [draftAi, setDraftAi] = useState<AiProviderConfig>(() => normalizeDraftAi(settings.ai));
   const [isAiDirty, setIsAiDirty] = useState(false);
   const isAiDirtyRef = useRef(false);
-  const lastSyncedAiJsonRef = useRef(JSON.stringify(settings.ai));
+  const lastSyncedAiJsonRef = useRef(JSON.stringify(normalizeDraftAi(settings.ai)));
 
   const [showApiKey, setShowApiKey] = useState(false);
+  const [showFallbackApiKey, setShowFallbackApiKey] = useState(false);
   const [aiSavedMsg, setAiSavedMsg] = useState<string | null>(null);
   const [isTestingAi, setIsTestingAi] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<{
@@ -169,25 +206,37 @@ export function SettingsPage({
   } | null>(null);
   const testAiAbortRef = useRef<AbortController | null>(null);
 
+  const [isTestingFallbackAi, setIsTestingFallbackAi] = useState(false);
+  const [fallbackTestResult, setFallbackTestResult] = useState<{
+    ok: boolean;
+    message: string;
+    hint?: string;
+  } | null>(null);
+  const testFallbackAbortRef = useRef<AbortController | null>(null);
+
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+
   // Restore builtin lexicon state
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
 
   useEffect(() => {
-    const incomingJson = JSON.stringify(settings.ai);
+    const normalizedIncoming = normalizeDraftAi(settings.ai);
+    const incomingJson = JSON.stringify(normalizedIncoming);
     if (incomingJson === lastSyncedAiJsonRef.current) {
       return;
     }
     lastSyncedAiJsonRef.current = incomingJson;
     // Never clobber unsaved user edits in draftAi when unrelated settings (Dark Mode / Accent / Layout) change
     if (!isAiDirtyRef.current) {
-      setDraftAi({ ...settings.ai });
+      setDraftAi(normalizedIncoming);
     }
   }, [settings.ai]);
 
   useEffect(() => {
     return () => {
       testAiAbortRef.current?.abort();
+      testFallbackAbortRef.current?.abort();
     };
   }, []);
 
@@ -195,7 +244,17 @@ export function SettingsPage({
     isAiDirtyRef.current = true;
     setIsAiDirty(true);
     setAiSavedMsg(null);
-    setDraftAi(updater);
+    setDraftAi((prev) => normalizeDraftAi(updater(normalizeDraftAi(prev))));
+  };
+
+  const updateDraftFallback = (updater: (prev: AiFallbackConfig) => AiFallbackConfig) => {
+    updateDraftAi((prev) => ({
+      ...prev,
+      fallback: updater({
+        ...DEFAULT_AI_FALLBACK_CONFIG,
+        ...(prev.fallback ?? {}),
+      }),
+    }));
   };
 
   const handleExportJson = async () => {
@@ -287,15 +346,61 @@ export function SettingsPage({
     setAiTestResult(null);
   };
 
-  const handleSaveAiConfig = async () => {
-    setAiSavedMsg(null);
-    const cleaned: AiProviderConfig = {
+  const handleSelectPrimaryQuickPreset = (presetKey: AiProviderPresetKey) => {
+    testAiAbortRef.current?.abort();
+    testAiAbortRef.current = null;
+    setIsTestingAi(false);
+
+    const preset = AI_PROVIDER_PRESETS[presetKey];
+    updateDraftAi((prev) => ({
+      ...prev,
+      provider: preset.provider,
+      baseUrl: preset.baseUrl,
+      model: preset.model,
+      label: preset.label,
+    }));
+    setAiTestResult(null);
+  };
+
+  const handleSelectFallbackPreset = (presetKey: AiProviderPresetKey) => {
+    testFallbackAbortRef.current?.abort();
+    testFallbackAbortRef.current = null;
+    setIsTestingFallbackAi(false);
+
+    const preset = AI_PROVIDER_PRESETS[presetKey];
+    updateDraftFallback((prev) => ({
+      ...prev,
+      provider: preset.provider,
+      baseUrl: preset.baseUrl,
+      model: preset.model,
+    }));
+    setFallbackTestResult(null);
+  };
+
+  const buildCleanedAiConfig = (): AiProviderConfig => {
+    const fb: AiFallbackConfig = {
+      ...DEFAULT_AI_FALLBACK_CONFIG,
+      ...(draftAi.fallback ?? {}),
+    };
+    return {
       ...draftAi,
       baseUrl: draftAi.baseUrl.trim(),
       model: draftAi.model.trim(),
       apiKey: draftAi.apiKey.trim(),
       label: draftAi.label?.trim() || PROVIDER_PRESETS[draftAi.provider].label,
+      fallback: {
+        enabled: Boolean(fb.enabled),
+        provider: fb.provider,
+        baseUrl: fb.baseUrl.trim(),
+        model: fb.model.trim(),
+        apiKey: fb.apiKey.trim(),
+      },
     };
+  };
+
+  const handleSaveAiConfig = async () => {
+    setAiSavedMsg(null);
+    const cleaned = buildCleanedAiConfig();
     isAiDirtyRef.current = false;
     setIsAiDirty(false);
     lastSyncedAiJsonRef.current = JSON.stringify(cleaned);
@@ -311,13 +416,7 @@ export function SettingsPage({
 
     setIsTestingAi(true);
     setAiTestResult(null);
-    const cleaned: AiProviderConfig = {
-      ...draftAi,
-      baseUrl: draftAi.baseUrl.trim(),
-      model: draftAi.model.trim(),
-      apiKey: draftAi.apiKey.trim(),
-      label: draftAi.label?.trim() || PROVIDER_PRESETS[draftAi.provider].label,
-    };
+    const cleaned = buildCleanedAiConfig();
     try {
       const res = await testAiConnection(cleaned, controller.signal);
       if (controller.signal.aborted) return;
@@ -348,6 +447,56 @@ export function SettingsPage({
     }
   };
 
+  const handleTestFallbackAi = async () => {
+    testFallbackAbortRef.current?.abort();
+    const controller = new AbortController();
+    testFallbackAbortRef.current = controller;
+
+    setIsTestingFallbackAi(true);
+    setFallbackTestResult(null);
+    const fb: AiFallbackConfig = {
+      ...DEFAULT_AI_FALLBACK_CONFIG,
+      ...(draftAi.fallback ?? {}),
+    };
+    const fallbackOnlyConfig: AiProviderConfig = {
+      provider: fb.provider,
+      baseUrl: fb.baseUrl.trim(),
+      model: fb.model.trim(),
+      apiKey: fb.apiKey.trim(),
+      label: '备用容灾通道',
+      temperature: draftAi.temperature,
+      timeoutMs: draftAi.timeoutMs,
+    };
+    try {
+      const res = await testAiConnection(fallbackOnlyConfig, controller.signal);
+      if (controller.signal.aborted) return;
+      setFallbackTestResult({
+        ok: res.ok,
+        message: res.message || `备用通道连通正常（${res.latencyMs}ms · ${res.model}）`,
+      });
+    } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) return;
+      if (err instanceof AiClientError) {
+        setFallbackTestResult({
+          ok: false,
+          message: err.message,
+          hint: err.hint,
+        });
+      } else {
+        setFallbackTestResult({
+          ok: false,
+          message: err instanceof Error ? err.message : '备用通道连通性测试失败',
+          hint: '请检查备用通道 Base URL、模型名称、API Key 及跨域设置。',
+        });
+      }
+    } finally {
+      if (testFallbackAbortRef.current === controller) {
+        testFallbackAbortRef.current = null;
+        setIsTestingFallbackAi(false);
+      }
+    }
+  };
+
   const handleRestoreBuiltin = async () => {
     setIsRestoring(true);
     setRestoreMsg(null);
@@ -366,6 +515,11 @@ export function SettingsPage({
   };
 
   const requiresKey = PROVIDER_PRESETS[draftAi.provider].requiresKey;
+  const draftFallback: AiFallbackConfig = {
+    ...DEFAULT_AI_FALLBACK_CONFIG,
+    ...(draftAi.fallback ?? {}),
+  };
+  const fallbackRequiresKey = draftFallback.provider !== 'ollama';
   const isPipelineEnabled = Boolean(settings.adminPipeline?.enabled);
 
   return (
@@ -560,7 +714,38 @@ export function SettingsPage({
           </span>
         </div>
 
-        {/* Provider preset selector */}
+        {/* Quick Free Presets for Primary Channel */}
+        <div className="mb-3">
+          <p className="mb-1.5 text-[11px] font-semibold text-[var(--ink-secondary)]">
+            一键免费预设（主通道推荐大陆直连）
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_PRIMARY_PRESETS.map((item) => {
+              const preset = AI_PROVIDER_PRESETS[item.key];
+              const isSelected =
+                draftAi.provider === preset.provider &&
+                draftAi.baseUrl.trim() === preset.baseUrl &&
+                draftAi.model.trim() === preset.model;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  data-testid={`preset-primary-${item.key}`}
+                  onClick={() => handleSelectPrimaryQuickPreset(item.key)}
+                  className={`min-h-[36px] touch-manipulation rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    isSelected
+                      ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Provider protocol selector */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {(Object.keys(PROVIDER_PRESETS) as AiProviderType[]).map((key) => {
             const preset = PROVIDER_PRESETS[key];
@@ -585,55 +770,6 @@ export function SettingsPage({
             );
           })}
         </div>
-
-        {/* Quick DeepSeek shortcut when openai_compatible */}
-        {draftAi.provider === 'openai_compatible' && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
-            <span>常用端点快填：</span>
-            <button
-              type="button"
-              onClick={() =>
-                updateDraftAi((prev) => ({
-                  ...prev,
-                  baseUrl: 'https://api.deepseek.com/v1',
-                  model: 'deepseek-chat',
-                  label: 'DeepSeek',
-                }))
-              }
-              className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
-            >
-              DeepSeek
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                updateDraftAi((prev) => ({
-                  ...prev,
-                  baseUrl: 'https://api.openai.com/v1',
-                  model: 'gpt-4o-mini',
-                  label: 'OpenAI',
-                }))
-              }
-              className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
-            >
-              OpenAI
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                updateDraftAi((prev) => ({
-                  ...prev,
-                  baseUrl: 'https://openrouter.ai/api/v1',
-                  model: 'openai/gpt-4o-mini',
-                  label: 'OpenRouter',
-                }))
-              }
-              className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
-            >
-              OpenRouter
-            </button>
-          </div>
-        )}
 
         {/* Fields */}
         <div className="mt-3 space-y-3">
@@ -718,6 +854,206 @@ export function SettingsPage({
           </div>
         </div>
 
+        {/* Fallback Auto-Routing Section (限额/故障自动容灾路由) */}
+        <div className="mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-1.5">
+                <Shuffle className="h-3.5 w-3.5 shrink-0 text-[var(--brand-ink)]" />
+                <span className="text-xs font-bold text-[var(--ink-primary)]">
+                  启用限额/故障自动切换备用通道
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
+                主通道遇到 429 限额、5xx 或超时时，浏览器自动无缝切换至备用通道（推荐：主魔搭 + 备硅基流动，大陆直连零代理）。
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draftFallback.enabled}
+              aria-label="启用限额/故障自动切换备用通道"
+              data-testid="toggle-ai-fallback"
+              onClick={() => {
+                setFallbackTestResult(null);
+                updateDraftFallback((prev) => ({
+                  ...prev,
+                  enabled: !prev.enabled,
+                }));
+              }}
+              className={`relative mt-0.5 inline-flex h-7 w-12 shrink-0 touch-manipulation items-center rounded-full border transition-colors ${
+                draftFallback.enabled
+                  ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)]'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform ${
+                  draftFallback.enabled ? 'translate-x-5.5' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          {draftFallback.enabled && (
+            <div className="mt-3 space-y-3 border-t border-[var(--border-hairline)] pt-3">
+              {/* Fallback Quick Presets */}
+              <div>
+                <p className="mb-1.5 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                  备用通道快捷预设
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_FALLBACK_PRESETS.map((item) => {
+                    const preset = AI_PROVIDER_PRESETS[item.key];
+                    const isSelected =
+                      draftFallback.provider === preset.provider &&
+                      draftFallback.baseUrl.trim() === preset.baseUrl &&
+                      draftFallback.model.trim() === preset.model;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        data-testid={`preset-fallback-${item.key}`}
+                        onClick={() => handleSelectFallbackPreset(item.key)}
+                        className={`min-h-[36px] touch-manipulation rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                          isSelected
+                            ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="ai-fallback-baseurl"
+                  className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]"
+                >
+                  备用 Base URL
+                </label>
+                <input
+                  id="ai-fallback-baseurl"
+                  data-testid="input-fallback-baseurl"
+                  type="url"
+                  value={draftFallback.baseUrl}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    updateDraftFallback((prev) => ({ ...prev, baseUrl: value }));
+                  }}
+                  placeholder={AI_PROVIDER_PRESETS.siliconflow.baseUrl}
+                  className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="ai-fallback-model"
+                  className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]"
+                >
+                  备用 Model 名称
+                </label>
+                <input
+                  id="ai-fallback-model"
+                  data-testid="input-fallback-model"
+                  type="text"
+                  value={draftFallback.model}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    updateDraftFallback((prev) => ({ ...prev, model: value }));
+                  }}
+                  placeholder={AI_PROVIDER_PRESETS.siliconflow.model}
+                  className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 font-mono text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="ai-fallback-apikey"
+                    className="text-xs font-semibold text-[var(--ink-secondary)]"
+                  >
+                    备用 API Key{' '}
+                    {!fallbackRequiresKey && (
+                      <span className="font-normal text-[var(--ink-muted)]">（Ollama 可留空）</span>
+                    )}
+                  </label>
+                  <span className="text-[11px] text-[var(--ink-muted)]">仅保存在本机</span>
+                </div>
+                <div className="relative flex items-center">
+                  <input
+                    id="ai-fallback-apikey"
+                    data-testid="input-fallback-apikey"
+                    type={showFallbackApiKey ? 'text' : 'password'}
+                    value={draftFallback.apiKey}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      updateDraftFallback((prev) => ({ ...prev, apiKey: value }));
+                    }}
+                    autoComplete="off"
+                    placeholder={fallbackRequiresKey ? 'sk-...' : '本地 Ollama 无需填写'}
+                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] py-2 pr-11 pl-3 font-mono text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowFallbackApiKey((v) => !v)}
+                    aria-label={showFallbackApiKey ? '隐藏备用 API Key' : '显示备用 API Key'}
+                    className="absolute right-1 inline-flex h-10 w-10 touch-manipulation items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+                  >
+                    {showFallbackApiKey ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                data-testid="btn-test-fallback-ai"
+                onClick={handleTestFallbackAi}
+                disabled={isTestingFallbackAi}
+                className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+              >
+                <Wifi
+                  className={`h-4 w-4 shrink-0 ${isTestingFallbackAi ? 'animate-pulse' : ''}`}
+                />
+                <span>{isTestingFallbackAi ? '正在测试备用通道...' : '测试备用通道'}</span>
+              </button>
+
+              {fallbackTestResult && (
+                <div
+                  role={fallbackTestResult.ok ? 'status' : 'alert'}
+                  data-testid={
+                    fallbackTestResult.ok ? 'fallback-test-success' : 'fallback-test-error'
+                  }
+                  className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${
+                    fallbackTestResult.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200'
+                      : 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200'
+                  }`}
+                >
+                  {fallbackTestResult.ok ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                  )}
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-semibold break-words">{fallbackTestResult.message}</p>
+                    {fallbackTestResult.hint && (
+                      <p className="opacity-90 break-words">{fallbackTestResult.hint}</p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Test + Save actions */}
         <div className="mt-3.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
@@ -772,7 +1108,40 @@ export function SettingsPage({
             </div>
           </div>
         )}
+
+        {/* Private Encrypted Invite Link Action */}
+        <div className="mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-1.5">
+                <Link2 className="h-3.5 w-3.5 shrink-0 text-[var(--brand-ink)]" />
+                <span className="text-xs font-bold text-[var(--ink-primary)]">
+                  同步到我的 iPhone / 好友设备
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
+                采用浏览器原生 AES-256-GCM 加密，# 井号后的内容绝不发给 GitHub 服务器；发给 iPhone 打开输口令即可免手敲激活。
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="btn-open-share-link"
+              onClick={() => setShareModalOpen(true)}
+              className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+            >
+              <Link2 className="h-4 w-4 shrink-0 text-[var(--brand-ink)]" />
+              <span>生成私密激活链接</span>
+            </button>
+          </div>
+        </div>
       </section>
+
+      <GenerateInviteModal
+        open={shareModalOpen}
+        aiConfig={buildCleanedAiConfig()}
+        hasUnsavedChanges={isAiDirty}
+        onClose={() => setShareModalOpen(false)}
+      />
 
       {/* 4. Learning Preferences & Builtin Lexicon Restore */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">

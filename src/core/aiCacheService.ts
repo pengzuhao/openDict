@@ -10,7 +10,7 @@ import type {
   WordEntry,
   WordParaphrasePayload,
 } from '../types';
-import { AiClientError, callAiJson } from './aiClient';
+import { AiClientError, callAiJson, callAiJsonWithMeta } from './aiClient';
 import {
   buildAdminWordEnrichPrompt,
   buildStoryPassagePrompt,
@@ -195,13 +195,16 @@ async function generateAndCacheArtifact<T>(params: {
   }
 
   // Call external AI provider BEFORE mutating IndexedDB so failures preserve existing active cache
-  const payload = await callAiJson<T>(
+  const { data: payload, meta } = await callAiJsonWithMeta<T>(
     config,
     systemPrompt,
     userPrompt,
     validator,
     signal,
   );
+
+  const resolvedProviderLabel =
+    meta.route === 'fallback' ? `${meta.model}（备用容灾）` : buildProviderLabel(config);
 
   let createdEntry!: AiCacheEntry<T>;
 
@@ -236,7 +239,7 @@ async function generateAndCacheArtifact<T>(params: {
       isActive: true,
       isLocked: false,
       origin: 'ai',
-      providerLabel: buildProviderLabel(config),
+      providerLabel: resolvedProviderLabel,
       payload,
       createdAt: new Date().toISOString(),
     };

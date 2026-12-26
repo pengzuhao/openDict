@@ -1,11 +1,17 @@
+import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  AI_PROVIDER_PRESETS,
   AiClientError,
   callAiJson,
+  callAiJsonWithMeta,
   extractJsonFromText,
+  isFallbackEligibleError,
   testAiConnection,
 } from '../../../src/core/aiClient';
-import type { AiProviderConfig } from '../../../src/types';
+import { generateWordAnalysis } from '../../../src/core/aiCacheService';
+import { OpenDictDB } from '../../../src/db';
+import type { AiProviderConfig, WordEntry } from '../../../src/types';
 
 const OPENAI_CONFIG: AiProviderConfig = {
   provider: 'openai_compatible',
@@ -343,5 +349,288 @@ describe('callAiJson - negative error paths', () => {
     ).rejects.toMatchObject({
       code: 'SCHEMA_MISMATCH',
     });
+  });
+});
+
+const MODELSCOPE_WITH_SILICONFLOW_FALLBACK: AiProviderConfig = {
+  provider: 'openai_compatible',
+  baseUrl: AI_PROVIDER_PRESETS.modelscope.baseUrl,
+  apiKey: 'ms-primary-key',
+  model: AI_PROVIDER_PRESETS.modelscope.model,
+  label: AI_PROVIDER_PRESETS.modelscope.label,
+  timeoutMs: 5000,
+  fallback: {
+    enabled: true,
+    provider: 'openai_compatible',
+    baseUrl: AI_PROVIDER_PRESETS.siliconflow.baseUrl,
+    apiKey: 'sf-fallback-key',
+    model: AI_PROVIDER_PRESETS.siliconflow.model,
+  },
+};
+
+describe('AI_PROVIDER_PRESETS & Primary -> Fallback automatic routing', () => {
+  it('exports all required provider presets with valid baseUrls and models', () => {
+    expect(AI_PROVIDER_PRESETS.modelscope).toMatchObject({
+      provider: 'openai_compatible',
+      baseUrl: 'https://api-inference.modelscope.cn/v1',
+      model: 'Qwen/Qwen3.8-Flash-Next',
+    });
+    expect(AI_PROVIDER_PRESETS.siliconflow).toMatchObject({
+      provider: 'openai_compatible',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      model: 'Qwen/Qwen2.5-7B-Instruct',
+    });
+    expect(AI_PROVIDER_PRESETS.deepseek.baseUrl).toBe('https://api.deepseek.com/v1');
+    expect(AI_PROVIDER_PRESETS.gemini.provider).toBe('gemini');
+    expect(AI_PROVIDER_PRESETS.ollama.provider).toBe('ollama');
+  });
+
+  it('classifies fallback-eligible errors accurately via isFallbackEligibleError', () => {
+    expect(isFallbackEligibleError(new AiClientError('RATE_LIMIT', '429', 'hint', 429))).toBe(true);
+    expect(isFallbackEligibleError(new AiClientError('TIMEOUT', 'timeout', 'hint'))).toBe(true);
+    expect(isFallbackEligibleError(new AiClientError('NETWORK_OR_CORS', 'net', 'hint'))).toBe(true);
+    expect(isFallbackEligibleError(new AiClientError('HTTP_ERROR', '402', 'hint', 402))).toBe(true);
+    expect(isFallbackEligibleError(new AiClientError('HTTP_ERROR', '403', 'hint', 403))).toBe(true);
+    expect(isFallbackEligibleError(new AiClientError('AUTH_ERROR', '403', 'hint', 403))).toBe(true);
+    expect(isFallbackEligibleError(new AiClientError('HTTP_ERROR', '500', 'hint', 500))).toBe(true);
+    expect(isFallbackEligibleError(new AiClientError('HTTP_ERROR', '503', 'hint', 503))).toBe(true);
+
+    expect(isFallbackEligibleError(new AiClientError('AUTH_ERROR', '401', 'hint', 401))).toBe(false);
+    expect(isFallbackEligibleError(new AiClientError('HTTP_ERROR', '404', 'hint', 404))).toBe(false);
+    expect(isFallbackEligibleError(new AiClientError('INVALID_JSON', 'bad', 'hint'))).toBe(false);
+    expect(isFallbackEligibleError(new AiClientError('SCHEMA_MISMATCH', 'bad', 'hint'))).toBe(false);
+    expect(isFallbackEligibleError(new AiClientError('MISSING_CONFIG', 'bad', 'hint'))).toBe(false);
+    expect(isFallbackEligibleError(new Error('plain error'))).toBe(false);
+  });
+
+  it('returns primary route metadata when primary succeeds without invoking fallback', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockJsonResponse({
+        choices: [{ message: { content: '{"ok":true,"via":"primary"}' } }],
+      }),
+    );
+
+    const { data, meta } = await callAiJsonWithMeta(
+      MODELSCOPE_WITH_SILICONFLOW_FALLBACK,
+      'sys',
+      'usr',
+      (r) => r as { ok: boolean; via: string },
+    );
+
+    expect(data).toEqual({ ok: true, via: 'primary' });
+    expect(meta.route).toBe('primary');
+    expect(meta.model).toBe('Qwen/Qwen3.8-Flash-Next');
+    expect(meta.fallbackReason).toBeUndefined();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]![0]).toBe('https://api-inference.modelscope.cn/v1/chat/completions');
+  });
+
+  it('seamlessly fails over to SiliconFlow fallback on primary 429 RATE_LIMIT', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        mockJsonResponse({ error: { message: 'Daily free quota exceeded' } }, 429),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse({
+          choices: [{ message: { content: '{"ok":true,"via":"siliconflow"}' } }],
+        }),
+      );
+
+    const { data, meta } = await callAiJsonWithMeta(
+      MODELSCOPE_WITH_SILICONFLOW_FALLBACK,
+      'sys',
+      'usr',
+      (r) => r as { ok: boolean; via: string },
+    );
+
+    expect(data).toEqual({ ok: true, via: 'siliconflow' });
+    expect(meta).toMatchObject({
+      route: 'fallback',
+      model: 'Qwen/Qwen2.5-7B-Instruct',
+      providerLabel: 'Qwen/Qwen2.5-7B-Instruct（备用容灾）',
+    });
+    expect(meta.fallbackReason).toContain('429');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[0]![0]).toBe('https://api-inference.modelscope.cn/v1/chat/completions');
+    expect(fetchSpy.mock.calls[1]![0]).toBe('https://api.siliconflow.cn/v1/chat/completions');
+    expect((fetchSpy.mock.calls[1]![1]?.headers as Record<string, string>).Authorization).toBe(
+      'Bearer sf-fallback-key',
+    );
+  });
+
+  it('seamlessly fails over on primary 503, 402, 403, timeout, and network errors', async () => {
+    // 503
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('Service Unavailable', { status: 503 }))
+      .mockResolvedValueOnce(
+        mockJsonResponse({ choices: [{ message: { content: '{"step":"503"}' } }] }),
+      );
+    const r503 = await callAiJsonWithMeta(
+      MODELSCOPE_WITH_SILICONFLOW_FALLBACK,
+      's',
+      'u',
+      (r) => r as { step: string },
+    );
+    expect(r503.data.step).toBe('503');
+    expect(r503.meta.route).toBe('fallback');
+
+    // 402
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(mockJsonResponse({ error: { message: 'Payment required' } }, 402))
+      .mockResolvedValueOnce(
+        mockJsonResponse({ choices: [{ message: { content: '{"step":"402"}' } }] }),
+      );
+    const r402 = await callAiJsonWithMeta(
+      MODELSCOPE_WITH_SILICONFLOW_FALLBACK,
+      's',
+      'u',
+      (r) => r as { step: string },
+    );
+    expect(r402.meta.route).toBe('fallback');
+
+    // 403
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(mockJsonResponse({ error: { message: 'Quota forbidden' } }, 403))
+      .mockResolvedValueOnce(
+        mockJsonResponse({ choices: [{ message: { content: '{"step":"403"}' } }] }),
+      );
+    const r403 = await callAiJsonWithMeta(
+      MODELSCOPE_WITH_SILICONFLOW_FALLBACK,
+      's',
+      'u',
+      (r) => r as { step: string },
+    );
+    expect(r403.meta.route).toBe('fallback');
+
+    // Network error
+    vi.spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(
+        mockJsonResponse({ choices: [{ message: { content: '{"step":"net"}' } }] }),
+      );
+    const rNet = await callAiJsonWithMeta(
+      MODELSCOPE_WITH_SILICONFLOW_FALLBACK,
+      's',
+      'u',
+      (r) => r as { step: string },
+    );
+    expect(rNet.meta.route).toBe('fallback');
+  });
+
+  it('does NOT fail over on INVALID_JSON, SCHEMA_MISMATCH, 401 AUTH_ERROR, or disabled fallback', async () => {
+    const spy1 = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockJsonResponse({ error: { message: 'Invalid key' } }, 401),
+    );
+    await expect(
+      callAiJsonWithMeta(MODELSCOPE_WITH_SILICONFLOW_FALLBACK, 's', 'u', (r) => r),
+    ).rejects.toMatchObject({ code: 'AUTH_ERROR', status: 401 });
+    expect(spy1).toHaveBeenCalledTimes(1);
+
+    vi.restoreAllMocks();
+    const spy2 = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockJsonResponse({ choices: [{ message: { content: 'not json' } }] }),
+    );
+    await expect(
+      callAiJsonWithMeta(MODELSCOPE_WITH_SILICONFLOW_FALLBACK, 's', 'u', (r) => r),
+    ).rejects.toMatchObject({ code: 'INVALID_JSON' });
+    expect(spy2).toHaveBeenCalledTimes(1);
+
+    vi.restoreAllMocks();
+    const disabledConfig: AiProviderConfig = {
+      ...MODELSCOPE_WITH_SILICONFLOW_FALLBACK,
+      fallback: {
+        ...MODELSCOPE_WITH_SILICONFLOW_FALLBACK.fallback!,
+        enabled: false,
+      },
+    };
+    const spy3 = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockJsonResponse({ error: { message: 'Too many requests' } }, 429),
+    );
+    await expect(callAiJsonWithMeta(disabledConfig, 's', 'u', (r) => r)).rejects.toMatchObject({
+      code: 'RATE_LIMIT',
+      status: 429,
+    });
+    expect(spy3).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws honest AiClientError reporting BOTH primary and fallback reasons when both fail', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        mockJsonResponse({ error: { message: 'ModelScope daily quota hit' } }, 429),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse({ error: { message: 'SiliconFlow gateway error' } }, 502),
+      );
+
+    await expect(
+      callAiJsonWithMeta(MODELSCOPE_WITH_SILICONFLOW_FALLBACK, 's', 'u', (r) => r),
+    ).rejects.toSatisfy((err: unknown) => {
+      expect(err).toBeInstanceOf(AiClientError);
+      const msg = (err as AiClientError).message;
+      expect(msg).toContain('主线路失败');
+      expect(msg).toContain('ModelScope daily quota hit');
+      expect(msg).toContain('备用容灾线路也失败');
+      expect(msg).toContain('SiliconFlow gateway error');
+      return true;
+    });
+  });
+
+  it('records `${meta.model}（备用容灾）` in aiCacheService when served by fallback route', async () => {
+    const testDb = new OpenDictDB(`OpenDictFallbackCache_${Date.now()}_${Math.random()}`);
+    try {
+      const sampleWord: WordEntry = {
+        id: 'mitigate',
+        word: 'mitigate',
+        chapter: 1,
+        orderInChapter: 2,
+        letterStructure: 'mit · i · gate',
+        phonetics: { uk: '/ˈmɪtɪɡeɪt/' },
+        pos: ['vt.'],
+        posMeanings: [{ pos: 'vt.', meaning: '缓和，减轻' }],
+        frequency: 'high',
+        isHighFreq: true,
+        topics: ['environment'],
+        collocations: [{ phrase: 'mitigate risks', meaning: '降低风险' }],
+        examples: [{ sentence: 'Trees mitigate heat.', translation: '树木缓解酷热。' }],
+        derivatives: [],
+        learnedInChapter: false,
+        inWordbook: false,
+        bookStatus: 'new',
+        srs: { reps: 0, intervalDays: 0, easeFactor: 2.5, dueDate: '2026-01-01', lapses: 0 },
+        source: 'builtin',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(mockJsonResponse({ error: { message: 'Rate limited' } }, 429))
+        .mockResolvedValueOnce(
+          mockJsonResponse({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    word: 'mitigate',
+                    etymology: 'mitis (mild) + -igate',
+                    memoryTip: '使严重后果变得温和',
+                    derivatives: [{ word: 'mitigation', pos: 'n.', meaning: '缓解' }],
+                    collocations: [{ phrase: 'mitigate climate change', meaning: '缓解气候变化' }],
+                    ieltsContext: '雅思环境与政策高频动词',
+                  }),
+                },
+              },
+            ],
+          }),
+        );
+
+      const entry = await generateWordAnalysis(sampleWord, MODELSCOPE_WITH_SILICONFLOW_FALLBACK, {
+        database: testDb,
+      });
+      expect(entry.providerLabel).toBe('Qwen/Qwen2.5-7B-Instruct（备用容灾）');
+      expect(entry.payload.word).toBe('mitigate');
+    } finally {
+      await testDb.delete();
+    }
   });
 });

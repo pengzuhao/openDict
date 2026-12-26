@@ -948,8 +948,14 @@ function parseJsonCandidates(
     }
     if (backup.settings && typeof backup.settings === 'object') {
       // Never allow imported backups to restore or flip the default-OFF adminPipeline switch
-      const { adminPipeline: _strippedAdminPipeline, ...safeImportedSettings } = backup.settings;
+      // or overwrite local AI provider credentials (`ai.apiKey` and `ai.fallback.apiKey`).
+      const {
+        adminPipeline: _strippedAdminPipeline,
+        ai: _strippedAi,
+        ...safeImportedSettings
+      } = backup.settings;
       void _strippedAdminPipeline;
+      void _strippedAi;
       importedSettings = safeImportedSettings;
     }
   } else {
@@ -1559,8 +1565,8 @@ export async function commitImport(
         }
         if (typeof s.autoPlayAudio === 'boolean') safePatch.autoPlayAudio = s.autoPlayAudio;
         if (typeof s.showPhonetics === 'boolean') safePatch.showPhonetics = s.showPhonetics;
-        // Security: NEVER restore `adminPipeline` from imported JSON backups so an untrusted
-        // backup cannot silently flip the default-OFF admin pipeline switch ON.
+        // Security: NEVER restore `adminPipeline` or AI secrets (`ai.apiKey` / `ai.fallback.apiKey`)
+        // from imported JSON backups so an untrusted backup cannot flip admin switches or clobber local keys.
         if (Object.keys(safePatch).length > 0) {
           await saveSettings(safePatch, database);
         }

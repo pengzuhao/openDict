@@ -1,0 +1,328 @@
+import type { AiFallbackConfig, AiProviderConfig, AiProviderType } from '../types';
+
+const FORMAT_VERSION = 1;
+const SALT_BYTES = 16;
+const IV_BYTES = 12;
+const MIN_CIPHERTEXT_BYTES = 16; // AES-GCM 128-bit authentication tag
+const PBKDF2_ITERATIONS = 120_000;
+
+const DECRYPT_ERROR_MESSAGE = '解锁口令错误或激活链接已损坏，请核对后重试';
+const VALID_PROVIDERS = new Set<AiProviderType>(['openai_compatible', 'gemini', 'ollama']);
+
+function getCryptoApi(): Crypto {
+  const cryptoObj = globalThis.crypto;
+  if (!cryptoObj || !cryptoObj.subtle || typeof cryptoObj.getRandomValues !== 'function') {
+    throw new Error('当前浏览器环境不支持 Web Crypto 加密（请使用 HTTPS 或 localhost 访问）');
+  }
+  return cryptoObj;
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToBytes(payload: string): Uint8Array {
+  const cleaned = payload.trim();
+  if (!cleaned || !/^[A-Za-z0-9_-]+$/.test(cleaned)) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+  const padded = cleaned
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .padEnd(Math.ceil(cleaned.length / 4) * 4, '=');
+  let binary: string;
+  try {
+    binary = atob(padded);
+  } catch {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function isAllowedShareBaseUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  if (
+    !lower.startsWith('https://') &&
+    !lower.startsWith('http://localhost') &&
+    !lower.startsWith('http://127.0.0.1')
+  ) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === 'https:') {
+    return Boolean(parsed.hostname);
+  }
+  if (parsed.protocol === 'http:') {
+    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  }
+  return false;
+}
+
+function validateProviderType(value: unknown): AiProviderType {
+  if (typeof value !== 'string' || !VALID_PROVIDERS.has(value as AiProviderType)) {
+    throw new Error('激活链接中的 AI 服务商类型无效，已拒绝导入');
+  }
+  return value as AiProviderType;
+}
+
+function validateAndNormalizeFallback(raw: unknown): AiFallbackConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('激活链接中的备用容灾配置格式无效，已拒绝导入');
+  }
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.enabled !== 'boolean') {
+    throw new Error('激活链接中的备用容灾开关字段无效，已拒绝导入');
+  }
+  const provider = validateProviderType(obj.provider);
+  const baseUrl = typeof obj.baseUrl === 'string' ? obj.baseUrl.trim() : '';
+  const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim() : '';
+  const model = typeof obj.model === 'string' ? obj.model.trim() : '';
+
+  if ((obj.enabled || baseUrl.length > 0) && !isAllowedShareBaseUrl(baseUrl)) {
+    throw new Error(
+      '激活链接中的备用接口地址不安全，仅允许 https:// 或本地 localhost / 127.0.0.1 地址',
+    );
+  }
+  if (obj.enabled && !model) {
+    throw new Error('激活链接中的备用模型名称缺失，已拒绝导入');
+  }
+
+  return {
+    enabled: obj.enabled,
+    provider,
+    baseUrl,
+    apiKey,
+    model,
+  };
+}
+
+function validateAndNormalizeAiConfig(raw: unknown): AiProviderConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+  const obj = raw as Record<string, unknown>;
+  const provider = validateProviderType(obj.provider);
+  const baseUrl = typeof obj.baseUrl === 'string' ? obj.baseUrl.trim() : '';
+  if (!isAllowedShareBaseUrl(baseUrl)) {
+    throw new Error(
+      '激活链接中的接口地址不安全，仅允许 https:// 或本地 localhost / 127.0.0.1 地址',
+    );
+  }
+  if (typeof obj.apiKey !== 'string') {
+    throw new Error('激活链接中的 API Key 字段格式无效，已拒绝导入');
+  }
+  const model = typeof obj.model === 'string' ? obj.model.trim() : '';
+  if (!model) {
+    throw new Error('激活链接中的模型名称缺失，已拒绝导入');
+  }
+
+  const normalized: AiProviderConfig = {
+    provider,
+    baseUrl,
+    apiKey: obj.apiKey.trim(),
+    model,
+  };
+
+  if (typeof obj.label === 'string' && obj.label.trim()) {
+    normalized.label = obj.label.trim();
+  }
+  if (
+    typeof obj.temperature === 'number' &&
+    Number.isFinite(obj.temperature) &&
+    obj.temperature >= 0 &&
+    obj.temperature <= 2
+  ) {
+    normalized.temperature = obj.temperature;
+  }
+  if (
+    typeof obj.timeoutMs === 'number' &&
+    Number.isFinite(obj.timeoutMs) &&
+    obj.timeoutMs > 0
+  ) {
+    normalized.timeoutMs = Math.round(obj.timeoutMs);
+  }
+  if (obj.fallback !== undefined && obj.fallback !== null) {
+    normalized.fallback = validateAndNormalizeFallback(obj.fallback);
+  }
+
+  return normalized;
+}
+
+async function deriveAesKey(
+  passphrase: string,
+  salt: Uint8Array,
+  usages: KeyUsage[],
+): Promise<CryptoKey> {
+  const cryptoObj = getCryptoApi();
+  const encoder = new TextEncoder();
+  const keyMaterial = await cryptoObj.subtle.importKey(
+    'raw',
+    encoder.encode(passphrase),
+    'PBKDF2',
+    false,
+    ['deriveKey'],
+  );
+
+  return cryptoObj.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: new Uint8Array(salt),
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    {
+      name: 'AES-GCM',
+      length: 256,
+    },
+    false,
+    usages,
+  );
+}
+
+/**
+ * Encrypt an `AiProviderConfig` (including optional `fallback`) using Web Crypto
+ * PBKDF2-SHA256 (120,000 iterations) + AES-256-GCM into a compact URL-safe Base64url string.
+ * Binary format: [version=1 (1B), salt (16B), iv (12B), ciphertext+tag].
+ */
+export async function encryptAiConfigToHashPayload(
+  ai: AiProviderConfig,
+  passphrase: string,
+): Promise<string> {
+  const cleanPassphrase = passphrase.trim();
+  if (cleanPassphrase.length < 4) {
+    throw new Error('解锁口令至少需要 4 位字符，请设置更安全的口令');
+  }
+
+  const sanitized = validateAndNormalizeAiConfig(ai);
+  const cryptoObj = getCryptoApi();
+
+  const salt = new Uint8Array(SALT_BYTES);
+  const iv = new Uint8Array(IV_BYTES);
+  cryptoObj.getRandomValues(salt);
+  cryptoObj.getRandomValues(iv);
+
+  const key = await deriveAesKey(cleanPassphrase, salt, ['encrypt']);
+  const plaintext = new TextEncoder().encode(JSON.stringify(sanitized));
+
+  const cipherBuffer = await cryptoObj.subtle.encrypt(
+    { name: 'AES-GCM', iv: new Uint8Array(iv) },
+    key,
+    plaintext,
+  );
+  const ciphertext = new Uint8Array(cipherBuffer);
+
+  const packed = new Uint8Array(1 + SALT_BYTES + IV_BYTES + ciphertext.byteLength);
+  packed[0] = FORMAT_VERSION;
+  packed.set(salt, 1);
+  packed.set(iv, 1 + SALT_BYTES);
+  packed.set(ciphertext, 1 + SALT_BYTES + IV_BYTES);
+
+  return bytesToBase64Url(packed);
+}
+
+/**
+ * Build a clean invite link with `#cfg=<payload>`, stripping any pre-existing query string or hash.
+ */
+export function buildEncryptedInviteUrl(pageUrl: string, payload: string): string {
+  const cleanPayload = payload.trim();
+  if (!cleanPayload) {
+    throw new Error('加密配置载荷不能为空');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(pageUrl);
+  } catch {
+    throw new Error('当前页面链接无效，无法生成加密激活链接');
+  }
+  return `${parsed.origin}${parsed.pathname}#cfg=${cleanPayload}`;
+}
+
+/**
+ * Extract the `#cfg=...` encrypted payload from a URL hash string (tolerates leading `#`).
+ */
+export function extractEncryptedHashPayload(hash: string): string | null {
+  const trimmed = (hash ?? '').trim().replace(/^#/, '');
+  if (!trimmed) return null;
+  const params = new URLSearchParams(trimmed);
+  const value = params.get('cfg')?.trim() ?? '';
+  return value.length > 0 ? value : null;
+}
+
+/**
+ * Decrypt and strictly validate an `AiProviderConfig` from a Base64url `#cfg=` payload.
+ * Rejects wrong passphrases, tampered bytes, unsupported versions, and unsafe URLs.
+ */
+export async function decryptAiConfigFromHashPayload(
+  payload: string,
+  passphrase: string,
+): Promise<AiProviderConfig> {
+  const cleanPassphrase = passphrase.trim();
+  if (!cleanPassphrase) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  const packed = base64UrlToBytes(payload);
+  if (packed.length < 1 + SALT_BYTES + IV_BYTES + MIN_CIPHERTEXT_BYTES) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+  if (packed[0] !== FORMAT_VERSION) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  const salt = packed.slice(1, 1 + SALT_BYTES);
+  const iv = packed.slice(1 + SALT_BYTES, 1 + SALT_BYTES + IV_BYTES);
+  const ciphertext = packed.slice(1 + SALT_BYTES + IV_BYTES);
+
+  const cryptoObj = getCryptoApi();
+  const key = await deriveAesKey(cleanPassphrase, salt, ['decrypt']);
+
+  let decryptedBuffer: ArrayBuffer;
+  try {
+    decryptedBuffer = await cryptoObj.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(iv) },
+      key,
+      new Uint8Array(ciphertext),
+    );
+  } catch {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  let parsed: unknown;
+  try {
+    const jsonText = new TextDecoder().decode(new Uint8Array(decryptedBuffer));
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  return validateAndNormalizeAiConfig(parsed);
+}
+
+/**
+ * Return a safe masked preview of an API key (e.g. `ms-****8f2a` or `未填写`).
+ */
+export function maskApiKey(key: string): string {
+  const trimmed = (key ?? '').trim();
+  if (!trimmed) return '未填写';
+  if (trimmed.length <= 4) return '****';
+  if (trimmed.length <= 8) {
+    return `${trimmed.slice(0, 2)}****${trimmed.slice(-2)}`;
+  }
+  return `${trimmed.slice(0, 3)}****${trimmed.slice(-4)}`;
+}

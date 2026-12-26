@@ -829,4 +829,177 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await page.getByTestId('nav-tab-wordbook').click();
     await expect(page.getByTestId(`wordbook-item-${firstWord.toLowerCase()}`)).toBeVisible();
   });
+
+  test('8. primary+fallback failover routing UI, dual-key backup stripping, and AES-256-GCM #cfg= encrypted invite link round-trip', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    await bootApp(page);
+    await page.getByTestId('nav-tab-settings').click();
+
+    const dummyPrimaryKey = 'ms-e2e-primary-secret-8f2a';
+    const dummyFallbackKey = 'sf-e2e-fallback-secret-9c4d';
+
+    // 1. Configure ModelScope primary + SiliconFlow fallback via Quick Free Presets
+    await page.getByTestId('preset-primary-modelscope').click();
+    await expect(page.getByTestId('input-ai-baseurl')).toHaveValue(
+      'https://api-inference.modelscope.cn/v1',
+    );
+    await expect(page.getByTestId('input-ai-model')).toHaveValue('Qwen/Qwen3.8-Flash-Next');
+    await page.getByTestId('input-ai-apikey').fill(dummyPrimaryKey);
+
+    const fallbackSwitch = page.getByTestId('toggle-ai-fallback');
+    await expect(fallbackSwitch).toHaveAttribute('aria-checked', 'false');
+    await fallbackSwitch.click();
+    await expect(fallbackSwitch).toHaveAttribute('aria-checked', 'true');
+
+    await page.getByTestId('preset-fallback-siliconflow').click();
+    await expect(page.getByTestId('input-fallback-baseurl')).toHaveValue(
+      'https://api.siliconflow.cn/v1',
+    );
+    await expect(page.getByTestId('input-fallback-model')).toHaveValue('Qwen/Qwen2.5-7B-Instruct');
+    await page.getByTestId('input-fallback-apikey').fill(dummyFallbackKey);
+    await expect(page.getByTestId('btn-test-fallback-ai')).toBeVisible();
+
+    await page.getByTestId('btn-save-ai').click();
+    await expect(page.getByText('AI 配置已保存至本地 IndexedDB')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'settings-fallback-enabled');
+
+    // 2. Verify JSON backup export strips BOTH primary & fallback API keys by default
+    await expect(page.getByTestId('checkbox-include-apikey')).not.toBeChecked();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByTestId('btn-export-json').click();
+    const download = await downloadPromise;
+    const downloadPath = await download.path();
+    expect(downloadPath, 'Download path should be available').toBeTruthy();
+
+    const rawBackup = await fs.readFile(downloadPath!, 'utf-8');
+    expect(rawBackup).not.toContain(dummyPrimaryKey);
+    expect(rawBackup).not.toContain(dummyFallbackKey);
+    const parsedBackup = JSON.parse(rawBackup) as {
+      includesApiKey: boolean;
+      settings: {
+        ai: {
+          baseUrl: string;
+          model: string;
+          apiKey: string;
+          fallback?: { enabled: boolean; baseUrl: string; model: string; apiKey: string };
+        };
+      };
+    };
+    expect(parsedBackup.includesApiKey).toBe(false);
+    expect(parsedBackup.settings.ai.apiKey).toBe('');
+    expect(parsedBackup.settings.ai.fallback?.enabled).toBe(true);
+    expect(parsedBackup.settings.ai.fallback?.apiKey).toBe('');
+
+    // 3. Generate AES-256-GCM encrypted #cfg= invite link
+    await page.getByTestId('btn-open-share-link').click();
+    const generateModal = page.getByTestId('invite-generate-modal');
+    await expect(generateModal).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'invite-generate-modal');
+
+    await generateModal.getByTestId('input-generate-passphrase').fill('ielts2026');
+    await generateModal.getByTestId('btn-generate-invite-url').click();
+
+    const urlLocator = generateModal.getByTestId('generated-invite-url');
+    await expect(urlLocator).toBeVisible();
+    const inviteUrl = (await urlLocator.innerText()).trim();
+    expect(inviteUrl).toContain('#cfg=');
+    expect(inviteUrl).not.toContain(dummyPrimaryKey);
+    expect(inviteUrl).not.toContain(dummyFallbackKey);
+    await assertNoHorizontalOverflow(page, 'invite-generate-modal-with-url');
+
+    // 4. Open generated #cfg= invite link in a completely fresh browser context
+    const viewport = page.viewportSize() ?? (testInfo.project.name === 'desktop'
+      ? { width: 1280, height: 800 }
+      : { width: 390, height: 844 });
+    const freshContext = await browser.newContext({ viewport });
+    const freshPage = await freshContext.newPage();
+    const freshTracker = attachErrorTracker(freshPage);
+    await freshPage.route('https://dict.youdao.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'audio/mpeg', body: Buffer.alloc(0) }),
+    );
+
+    try {
+      await freshPage.goto(inviteUrl);
+      await expect(freshPage.getByTestId('bottom-nav')).toBeVisible();
+
+      // Hash MUST be immediately scrubbed from the address bar
+      const scrubbedHash = await freshPage.evaluate(() => window.location.hash);
+      expect(scrubbedHash).toBe('');
+
+      // Unlock modal appears automatically
+      const unlockModal = freshPage.getByTestId('invite-unlock-modal');
+      await expect(unlockModal).toBeVisible();
+      await assertNoHorizontalOverflow(freshPage, 'invite-unlock-modal');
+
+      // Wrong passphrase shows honest inline Chinese error
+      await unlockModal.getByTestId('input-invite-passphrase').fill('wrong');
+      await unlockModal.getByTestId('btn-unlock-invite').click();
+      const unlockError = unlockModal.getByTestId('invite-unlock-error');
+      await expect(unlockError).toBeVisible();
+      await expect(unlockError).toContainText('口令');
+
+      // Correct passphrase unlocks & saves into IndexedDB, showing masked summary
+      await unlockModal.getByTestId('input-invite-passphrase').fill('ielts2026');
+      await unlockModal.getByTestId('btn-unlock-invite').click();
+
+      const unlockSuccess = unlockModal.getByTestId('invite-unlock-success');
+      await expect(unlockSuccess).toBeVisible();
+      await expect(unlockSuccess).toContainText('api-inference.modelscope.cn');
+      await expect(unlockSuccess).toContainText('Qwen/Qwen3.8-Flash-Next');
+      await expect(unlockSuccess).toContainText('ms-****8f2a');
+      await expect(unlockSuccess).toContainText('api.siliconflow.cn');
+      await expect(unlockSuccess).toContainText('Qwen/Qwen2.5-7B-Instruct');
+      await expect(unlockSuccess).toContainText('sf-****9c4d');
+      await assertNoHorizontalOverflow(freshPage, 'invite-unlock-success');
+
+      await unlockModal.getByTestId('btn-invite-start-using').click();
+      await expect(unlockModal).toBeHidden();
+
+      // Verify both Primary (ModelScope) & Fallback (SiliconFlow) configs are active in Settings
+      await freshPage.getByTestId('nav-tab-settings').click();
+      await expect(freshPage.getByTestId('input-ai-baseurl')).toHaveValue(
+        'https://api-inference.modelscope.cn/v1',
+      );
+      await expect(freshPage.getByTestId('input-ai-model')).toHaveValue('Qwen/Qwen3.8-Flash-Next');
+      await expect(freshPage.getByTestId('input-ai-apikey')).toHaveValue(dummyPrimaryKey);
+      await expect(freshPage.getByTestId('toggle-ai-fallback')).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(freshPage.getByTestId('input-fallback-baseurl')).toHaveValue(
+        'https://api.siliconflow.cn/v1',
+      );
+      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue(
+        'Qwen/Qwen2.5-7B-Instruct',
+      );
+      await expect(freshPage.getByTestId('input-fallback-apikey')).toHaveValue(dummyFallbackKey);
+
+      // Reload fresh page and verify persistence in IndexedDB across reload
+      await freshPage.reload();
+      await bootApp(freshPage);
+      await freshPage.getByTestId('nav-tab-settings').click();
+      await expect(freshPage.getByTestId('input-ai-baseurl')).toHaveValue(
+        'https://api-inference.modelscope.cn/v1',
+      );
+      await expect(freshPage.getByTestId('input-ai-model')).toHaveValue('Qwen/Qwen3.8-Flash-Next');
+      await expect(freshPage.getByTestId('input-ai-apikey')).toHaveValue(dummyPrimaryKey);
+      await expect(freshPage.getByTestId('toggle-ai-fallback')).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(freshPage.getByTestId('input-fallback-baseurl')).toHaveValue(
+        'https://api.siliconflow.cn/v1',
+      );
+      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue(
+        'Qwen/Qwen2.5-7B-Instruct',
+      );
+      await expect(freshPage.getByTestId('input-fallback-apikey')).toHaveValue(dummyFallbackKey);
+
+      assertZeroErrors(freshTracker);
+    } finally {
+      await freshContext.close();
+    }
+  });
 });

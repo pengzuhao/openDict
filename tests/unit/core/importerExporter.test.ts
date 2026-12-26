@@ -271,14 +271,21 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
 });
 
 describe('Exporter security & 9-attribute round-trip', () => {
-  it('strips apiKey from JSON backups by default and includes it only when explicitly requested', async () => {
+  it('strips both primary ai.apiKey and ai.fallback.apiKey from JSON backups by default and includes them only when explicitly requested', async () => {
     await saveSettings(
       {
         ai: {
           provider: 'openai_compatible',
-          baseUrl: 'https://api.example.com/v1',
+          baseUrl: 'https://api-inference.modelscope.cn/v1',
           apiKey: 'sk-super-secret-token-12345',
-          model: 'gpt-4o-mini',
+          model: 'Qwen/Qwen3.8-Flash-Next',
+          fallback: {
+            enabled: true,
+            provider: 'openai_compatible',
+            baseUrl: 'https://api.siliconflow.cn/v1',
+            apiKey: 'sf-super-secret-fallback-67890',
+            model: 'Qwen/Qwen2.5-7B-Instruct',
+          },
         },
       },
       testDb,
@@ -286,14 +293,88 @@ describe('Exporter security & 9-attribute round-trip', () => {
 
     const defaultJson = await exportBackupJson({ database: testDb });
     expect(defaultJson).not.toContain('sk-super-secret-token-12345');
+    expect(defaultJson).not.toContain('sf-super-secret-fallback-67890');
     const parsedDefault = JSON.parse(defaultJson);
     expect(parsedDefault.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
     expect(parsedDefault.includesApiKey).toBe(false);
     expect(parsedDefault.settings.ai.apiKey).toBe('');
+    expect(parsedDefault.settings.ai.fallback.apiKey).toBe('');
 
     const optedIn = await buildExportBackup({ includeApiKey: true, database: testDb });
     expect(optedIn.includesApiKey).toBe(true);
     expect(optedIn.settings.ai.apiKey).toBe('sk-super-secret-token-12345');
+    expect(optedIn.settings.ai.fallback?.apiKey).toBe('sf-super-secret-fallback-67890');
+  });
+
+  it('deep-merges ai.fallback defaults in read-only getSettings() and never overwrites local primary or fallback API keys on backup import', async () => {
+    // Cold start read-only getSettings() provides sensible fallback defaults
+    const coldSettings = await getSettings(testDb);
+    expect(coldSettings.ai.fallback).toEqual({
+      enabled: false,
+      provider: 'openai_compatible',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      apiKey: '',
+      model: 'Qwen/Qwen2.5-7B-Instruct',
+    });
+
+    // Backup that intentionally includes API keys (e.g., includeApiKey: true export)
+    await saveSettings(
+      {
+        accent: 'us',
+        ai: {
+          provider: 'openai_compatible',
+          baseUrl: 'https://api-inference.modelscope.cn/v1',
+          apiKey: 'ms-backup-key',
+          model: 'Qwen/Qwen3.8-Flash-Next',
+          fallback: {
+            enabled: true,
+            provider: 'openai_compatible',
+            baseUrl: 'https://api.siliconflow.cn/v1',
+            apiKey: 'sf-backup-key',
+            model: 'Qwen/Qwen2.5-7B-Instruct',
+          },
+        },
+      },
+      testDb,
+    );
+    const backupWithKeys = await exportBackupJson({ includeApiKey: true, database: testDb });
+
+    const targetDb = new OpenDictDB(`OpenDictKeepFallbackKey_${Date.now()}_${Math.random()}`);
+    try {
+      await saveSettings(
+        {
+          accent: 'uk',
+          ai: {
+            provider: 'openai_compatible',
+            baseUrl: 'https://api-inference.modelscope.cn/v1',
+            apiKey: 'ms-local-device-key',
+            model: 'Qwen/Qwen3.8-Flash-Next',
+            fallback: {
+              enabled: true,
+              provider: 'openai_compatible',
+              baseUrl: 'https://api.siliconflow.cn/v1',
+              apiKey: 'sf-local-device-fallback-key',
+              model: 'Qwen/Qwen2.5-7B-Instruct',
+            },
+          },
+        },
+        targetDb,
+      );
+
+      const preview = previewImport(backupWithKeys, {
+        fileName: 'backup-with-keys.json',
+        existingWords: await targetDb.words.toArray(),
+      });
+      expect(preview.importedSettings?.ai).toBeUndefined();
+
+      await commitImport(preview, { database: targetDb });
+      const after = await getSettings(targetDb);
+      expect(after.accent).toBe('us');
+      expect(after.ai.apiKey).toBe('ms-local-device-key');
+      expect(after.ai.fallback?.apiKey).toBe('sf-local-device-fallback-key');
+    } finally {
+      await targetDb.delete();
+    }
   });
 
   it('round-trips all 9 word attributes, learnedInChapter, drafts, checkPlans & non-secret settings without overwriting local apiKey', async () => {

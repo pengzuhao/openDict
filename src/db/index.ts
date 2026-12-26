@@ -4,6 +4,7 @@ import type {
   AdminPipelineConfig,
   AiCacheEntry,
   AiCheckPlan,
+  AiFallbackConfig,
   AiProviderConfig,
   AppSettings,
   PosMeaning,
@@ -16,6 +17,14 @@ import { CURATED_AI_CACHE } from '../data/curatedAiCache';
 
 export const CURRENT_SEED_VERSION = 2;
 
+export const DEFAULT_AI_FALLBACK_CONFIG: AiFallbackConfig = {
+  enabled: false,
+  provider: 'openai_compatible',
+  baseUrl: 'https://api.siliconflow.cn/v1',
+  apiKey: '',
+  model: 'Qwen/Qwen2.5-7B-Instruct',
+};
+
 export const DEFAULT_AI_CONFIG: AiProviderConfig = {
   provider: 'openai_compatible',
   baseUrl: 'https://api.openai.com/v1',
@@ -24,6 +33,7 @@ export const DEFAULT_AI_CONFIG: AiProviderConfig = {
   label: 'OpenAI 兼容接口',
   temperature: 0.4,
   timeoutMs: 30000,
+  fallback: { ...DEFAULT_AI_FALLBACK_CONFIG },
 };
 
 /**
@@ -45,7 +55,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyNewLimit: 20,
   autoPlayAudio: false,
   showPhonetics: true,
-  ai: { ...DEFAULT_AI_CONFIG },
+  ai: {
+    ...DEFAULT_AI_CONFIG,
+    fallback: { ...DEFAULT_AI_FALLBACK_CONFIG },
+  },
   adminPipeline: { ...DEFAULT_ADMIN_PIPELINE_CONFIG },
   seedVersion: 0,
 };
@@ -159,7 +172,10 @@ export async function getSettings(database: OpenDictDB = db): Promise<AppSetting
   if (!existing) {
     return {
       ...DEFAULT_SETTINGS,
-      ai: { ...DEFAULT_AI_CONFIG },
+      ai: {
+        ...DEFAULT_AI_CONFIG,
+        fallback: { ...DEFAULT_AI_FALLBACK_CONFIG },
+      },
       adminPipeline: { ...DEFAULT_ADMIN_PIPELINE_CONFIG },
     };
   }
@@ -170,6 +186,10 @@ export async function getSettings(database: OpenDictDB = db): Promise<AppSetting
     ai: {
       ...DEFAULT_AI_CONFIG,
       ...(existing.ai ?? {}),
+      fallback: {
+        ...DEFAULT_AI_FALLBACK_CONFIG,
+        ...(existing.ai?.fallback ?? {}),
+      },
     },
     adminPipeline: {
       ...DEFAULT_ADMIN_PIPELINE_CONFIG,
@@ -179,7 +199,7 @@ export async function getSettings(database: OpenDictDB = db): Promise<AppSetting
 }
 
 /**
- * Persist partial settings updates cleanly with deep merge for nested `ai` and `adminPipeline`.
+ * Persist partial settings updates cleanly with deep merge for nested `ai` (including `ai.fallback`) and `adminPipeline`.
  */
 export async function saveSettings(
   patch: Partial<Omit<AppSettings, 'key'>>,
@@ -194,8 +214,24 @@ export async function saveSettings(
       ? {
           ...current.ai,
           ...patch.ai,
+          fallback: patch.ai.fallback
+            ? {
+                ...DEFAULT_AI_FALLBACK_CONFIG,
+                ...(current.ai.fallback ?? {}),
+                ...patch.ai.fallback,
+              }
+            : {
+                ...DEFAULT_AI_FALLBACK_CONFIG,
+                ...(current.ai.fallback ?? {}),
+              },
         }
-      : { ...current.ai },
+      : {
+          ...current.ai,
+          fallback: {
+            ...DEFAULT_AI_FALLBACK_CONFIG,
+            ...(current.ai.fallback ?? {}),
+          },
+        },
     adminPipeline: patch.adminPipeline
       ? {
           ...current.adminPipeline,
@@ -336,6 +372,10 @@ export async function ensureSeedData(
         ai: {
           ...DEFAULT_AI_CONFIG,
           ...(existingSettings?.ai ?? {}),
+          fallback: {
+            ...DEFAULT_AI_FALLBACK_CONFIG,
+            ...(existingSettings?.ai?.fallback ?? {}),
+          },
         },
         adminPipeline: {
           ...DEFAULT_ADMIN_PIPELINE_CONFIG,

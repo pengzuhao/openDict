@@ -6,7 +6,8 @@ export const BACKUP_SCHEMA_VERSION = 2;
 /**
  * Build a full OpenDict JSON backup payload (v2: includes 9-attribute words,
  * AI cache, quiz sessions, admin draft words, AI check plans, and settings).
- * By default, STRIPS `settings.ai.apiKey` so exported files never leak secrets.
+ * By default, STRIPS both `settings.ai.apiKey` and `settings.ai.fallback.apiKey`
+ * so exported files never leak secrets.
  */
 export async function buildExportBackup(options: {
   includeApiKey?: boolean;
@@ -29,6 +30,14 @@ export async function buildExportBackup(options: {
     ai: {
       ...settings.ai,
       apiKey: includeApiKey ? settings.ai.apiKey : '',
+      ...(settings.ai.fallback
+        ? {
+            fallback: {
+              ...settings.ai.fallback,
+              apiKey: includeApiKey ? settings.ai.fallback.apiKey : '',
+            },
+          }
+        : {}),
     },
   };
 
