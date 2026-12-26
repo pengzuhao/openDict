@@ -1,38 +1,70 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Bookmark,
+  CheckCircle2,
+  Eye,
+  EyeOff,
   Play,
+  RotateCcw,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
-import { AudioButton } from '../components/word/AudioButton';
+import { AudioButton, DualAudioButtons } from '../components/word/AudioButton';
 import {
+  BookStatusBadge,
+  FrequencyBadge,
   PosBadge,
   UsagePatternPill,
 } from '../components/word/PosBadge';
+import { WordAttributesCard } from '../components/word/WordAttributesCard';
 import { WordDetailSheet } from '../components/word/WordDetailSheet';
 import { WordEditorModal } from '../components/word/WordEditorModal';
-import { recordWordReview } from '../core/srs';
-import { db } from '../db';
-import type { AppSettings, ReviewRating, WordEntry } from '../types';
+import { playWordAudio } from '../core/audio';
+import {
+  calculateNextSrs,
+  recordWordbookReview,
+  requeueForgottenWord,
+  toggleWordbookMembership,
+} from '../core/srs';
+import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
+import type { AppSettings, ReviewRating, StoryMode, WordEntry } from '../types';
 
-export type WordbookFilter = 'all' | 'forgot' | 'fuzzy' | 'known' | 'stubborn';
+export type WordbookFilter =
+  | 'all'
+  | 'untagged'
+  | 'forgot'
+  | 'fuzzy'
+  | 'known'
+  | 'stubborn';
 
 export interface WordbookPageProps {
   words: WordEntry[];
   settings: AppSettings;
-  onStartWordbookSprint: (wordIds: string[], label: string) => void;
   onGoTodayStudy: () => void;
-  onOpenChapterStory: (chapter: number) => void;
+  onNavigateCheckPlan: () => void;
+  onOpenChapterStory: (chapter: number, mode?: StoryMode) => void;
   onNavigateSettings: () => void;
+}
+
+interface ReviewQueueItem {
+  id: string;
+  requeued?: boolean;
+}
+
+function formatIntervalPreview(days: number): string {
+  if (days <= 0) return '本轮重考';
+  if (days === 1) return '1天后';
+  return `${days}天后`;
 }
 
 export function WordbookPage({
   words,
   settings,
-  onStartWordbookSprint,
   onGoTodayStudy,
+  onNavigateCheckPlan,
   onOpenChapterStory,
   onNavigateSettings,
 }: WordbookPageProps) {
@@ -40,24 +72,59 @@ export function WordbookPage({
   const [detailWordId, setDetailWordId] = useState<string | null>(null);
   const [editingWord, setEditingWord] = useState<WordEntry | null>(null);
 
+  // Stage B Focused Secondary Review Session State
+  const [isReviewing, setIsReviewing] = useState(false);
+  const [reviewQueue, setReviewQueue] = useState<ReviewQueueItem[]>([]);
+  const [reviewIndex, setReviewIndex] = useState(0);
+  const [reviewRevealed, setReviewRevealed] = useState(false);
+  const [defaultExpanded, setDefaultExpanded] = useState(false);
+  const [reviewAiOpen, setReviewAiOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [reviewToast, setReviewToast] = useState<string | null>(null);
+  const [reviewStats, setReviewStats] = useState({
+    total: 0,
+    forgot: 0,
+    fuzzy: 0,
+    known: 0,
+  });
+
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const wordMap = useMemo(() => {
+    const map = new Map<string, WordEntry>();
+    for (const w of words) map.set(w.id, w);
+    return map;
+  }, [words]);
+
   const wordbookWords = useMemo(
     () => words.filter((w) => w.inWordbook),
     [words],
   );
 
   const counts = useMemo(() => {
+    let untagged = 0;
     let forgot = 0;
     let fuzzy = 0;
     let known = 0;
     let stubborn = 0;
     for (const w of wordbookWords) {
-      if (w.bookStatus === 'forgot') forgot += 1;
+      if (w.bookStatus === 'new') untagged += 1;
+      else if (w.bookStatus === 'forgot') forgot += 1;
       else if (w.bookStatus === 'fuzzy') fuzzy += 1;
       else if (w.bookStatus === 'known') known += 1;
       if (w.srs.lapses >= 2) stubborn += 1;
     }
     return {
       all: wordbookWords.length,
+      untagged,
       forgot,
       fuzzy,
       known,
@@ -67,6 +134,7 @@ export function WordbookPage({
 
   const filteredWords = useMemo(() => {
     const list = wordbookWords.filter((w) => {
+      if (filter === 'untagged') return w.bookStatus === 'new';
       if (filter === 'forgot') return w.bookStatus === 'forgot';
       if (filter === 'fuzzy') return w.bookStatus === 'fuzzy';
       if (filter === 'known') return w.bookStatus === 'known';
@@ -76,8 +144,8 @@ export function WordbookPage({
 
     const statusOrder: Record<WordEntry['bookStatus'], number> = {
       forgot: 0,
-      fuzzy: 1,
-      new: 2,
+      new: 1,
+      fuzzy: 2,
       known: 3,
     };
 
@@ -94,6 +162,154 @@ export function WordbookPage({
     [words, detailWordId],
   );
 
+  const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setReviewToast(msg);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setReviewToast(null);
+    }, 2600);
+  }, []);
+
+  const clearToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setReviewToast(null);
+  }, []);
+
+  const startReviewSession = useCallback(() => {
+    const sourceList = filteredWords.length > 0 ? filteredWords : wordbookWords;
+    if (sourceList.length === 0) return;
+    setReviewQueue(sourceList.map((w) => ({ id: w.id })));
+    setReviewIndex(0);
+    setReviewRevealed(defaultExpanded);
+    setReviewAiOpen(false);
+    setReviewStats({ total: 0, forgot: 0, fuzzy: 0, known: 0 });
+    clearToast();
+    setIsReviewing(true);
+  }, [filteredWords, wordbookWords, defaultExpanded, clearToast]);
+
+  const exitReviewSession = useCallback(() => {
+    clearToast();
+    setIsReviewing(false);
+  }, [clearToast]);
+
+  const currentReviewItem = reviewQueue[reviewIndex] ?? null;
+  const currentReviewWord = currentReviewItem
+    ? wordMap.get(currentReviewItem.id) ?? null
+    : null;
+  const isReviewFinished =
+    isReviewing && (reviewQueue.length === 0 || reviewIndex >= reviewQueue.length);
+
+  // Auto-play audio in review mode if enabled
+  const currentReviewWordId =
+    isReviewing && !isReviewFinished ? (currentReviewWord?.id ?? null) : null;
+  const currentReviewWordText =
+    isReviewing && !isReviewFinished ? (currentReviewWord?.word ?? null) : null;
+
+  useEffect(() => {
+    if (!settings.autoPlayAudio || !currentReviewWordId || !currentReviewWordText) return;
+    void playWordAudio(currentReviewWordText, settings.accent);
+  }, [currentReviewWordId, currentReviewWordText, settings.autoPlayAudio, settings.accent]);
+
+  const handleReviewRate = useCallback(
+    async (rating: ReviewRating) => {
+      if (!currentReviewWord || isSubmitting) return;
+      setIsSubmitting(true);
+      try {
+        await recordWordbookReview(currentReviewWord.id, rating);
+        setReviewStats((prev) => ({
+          total: prev.total + 1,
+          forgot: prev.forgot + (rating === 'forgot' ? 1 : 0),
+          fuzzy: prev.fuzzy + (rating === 'fuzzy' ? 1 : 0),
+          known: prev.known + (rating === 'known' ? 1 : 0),
+        }));
+
+        if (rating === 'forgot') {
+          setReviewQueue((prev) =>
+            requeueForgottenWord(prev, reviewIndex, {
+              id: currentReviewWord.id,
+              requeued: true,
+            }),
+          );
+          showToast('已标为「忘记」，本轮队尾再考一次');
+        } else {
+          clearToast();
+        }
+
+        setReviewIndex((prev) => prev + 1);
+        setReviewRevealed(defaultExpanded);
+        setReviewAiOpen(false);
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [
+      currentReviewWord,
+      isSubmitting,
+      reviewIndex,
+      defaultExpanded,
+      showToast,
+      clearToast,
+    ],
+  );
+
+  useKeyboardShortcuts(
+    {
+      Space: () => {
+        if (!currentReviewWord) return;
+        setReviewRevealed((prev) => !prev);
+      },
+      '1': () => {
+        void handleReviewRate('forgot');
+      },
+      '2': () => {
+        void handleReviewRate('fuzzy');
+      },
+      '3': () => {
+        void handleReviewRate('known');
+      },
+      a: () => {
+        if (!currentReviewWord) return;
+        void playWordAudio(currentReviewWord.word, 'uk');
+      },
+      s: () => {
+        if (!currentReviewWord) return;
+        void playWordAudio(currentReviewWord.word, 'us');
+      },
+      d: () => {
+        if (!currentReviewWord) return;
+        setReviewRevealed(true);
+        setReviewAiOpen((prev) => !prev);
+      },
+    },
+    {
+      enabled:
+        isReviewing &&
+        !isReviewFinished &&
+        currentReviewWord !== null &&
+        editingWord === null &&
+        detailWord === null,
+    },
+  );
+
+  const intervalPreviews = useMemo(() => {
+    if (!currentReviewWord) {
+      return { forgot: '本轮重考', fuzzy: '1天后', known: '1天后' };
+    }
+    const fuzzyNext = calculateNextSrs(currentReviewWord.srs, 'fuzzy');
+    const knownNext = calculateNextSrs(currentReviewWord.srs, 'known');
+    return {
+      forgot: '本轮重考',
+      fuzzy: formatIntervalPreview(fuzzyNext.srs.intervalDays),
+      known: formatIntervalPreview(knownNext.srs.intervalDays),
+    };
+  }, [currentReviewWord]);
+
   const handleInlineRate = async (
     e: React.MouseEvent,
     word: WordEntry,
@@ -103,68 +319,327 @@ export function WordbookPage({
     if (word.bookStatus === rating) {
       return;
     }
-    await recordWordReview(word.id, rating);
+    await recordWordbookReview(word.id, rating);
   };
 
   const handleRemoveFromWordbook = async (e: React.MouseEvent, wordId: string) => {
     e.stopPropagation();
-    await db.words.update(wordId, {
-      inWordbook: false,
-      updatedAt: new Date().toISOString(),
-    });
-  };
-
-  const handleSprintClick = () => {
-    const targetList =
-      filteredWords.length > 0
-        ? filteredWords
-        : wordbookWords.filter((w) => w.bookStatus === 'forgot' || w.bookStatus === 'fuzzy');
-    if (targetList.length === 0) return;
-
-    const labelMap: Record<WordbookFilter, string> = {
-      all: '单词本速刷',
-      forgot: '忘记词攻坚',
-      fuzzy: '模糊词巩固',
-      known: '已认识复核',
-      stubborn: '顽固词攻坚',
-    };
-    onStartWordbookSprint(
-      targetList.map((w) => w.id),
-      labelMap[filter],
-    );
+    await toggleWordbookMembership(wordId, false);
   };
 
   const filterTabs: Array<{ id: WordbookFilter; label: string; count: number }> = [
     { id: 'all', label: '全部', count: counts.all },
+    { id: 'untagged', label: '未打标', count: counts.untagged },
     { id: 'forgot', label: '忘记', count: counts.forgot },
     { id: 'fuzzy', label: '模糊', count: counts.fuzzy },
     { id: 'known', label: '认识', count: counts.known },
     { id: 'stubborn', label: '高频遗忘', count: counts.stubborn },
   ];
 
+  // === Focused Stage B Secondary Review Session View ===
+  if (isReviewing) {
+    const progressPct =
+      reviewQueue.length === 0
+        ? 100
+        : Math.min(100, Math.round((reviewIndex / reviewQueue.length) * 100));
+
+    return (
+      <div
+        className="mx-auto flex w-full max-w-2xl flex-col gap-3"
+        data-testid="wordbook-review-session"
+      >
+        {/* Review Session Top Strip */}
+        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-2.5 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={exitReviewSession}
+              data-testid="btn-exit-wordbook-review"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              返回生词本
+            </button>
+
+            <span className="text-xs font-semibold text-[var(--ink-primary)]">
+              二次打标复习 ({Math.min(reviewIndex, reviewQueue.length)}/{reviewQueue.length})
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDefaultExpanded((prev) => {
+                  const next = !prev;
+                  if (next) setReviewRevealed(true);
+                  return next;
+                });
+              }}
+              aria-pressed={defaultExpanded}
+              className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2 text-xs font-medium ${
+                defaultExpanded
+                  ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
+              }`}
+            >
+              {defaultExpanded ? (
+                <Eye className="h-3.5 w-3.5" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5" />
+              )}
+              <span>默认展开</span>
+            </button>
+          </div>
+
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+            <div
+              className="h-full rounded-full bg-[var(--brand-primary)] transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </section>
+
+        {reviewToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="wordbook-review-toast"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-center text-xs font-medium text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-200"
+          >
+            {reviewToast}
+          </div>
+        )}
+
+        {isReviewFinished || !currentReviewWord ? (
+          <section
+            className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-5 py-8 text-center shadow-xs"
+            data-testid="wordbook-review-complete"
+          >
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
+            <h2 className="font-oxford text-xl font-bold text-[var(--ink-primary)]">
+              本轮生词本二次打标完成！
+            </h2>
+            <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
+              共评估 {reviewStats.total} 次：认识 {reviewStats.known} · 模糊 {reviewStats.fuzzy} ·
+              忘记 {reviewStats.forgot}
+            </p>
+            <p className="mt-1 text-xs text-[var(--ink-muted)]">
+              新的打标结果已同步，可直接生成针对性的 AI 抽查计划（听音拼写 / 看英复义 / 看义拼写）
+            </p>
+
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+              <button
+                type="button"
+                onClick={onNavigateCheckPlan}
+                data-testid="btn-review-complete-check-plan"
+                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--brand-hover)]"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>生成 AI 抽查计划</span>
+              </button>
+              <button
+                type="button"
+                onClick={startReviewSession}
+                className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 text-sm font-semibold text-[var(--ink-primary)]"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>再复习一轮</span>
+              </button>
+              <button
+                type="button"
+                onClick={exitReviewSession}
+                className="inline-flex min-h-[46px] items-center justify-center rounded-xl border border-[var(--border-hairline)] px-4 text-sm font-medium text-[var(--ink-secondary)]"
+              >
+                返回列表
+              </button>
+            </div>
+          </section>
+        ) : (
+          <>
+            <article
+              className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs sm:p-5"
+              data-testid="wordbook-review-card"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {currentReviewItem?.requeued ? (
+                    <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300">
+                      本轮队尾重考
+                    </span>
+                  ) : (
+                    <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+                      第 {currentReviewWord.chapter} 章生词
+                    </span>
+                  )}
+                  <FrequencyBadge frequency={currentReviewWord.frequency} />
+                  <BookStatusBadge status={currentReviewWord.bookStatus} inWordbook />
+                </div>
+
+                {currentReviewWord.srs.lapses >= 2 && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                    <AlertTriangle className="h-3 w-3" />
+                    遗忘 {currentReviewWord.srs.lapses} 次
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-4 flex flex-col items-start gap-3">
+                <h2
+                  className="font-oxford break-words text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl"
+                  data-testid="wordbook-review-headword"
+                >
+                  {currentReviewWord.word}
+                </h2>
+                <DualAudioButtons
+                  word={currentReviewWord.word}
+                  phonetics={currentReviewWord.phonetics}
+                  preferredAccent={settings.accent}
+                  showPhonetics={settings.showPhonetics}
+                />
+              </div>
+
+              <div className="mt-4">
+                {!reviewRevealed ? (
+                  <button
+                    type="button"
+                    onClick={() => setReviewRevealed(true)}
+                    data-testid="wordbook-review-reveal"
+                    className="flex min-h-[164px] w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-6 text-center transition-colors hover:border-[var(--brand-primary)]"
+                  >
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {currentReviewWord.pos.map((tag) => (
+                        <PosBadge key={tag} pos={tag} size="sm" />
+                      ))}
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-[var(--ink-primary)]">
+                        点击此处或按 Space 查看释义，再进行二次打标
+                      </p>
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        桌面端快捷键：Space 翻面 · 1 忘记 · 2 模糊 · 3 认识 · A/S 英美音
+                      </p>
+                    </div>
+                  </button>
+                ) : (
+                  <WordAttributesCard
+                    word={currentReviewWord}
+                    preferredAccent={settings.accent}
+                    showPhonetics={settings.showPhonetics}
+                    showPronunciation={false}
+                    aiOpen={reviewAiOpen}
+                    onToggleAi={() => setReviewAiOpen((prev) => !prev)}
+                    onNavigateSettings={onNavigateSettings}
+                  />
+                )}
+              </div>
+            </article>
+
+            {/* Stage B Sticky Single-Hand Secondary Rating Dock (忘记 / 模糊 / 认识) */}
+            <section
+              className="sticky bottom-[calc(60px+env(safe-area-inset-bottom,0px))] z-20 -mx-3.5 mt-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 px-3.5 py-2.5 backdrop-blur-md sm:-mx-4 sm:px-4 md:mx-0 md:rounded-2xl md:border md:bg-[var(--bg-card)]/95 md:px-3 md:shadow-sm"
+              aria-label="生词本二次打标"
+              data-testid="wordbook-rating-bar"
+            >
+              <div className="grid grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void handleReviewRate('forgot')}
+                  data-testid="rate-forgot"
+                  className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-2 py-2 text-rose-800 transition-transform hover:border-rose-400 active:scale-[0.98] disabled:opacity-60 dark:border-rose-800/80 dark:bg-rose-950/55 dark:text-rose-200"
+                >
+                  <span className="flex items-center gap-1 text-sm font-bold">
+                    忘记
+                    <kbd className="hidden rounded bg-rose-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-rose-700 md:inline dark:bg-rose-900/70 dark:text-rose-200">
+                      1
+                    </kbd>
+                  </span>
+                  <span className="mt-0.5 text-[11px] opacity-80">
+                    {intervalPreviews.forgot}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void handleReviewRate('fuzzy')}
+                  data-testid="rate-fuzzy"
+                  className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-amber-300/90 bg-amber-50 px-2 py-2 text-amber-900 transition-transform hover:border-amber-500 active:scale-[0.98] disabled:opacity-60 dark:border-amber-700/80 dark:bg-amber-950/55 dark:text-amber-200"
+                >
+                  <span className="flex items-center gap-1 text-sm font-bold">
+                    模糊
+                    <kbd className="hidden rounded bg-amber-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-amber-800 md:inline dark:bg-amber-900/70 dark:text-amber-200">
+                      2
+                    </kbd>
+                  </span>
+                  <span className="mt-0.5 text-[11px] opacity-80">
+                    {intervalPreviews.fuzzy}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void handleReviewRate('known')}
+                  data-testid="rate-known"
+                  className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 px-2 py-2 text-emerald-800 transition-transform hover:border-emerald-400 active:scale-[0.98] disabled:opacity-60 dark:border-emerald-800/80 dark:bg-emerald-950/55 dark:text-emerald-200"
+                >
+                  <span className="flex items-center gap-1 text-sm font-bold">
+                    认识
+                    <kbd className="hidden rounded bg-emerald-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-emerald-800 md:inline dark:bg-emerald-900/70 dark:text-emerald-200">
+                      3
+                    </kbd>
+                  </span>
+                  <span className="mt-0.5 text-[11px] opacity-80">
+                    {intervalPreviews.known}
+                  </span>
+                </button>
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // === Standard Filterable Wordbook List View ===
   return (
     <div className="space-y-3.5" data-testid="wordbook-page">
-      {/* Top Action Strip */}
-      <section className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-3 shadow-xs">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-[var(--ink-primary)]">
-            单词本共 {counts.all} 词
-          </p>
-          <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            待攻克 {counts.forgot + counts.fuzzy} 词 · 顽固词 {counts.stubborn} 词
+      {/* Top Clear Stage B Header + 2 Prominent CTAs */}
+      <section className="space-y-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
+        <div>
+          <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+            生词本复习 · 二次打标
+          </h2>
+          <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-muted)]">
+            打标结果（忘记 / 模糊 / 认识）将直接驱动 AI 抽查计划 · 共 {counts.all} 词（未打标{' '}
+            {counts.untagged} · 忘记 {counts.forgot} · 模糊 {counts.fuzzy} · 认识 {counts.known}）
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={filteredWords.length === 0}
-          onClick={handleSprintClick}
-          data-testid="btn-wordbook-sprint"
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white hover:bg-[var(--brand-hover)] disabled:opacity-45"
-        >
-          <Play className="h-3.5 w-3.5" />
-          开始单词本速刷
-        </button>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={wordbookWords.length === 0}
+            onClick={startReviewSession}
+            data-testid="btn-start-wordbook-review"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white hover:bg-[var(--brand-hover)] disabled:opacity-45"
+          >
+            <Play className="h-3.5 w-3.5 shrink-0" />
+            <span>开始生词本复习（二次打标）</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onNavigateCheckPlan}
+            data-testid="btn-wordbook-check-plan"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>生成 AI 抽查计划</span>
+          </button>
+        </div>
       </section>
 
       {/* Filter Pills */}
@@ -202,7 +677,7 @@ export function WordbookPage({
         })}
       </div>
 
-      {/* Empty State or List */}
+      {/* Empty State or Word List */}
       {wordbookWords.length === 0 ? (
         <section
           className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-5 py-10 text-center shadow-xs"
@@ -211,11 +686,11 @@ export function WordbookPage({
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
             <Bookmark className="h-5 w-5" />
           </div>
-          <h2 className="text-base font-semibold text-[var(--ink-primary)]">
-            单词本暂时为空
-          </h2>
+          <h3 className="text-base font-semibold text-[var(--ink-primary)]">
+            生词本暂时为空
+          </h3>
           <p className="mx-auto mt-1.5 max-w-xs text-xs leading-relaxed text-[var(--ink-muted)]">
-            在「今日背词」或「故事自测」中标为「忘记 / 模糊」，或点击收藏图标的生词都会自动汇总到这里，方便考前集中二刷。
+            在「今日学习」中遇到不熟的词点击「加入生词本」，它们会汇总到这里供你进行「忘记 / 模糊 / 认识」二次打标并驱动 AI 抽查计划。
           </p>
           <button
             type="button"
@@ -223,7 +698,7 @@ export function WordbookPage({
             data-testid="btn-wordbook-go-today"
             className="mt-5 inline-flex min-h-[46px] items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--brand-hover)]"
           >
-            <span>去今日背词</span>
+            <span>去今日学习</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </section>
@@ -237,7 +712,7 @@ export function WordbookPage({
             onClick={() => setFilter('all')}
             className="mt-3 min-h-[44px] rounded-xl border border-[var(--border-strong)] px-4 text-xs font-semibold text-[var(--ink-primary)]"
           >
-            查看全部单词本 ({counts.all})
+            查看全部生词本 ({counts.all})
           </button>
         </section>
       ) : (
@@ -269,11 +744,8 @@ export function WordbookPage({
                       <h3 className="font-oxford text-lg font-bold text-[var(--ink-primary)]">
                         {word.word}
                       </h3>
-                      {word.isHighFreq && (
-                        <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-                          高频
-                        </span>
-                      )}
+                      <FrequencyBadge frequency={word.frequency} size="xs" />
+                      <BookStatusBadge status={word.bookStatus} inWordbook />
                       {word.srs.lapses >= 2 && (
                         <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                           <AlertTriangle className="h-3 w-3" />
@@ -314,8 +786,8 @@ export function WordbookPage({
                     <button
                       type="button"
                       onClick={(e) => void handleRemoveFromWordbook(e, word.id)}
-                      aria-label={`将 ${word.word} 移出单词本`}
-                      title="移出单词本"
+                      aria-label={`将 ${word.word} 移出生词本`}
+                      title="移出生词本"
                       className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-rose-600"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -323,7 +795,7 @@ export function WordbookPage({
                   </div>
                 </div>
 
-                {/* Direct Inline Status Re-tagging */}
+                {/* Direct Inline Secondary Tagging (忘记 / 模糊 / 认识) */}
                 <div className="grid grid-cols-3 gap-1.5 border-t border-[var(--border-hairline)] pt-2.5">
                   {(
                     [

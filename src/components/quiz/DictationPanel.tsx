@@ -12,7 +12,11 @@ import {
 } from 'lucide-react';
 import { saveQuizSession } from '../../db';
 import { playWordAudio } from '../../core/audio';
-import { buildChapterSummaries, recordWordReview } from '../../core/srs';
+import {
+  buildChapterSummaries,
+  recordWordbookReview,
+  toggleWordbookMembership,
+} from '../../core/srs';
 import { diffSpelling, type SpellingCharDiff } from '../../core/clozeEngine';
 import type { AccentType, WordEntry } from '../../types';
 import { PosBadge } from '../word/PosBadge';
@@ -70,9 +74,7 @@ export function DictationPanel({
         .sort((a, b) => a.orderInChapter - b.orderInChapter);
     }
     if (source === 'wordbook') {
-      return words.filter(
-        (w) => w.inWordbook && (w.bookStatus === 'forgot' || w.bookStatus === 'fuzzy'),
-      );
+      return words.filter((w) => w.inWordbook);
     }
     return words.filter((w) => w.isHighFreq);
   }, [words, source, selectedChapter]);
@@ -115,7 +117,7 @@ export function DictationPanel({
         prev.includes(currentWord.id) ? prev : [...prev, currentWord.id],
       );
       if (autoMarkForgot) {
-        await recordWordReview(currentWord.id, 'forgot');
+        await recordWordbookReview(currentWord.id, 'forgot');
         setAddedToBookIds((prev) => ({ ...prev, [currentWord.id]: true }));
       }
     }
@@ -125,7 +127,7 @@ export function DictationPanel({
   };
 
   const handleManualAddWordbook = async (wordId: string) => {
-    await recordWordReview(wordId, 'forgot');
+    await toggleWordbookMembership(wordId, true);
     setAddedToBookIds((prev) => ({ ...prev, [wordId]: true }));
   };
 

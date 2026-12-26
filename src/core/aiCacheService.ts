@@ -1,8 +1,10 @@
 import { db, normalizeWordId, type OpenDictDB } from '../db';
 import type {
+  AdminDraftWordAttributes,
   AiArtifactType,
   AiCacheEntry,
   AiProviderConfig,
+  StoryMode,
   StoryPassagePayload,
   WordAnalysisPayload,
   WordEntry,
@@ -10,9 +12,11 @@ import type {
 } from '../types';
 import { AiClientError, callAiJson } from './aiClient';
 import {
+  buildAdminWordEnrichPrompt,
   buildStoryPassagePrompt,
   buildWordAnalysisPrompt,
   buildWordParaphrasePrompt,
+  validateAdminWordEnrichPayload,
   validateStoryPassagePayload,
   validateWordAnalysisPayload,
   validateWordParaphrasePayload,
@@ -41,13 +45,44 @@ export function getWordTargetKey(word: WordEntry | string): string {
   return word.id?.trim() || normalizeWordId(word.word);
 }
 
+/**
+ * Compute canonical cache targetKey for a story artifact.
+ * Primary V1 signature: `getStoryTargetKey(mode, chapter, learnedChapters?)`.
+ * Legacy `(chapter, mode)` parameter order is also accepted via overload for backward compatibility.
+ */
+export function getStoryTargetKey(
+  mode: StoryMode | 'serial_story',
+  chapter: number,
+  learnedChapters?: number[],
+): string;
 export function getStoryTargetKey(
   chapter: number,
-  mode: 'chapter_story' | 'chapter_news' | 'serial_story',
+  mode: StoryMode | 'serial_story',
+  learnedChapters?: number[],
+): string;
+export function getStoryTargetKey(
+  arg1: StoryMode | 'serial_story' | number,
+  arg2: number | StoryMode | 'serial_story',
+  learnedChapters?: number[],
 ): string {
+  const mode = (typeof arg1 === 'string' ? arg1 : arg2) as StoryMode | 'serial_story';
+  const chapter = (typeof arg1 === 'number' ? arg1 : arg2) as number;
+
+  if (mode === 'global_story') {
+    const normalized = Array.from(
+      new Set(
+        (learnedChapters ?? [])
+          .map((c) => Math.trunc(c))
+          .filter((c) => Number.isFinite(c) && c > 0),
+      ),
+    ).sort((a, b) => a - b);
+    return normalized.length > 0 ? `global:${normalized.join('-')}` : 'global:1-2';
+  }
+
   if (mode === 'serial_story') {
     return chapter > 1 ? `serial:1-${chapter}` : 'serial:1';
   }
+
   return `chapter:${chapter}`;
 }
 
@@ -256,9 +291,11 @@ export async function generateWordParaphrase(
 export async function generateChapterStory(
   chapter: number,
   words: WordEntry[],
-  mode: 'chapter_story' | 'chapter_news' | 'serial_story',
+  mode: StoryMode | 'serial_story',
   config: AiProviderConfig,
   options?: {
+    learnedWords?: WordEntry[];
+    learnedChapters?: number[];
     previousWords?: WordEntry[];
     previousTitle?: string;
     force?: boolean;
@@ -268,25 +305,67 @@ export async function generateChapterStory(
   },
 ): Promise<AiCacheEntry<StoryPassagePayload>> {
   const database = options?.database ?? db;
-  const targetKey = getStoryTargetKey(chapter, mode);
+  const learnedWords = options?.learnedWords ?? [];
+  const previousWords = options?.previousWords ?? [];
+
+  const effectiveLearnedChapters =
+    options?.learnedChapters !== undefined
+      ? options.learnedChapters
+      : learnedWords.length > 0
+        ? Array.from(new Set(learnedWords.map((w) => w.chapter))).sort((a, b) => a - b)
+        : undefined;
+
+  const targetKey = getStoryTargetKey(mode, chapter, effectiveLearnedChapters);
   const { systemPrompt, userPrompt } = buildStoryPassagePrompt(chapter, words, mode, {
+    learnedWords: options?.learnedWords,
+    learnedChapters: effectiveLearnedChapters,
     previousWords: options?.previousWords,
     previousTitle: options?.previousTitle,
     topicHint: options?.topicHint,
   });
 
-  const previousWords = options?.previousWords ?? [];
-  const fallbackChapters = Array.from(
-    new Set([
-      ...previousWords.map((w) => w.chapter),
-      ...words.map((w) => w.chapter),
-      chapter,
-    ]),
-  ).sort((a, b) => a - b);
+  const fallbackChapters =
+    mode === 'global_story'
+      ? (() => {
+          const fromLearned = Array.from(
+            new Set(
+              (effectiveLearnedChapters ?? [])
+                .map((c) => Math.trunc(c))
+                .filter((c) => Number.isFinite(c) && c > 0),
+            ),
+          ).sort((a, b) => a - b);
+          if (fromLearned.length > 0) return fromLearned;
+          const fromWords = Array.from(
+            new Set(
+              [...learnedWords, ...previousWords, ...words]
+                .map((w) => w.chapter)
+                .filter((c) => Number.isFinite(c) && c > 0),
+            ),
+          ).sort((a, b) => a - b);
+          return fromWords.length > 0 ? fromWords : [1, 2];
+        })()
+      : Array.from(
+          new Set([
+            ...previousWords.map((w) => w.chapter),
+            ...words.map((w) => w.chapter),
+            chapter,
+          ]),
+        )
+          .filter((c) => Number.isFinite(c) && c > 0)
+          .sort((a, b) => a - b);
 
-  const fallbackTargetWords = Array.from(
-    new Set([...words.map((w) => w.word), ...previousWords.map((w) => w.word)]),
-  );
+  const fallbackTargetWords =
+    mode === 'global_story'
+      ? Array.from(
+          new Set(
+            (learnedWords.length > 0 ? learnedWords : [...previousWords, ...words]).map(
+              (w) => w.word,
+            ),
+          ),
+        )
+      : Array.from(
+          new Set([...words.map((w) => w.word), ...previousWords.map((w) => w.word)]),
+        );
 
   return generateAndCacheArtifact<StoryPassagePayload>({
     type: mode,
@@ -304,4 +383,124 @@ export async function generateChapterStory(
     signal: options?.signal,
     database,
   });
+}
+
+function isPlaceholderText(text?: string): boolean {
+  if (!text || !text.trim()) return true;
+  const trimmed = text.trim();
+  return trimmed.includes('待补全') || trimmed.startsWith('多源核验释义参考：');
+}
+
+function isRoughLetterStructure(structure: string | undefined, word: string): boolean {
+  if (!structure || !structure.trim()) return true;
+  const trimmed = structure.trim();
+  if (trimmed.toLowerCase() === word.trim().toLowerCase()) return true;
+  // Heuristic output from buildLetterStructureHeuristic lacks Chinese morpheme glosses
+  return !/[\u4e00-\u9fa5]/.test(trimmed);
+}
+
+/**
+ * Use BYOK AI to enrich missing or rough fields among the 9 standard Admin word attributes
+ * (`letterStructure`, `phonetics`, `pos`, `posMeanings`, `frequency`, `collocations`,
+ * `examples`, `derivatives`, `aiExplanation`) with strict schema validation and honest `AiClientError`.
+ */
+export async function enrichWordAttributesWithAi(
+  word: string,
+  partial: Partial<AdminDraftWordAttributes>,
+  config: AiProviderConfig,
+  signal?: AbortSignal,
+): Promise<Partial<AdminDraftWordAttributes>> {
+  const cleanWord = word.trim();
+  if (!cleanWord) {
+    throw new AiClientError(
+      'SCHEMA_MISMATCH',
+      '待补全的英文单词不能为空',
+      '请先输入有效的英文单词，再执行 AI 属性补全。',
+    );
+  }
+
+  const { systemPrompt, userPrompt } = buildAdminWordEnrichPrompt(cleanWord, partial);
+  const aiResult = await callAiJson<Partial<AdminDraftWordAttributes>>(
+    config,
+    systemPrompt,
+    userPrompt,
+    (raw) => validateAdminWordEnrichPayload(raw, cleanWord),
+    signal,
+  );
+
+  const merged: Partial<AdminDraftWordAttributes> = {
+    ...partial,
+    word: partial.word?.trim() || cleanWord,
+  };
+
+  if (aiResult.letterStructure && isRoughLetterStructure(partial.letterStructure, cleanWord)) {
+    merged.letterStructure = aiResult.letterStructure;
+  } else if (!merged.letterStructure && aiResult.letterStructure) {
+    merged.letterStructure = aiResult.letterStructure;
+  }
+
+  if (aiResult.phonetics || partial.phonetics) {
+    const uk = partial.phonetics?.uk?.trim() || aiResult.phonetics?.uk?.trim() || undefined;
+    const us = partial.phonetics?.us?.trim() || aiResult.phonetics?.us?.trim() || undefined;
+    merged.phonetics = {
+      ...(uk ? { uk } : {}),
+      ...(us ? { us } : {}),
+    };
+  }
+
+  const partialPosMeaningsRough =
+    !partial.posMeanings ||
+    partial.posMeanings.length === 0 ||
+    partial.posMeanings.some((m) => isPlaceholderText(m.meaning));
+
+  if (partialPosMeaningsRough && aiResult.posMeanings && aiResult.posMeanings.length > 0) {
+    merged.posMeanings = aiResult.posMeanings;
+    if (aiResult.pos && aiResult.pos.length > 0) {
+      merged.pos = aiResult.pos;
+    } else {
+      merged.pos = Array.from(new Set(aiResult.posMeanings.map((m) => m.pos)));
+    }
+  } else if ((!partial.pos || partial.pos.length === 0) && aiResult.pos && aiResult.pos.length > 0) {
+    merged.pos = aiResult.pos;
+  }
+
+  const resolvedFreq = partial.frequency ?? aiResult.frequency;
+  if (resolvedFreq) {
+    merged.frequency = resolvedFreq;
+    merged.isHighFreq = resolvedFreq === 'high';
+  }
+
+  const partialTopicsGeneric =
+    !partial.topics ||
+    partial.topics.length === 0 ||
+    (partial.topics.length === 1 && partial.topics[0] === 'general');
+  if (partialTopicsGeneric && aiResult.topics && aiResult.topics.length > 0) {
+    merged.topics = aiResult.topics;
+  }
+
+  const partialCollocationsRough =
+    !partial.collocations ||
+    partial.collocations.length === 0 ||
+    partial.collocations.every((c) => isPlaceholderText(c.meaning));
+  if (partialCollocationsRough && aiResult.collocations && aiResult.collocations.length > 0) {
+    merged.collocations = aiResult.collocations;
+  }
+
+  const partialExamplesRough =
+    !partial.examples ||
+    partial.examples.length === 0 ||
+    partial.examples.some((e) => isPlaceholderText(e.translation));
+  if (partialExamplesRough && aiResult.examples && aiResult.examples.length > 0) {
+    merged.examples = aiResult.examples;
+  }
+
+  if ((!partial.derivatives || partial.derivatives.length === 0) && aiResult.derivatives?.length) {
+    merged.derivatives = aiResult.derivatives;
+  }
+
+  if (isPlaceholderText(partial.aiExplanation) && aiResult.aiExplanation) {
+    merged.aiExplanation = aiResult.aiExplanation;
+  }
+
+  return merged;
 }

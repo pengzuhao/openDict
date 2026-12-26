@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
+  Bookmark,
   BookOpen,
+  CheckCircle2,
   ChevronRight,
-  Flame,
+  Newspaper,
   Play,
   Plus,
   Search,
@@ -11,6 +13,7 @@ import {
 import { AudioButton } from '../components/word/AudioButton';
 import {
   BookStatusBadge,
+  FrequencyBadge,
   PosBadge,
   UsagePatternPill,
 } from '../components/word/PosBadge';
@@ -23,14 +26,16 @@ import {
   type AppSettings,
   type IeltsTopic,
   type PosTag,
+  type StoryMode,
   type WordEntry,
+  type WordFrequency,
 } from '../types';
 
 export interface ChaptersPageProps {
   words: WordEntry[];
   settings: AppSettings;
   onStartChapterStudy: (chapter: number) => void;
-  onOpenChapterStory: (chapter: number) => void;
+  onOpenChapterStory: (chapter: number, mode?: StoryMode) => void;
   onNavigateSettings: () => void;
 }
 
@@ -46,6 +51,13 @@ const PRIMARY_POS_FILTERS: Array<{ value: PosTag | 'all'; label: string }> = [
   { value: 'phrase', label: 'phrase' },
 ];
 
+const FREQUENCY_FILTERS: Array<{ value: WordFrequency | 'all'; label: string }> = [
+  { value: 'all', label: '全部词频' },
+  { value: 'high', label: '高频' },
+  { value: 'medium', label: '中频' },
+  { value: 'low', label: '低频' },
+];
+
 const PAGE_BATCH_SIZE = 60;
 
 export function ChaptersPage({
@@ -58,7 +70,7 @@ export function ChaptersPage({
   const [selectedChapter, setSelectedChapter] = useState<number | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [posFilter, setPosFilter] = useState<PosTag | 'all'>('all');
-  const [highFreqOnly, setHighFreqOnly] = useState(false);
+  const [freqFilter, setFreqFilter] = useState<WordFrequency | 'all'>('all');
   const [topicFilter, setTopicFilter] = useState<IeltsTopic | 'all'>('all');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_BATCH_SIZE);
 
@@ -81,17 +93,18 @@ export function ChaptersPage({
       .filter((w) => {
         if (selectedChapter !== 'all' && w.chapter !== selectedChapter) return false;
         if (posFilter !== 'all' && !w.pos.includes(posFilter)) return false;
-        if (highFreqOnly && !w.isHighFreq) return false;
+        if (freqFilter !== 'all' && w.frequency !== freqFilter) return false;
         if (topicFilter !== 'all' && !w.topics.includes(topicFilter)) return false;
         if (query) {
           const hitWord = w.word.toLowerCase().includes(query);
+          const hitLetter = w.letterStructure?.toLowerCase().includes(query) ?? false;
           const hitMeaning = w.posMeanings.some(
             (m) =>
               m.meaning.toLowerCase().includes(query) ||
               (m.pattern?.toLowerCase().includes(query) ?? false) ||
               (m.englishDef?.toLowerCase().includes(query) ?? false),
           );
-          if (!hitWord && !hitMeaning) return false;
+          if (!hitWord && !hitLetter && !hitMeaning) return false;
         }
         return true;
       })
@@ -102,7 +115,7 @@ export function ChaptersPage({
         }
         return a.word.localeCompare(b.word);
       });
-  }, [words, selectedChapter, posFilter, highFreqOnly, topicFilter, searchQuery]);
+  }, [words, selectedChapter, posFilter, freqFilter, topicFilter, searchQuery]);
 
   const displayedWords = filteredWords.slice(0, visibleLimit);
   const hasMore = filteredWords.length > visibleLimit;
@@ -110,14 +123,14 @@ export function ChaptersPage({
   const hasActiveFilters =
     selectedChapter !== 'all' ||
     posFilter !== 'all' ||
-    highFreqOnly ||
+    freqFilter !== 'all' ||
     topicFilter !== 'all' ||
     searchQuery.trim().length > 0;
 
   const resetFilters = () => {
     setSelectedChapter('all');
     setPosFilter('all');
-    setHighFreqOnly(false);
+    setFreqFilter('all');
     setTopicFilter('all');
     setSearchQuery('');
     setVisibleLimit(PAGE_BATCH_SIZE);
@@ -125,11 +138,11 @@ export function ChaptersPage({
 
   return (
     <div className="space-y-3.5" data-testid="chapters-page">
-      {/* Horizontal Scrollable Chapter Cards */}
+      {/* Horizontal Scrollable 20-Word Chapter Cards */}
       <section className="min-w-0">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            章节进度（共 {chapterSummaries.length} 章 · {words.length} 词）
+            章节词库（每章 20 词 · 共 {chapterSummaries.length} 章 · {words.length} 词）
           </h2>
           {selectedChapter !== 'all' && (
             <button
@@ -157,7 +170,7 @@ export function ChaptersPage({
               setVisibleLimit(PAGE_BATCH_SIZE);
             }}
             data-testid="chapter-card-all"
-            className={`flex w-[142px] shrink-0 flex-col justify-between rounded-2xl border p-3 text-left transition-colors ${
+            className={`flex w-[144px] shrink-0 flex-col justify-between rounded-2xl border p-3 text-left transition-colors ${
               selectedChapter === 'all'
                 ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)]/70'
                 : 'border-[var(--border-hairline)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]'
@@ -173,17 +186,17 @@ export function ChaptersPage({
             </div>
           </button>
 
-          {/* Individual Chapter Cards */}
+          {/* Individual 20-Word Chapter Cards */}
           {chapterSummaries.map((ch) => {
             const isSelected = selectedChapter === ch.chapter;
-            const learnedCount = ch.total - ch.newCount;
-            const progressPct = ch.total > 0 ? Math.round((learnedCount / ch.total) * 100) : 0;
+            const progressPct =
+              ch.total > 0 ? Math.round((ch.learnedCount / ch.total) * 100) : 0;
             const statusMeta = ch.isCompleted
               ? {
                   label: '已完成',
                   cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
                 }
-              : learnedCount > 0
+              : ch.learnedCount > 0
                 ? {
                     label: '学习中',
                     cls: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
@@ -210,7 +223,7 @@ export function ChaptersPage({
                     setVisibleLimit(PAGE_BATCH_SIZE);
                   }
                 }}
-                className={`flex w-[224px] shrink-0 cursor-pointer flex-col justify-between rounded-2xl border p-3 transition-colors ${
+                className={`flex w-[256px] shrink-0 cursor-pointer flex-col justify-between rounded-2xl border p-3 transition-colors ${
                   isSelected
                     ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)]/55'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]'
@@ -219,7 +232,7 @@ export function ChaptersPage({
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-[var(--brand-ink)]">
-                      Ch.{ch.chapter}
+                      第 {ch.chapter} 章
                     </span>
                     <span
                       className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.cls}`}
@@ -237,13 +250,18 @@ export function ChaptersPage({
                         style={{ width: `${progressPct}%` }}
                       />
                     </div>
-                    <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-                      {learnedCount}/{ch.total}
+                    <span className="font-mono text-[11px] font-medium text-[var(--ink-secondary)]">
+                      已学 {ch.learnedCount}/{ch.total}
                     </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
+                    <span>生词本 {ch.wordbookCount}</span>
+                    <span>高频 {ch.highFreqCount}</span>
                   </div>
                 </div>
 
-                <div className="mt-2.5 flex items-center gap-1.5">
+                {/* Quick Actions: 开始学习 + 用法故事 + 热点故事 */}
+                <div className="mt-2.5 grid grid-cols-3 gap-1">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -251,22 +269,34 @@ export function ChaptersPage({
                       onStartChapterStudy(ch.chapter);
                     }}
                     data-testid={`btn-start-chapter-${ch.chapter}`}
-                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--brand-primary)] px-2 text-xs font-semibold text-white hover:bg-[var(--brand-hover)]"
+                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg bg-[var(--brand-primary)] px-1.5 text-[11px] font-semibold text-white hover:bg-[var(--brand-hover)]"
                   >
-                    <Play className="h-3 w-3" />
-                    开始本章
+                    <Play className="h-3 w-3 shrink-0" />
+                    <span>开始学习</span>
                   </button>
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onOpenChapterStory(ch.chapter);
+                      onOpenChapterStory(ch.chapter, 'chapter_story');
                     }}
                     data-testid={`btn-story-chapter-${ch.chapter}`}
-                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
+                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
                   >
-                    <BookOpen className="h-3 w-3" />
-                    本章故事
+                    <BookOpen className="h-3 w-3 shrink-0" />
+                    <span>用法故事</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenChapterStory(ch.chapter, 'chapter_news');
+                    }}
+                    data-testid={`btn-news-chapter-${ch.chapter}`}
+                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
+                  >
+                    <Newspaper className="h-3 w-3 shrink-0" />
+                    <span>热点故事</span>
                   </button>
                 </div>
               </div>
@@ -316,7 +346,10 @@ export function ChaptersPage({
         </div>
 
         {/* Horizontal POS Filter Pills */}
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5" data-testid="pos-filter-bar">
+        <div
+          className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5"
+          data-testid="pos-filter-bar"
+        >
           {PRIMARY_POS_FILTERS.map((item) => {
             const active = posFilter === item.value;
             return (
@@ -341,26 +374,31 @@ export function ChaptersPage({
           })}
         </div>
 
-        {/* High-Freq Toggle + Topic Selector + Count */}
+        {/* Frequency 4-Level Pills (全部词频 / 高频 / 中频 / 低频) + Topic + Result Count */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setHighFreqOnly((prev) => !prev);
-                setVisibleLimit(PAGE_BATCH_SIZE);
-              }}
-              aria-pressed={highFreqOnly}
-              data-testid="filter-high-freq"
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                highFreqOnly
-                  ? 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
-              }`}
-            >
-              <Flame className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-              仅看高频
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5" data-testid="freq-filter-bar">
+            {FREQUENCY_FILTERS.map((item) => {
+              const active = freqFilter === item.value;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => {
+                    setFreqFilter(item.value);
+                    setVisibleLimit(PAGE_BATCH_SIZE);
+                  }}
+                  aria-pressed={active}
+                  data-testid={`filter-freq-${item.value}`}
+                  className={`min-h-[40px] rounded-xl border px-2.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
 
             <select
               aria-label="按雅思场景筛选"
@@ -370,7 +408,7 @@ export function ChaptersPage({
                 setVisibleLimit(PAGE_BATCH_SIZE);
               }}
               data-testid="filter-topic"
-              className="min-h-[44px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 text-base sm:text-sm font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+              className="min-h-[40px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-base sm:text-xs font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
             >
               <option value="all">全部场景</option>
               {ALL_IELTS_TOPICS.map((topic) => (
@@ -399,9 +437,11 @@ export function ChaptersPage({
       {/* Word List */}
       {displayedWords.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-4 py-10 text-center">
-          <p className="text-sm font-medium text-[var(--ink-primary)]">没有符合当前筛选条件的词条</p>
+          <p className="text-sm font-medium text-[var(--ink-primary)]">
+            没有符合当前筛选条件的词条
+          </p>
           <p className="mt-1 text-xs text-[var(--ink-muted)]">
-            可以清空关键词或放宽词性、高频与场景筛选条件
+            可以清空关键词或放宽词性、词频与场景筛选条件
           </p>
           {hasActiveFilters && (
             <button
@@ -414,15 +454,13 @@ export function ChaptersPage({
           )}
         </div>
       ) : (
-        <div
-          className="grid grid-cols-1 gap-2 md:grid-cols-1"
-          data-testid="chapters-word-list"
-        >
+        <div className="grid grid-cols-1 gap-2" data-testid="chapters-word-list">
           {displayedWords.map((word) => {
             const firstMeaning = word.posMeanings[0];
             const highlightedPattern = word.posMeanings.find(
               (m) => (m.pos === 'vi.' || m.pos === 'vt.') && m.pattern,
             );
+            const learned = Boolean(word.learnedInChapter) || word.bookStatus !== 'new';
 
             return (
               <div
@@ -444,12 +482,23 @@ export function ChaptersPage({
                     <span className="font-oxford text-base font-bold text-[var(--ink-primary)]">
                       {word.word}
                     </span>
-                    {word.isHighFreq && (
-                      <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 text-[10px] font-semibold leading-none text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-                        高频
+                    <FrequencyBadge frequency={word.frequency} size="xs" />
+                    {word.inWordbook ? (
+                      <>
+                        <span className="inline-flex items-center gap-0.5 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                          <Bookmark className="h-2.5 w-2.5" />
+                          生词本
+                        </span>
+                        {word.bookStatus !== 'new' && (
+                          <BookStatusBadge status={word.bookStatus} inWordbook />
+                        )}
+                      </>
+                    ) : learned ? (
+                      <span className="inline-flex items-center gap-0.5 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300">
+                        <CheckCircle2 className="h-2.5 w-2.5" />
+                        已学
                       </span>
-                    )}
-                    <BookStatusBadge status={word.bookStatus} />
+                    ) : null}
                     <span className="font-mono text-[10px] text-[var(--ink-muted)]">
                       Ch.{word.chapter}
                     </span>

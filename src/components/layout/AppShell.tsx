@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   Bookmark,
   BookOpen,
+  Database,
   Layers,
   Monitor,
   Moon,
@@ -14,21 +15,22 @@ import {
 import type { AccentType, AppTab, LayoutMode, ThemeMode } from '../../types';
 
 const TAB_META: Array<{
-  id: AppTab;
+  id: Exclude<AppTab, 'admin'>;
   label: string;
   pageTitle: string;
   icon: typeof BookOpen;
 }> = [
-  { id: 'today', label: '今日背词', pageTitle: '今日背词', icon: BookOpen },
+  { id: 'today', label: '今日学习', pageTitle: '今日学习', icon: BookOpen },
   { id: 'chapters', label: '章节词库', pageTitle: '章节词库', icon: Layers },
-  { id: 'wordbook', label: '单词本', pageTitle: '单词本', icon: Bookmark },
-  { id: 'studio', label: '故事自测', pageTitle: '故事自测', icon: Sparkles },
-  { id: 'settings', label: '备份设置', pageTitle: '备份与设置', icon: Settings },
+  { id: 'wordbook', label: '生词本', pageTitle: '生词本', icon: Bookmark },
+  { id: 'studio', label: '故事抽查', pageTitle: '故事与抽查', icon: Sparkles },
+  { id: 'settings', label: '设置管理', pageTitle: '设置与管理', icon: Settings },
 ];
 
 export interface AppShellProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
+  onOpenAdmin?: () => void;
   dueCount: number;
   wordbookAlertCount: number;
   accent: AccentType;
@@ -43,6 +45,7 @@ export interface AppShellProps {
 export function AppShell({
   activeTab,
   onSelectTab,
+  onOpenAdmin,
   dueCount,
   wordbookAlertCount,
   accent,
@@ -53,7 +56,10 @@ export function AppShell({
   onChangeLayoutMode,
   children,
 }: AppShellProps) {
-  const currentTabMeta = TAB_META.find((t) => t.id === activeTab) ?? TAB_META[0];
+  const pageTitle =
+    activeTab === 'admin'
+      ? '后台词库发布台'
+      : (TAB_META.find((t) => t.id === activeTab)?.pageTitle ?? TAB_META[0].pageTitle);
   const isMobileFrame = layoutMode === 'mobile';
 
   const containerWidthClass = isMobileFrame
@@ -83,7 +89,7 @@ export function AppShell({
               <div className="min-w-0">
                 <div className="flex items-baseline gap-1.5">
                   <h1 className="truncate text-[15px] font-semibold tracking-tight text-[var(--ink-primary)]">
-                    {currentTabMeta.pageTitle}
+                    {pageTitle}
                   </h1>
                   <span className="hidden text-[11px] font-medium text-[var(--ink-muted)] sm:inline">
                     OpenDict
@@ -92,7 +98,7 @@ export function AppShell({
               </div>
             </div>
 
-            {/* Right: Accent Pill + Theme Toggle + Desktop Viewport Switch */}
+            {/* Right: Accent Pill + Theme Toggle + Subtle Admin Button + Desktop Viewport Switch */}
             <div className="flex shrink-0 items-center gap-1.5">
               {/* UK / US Accent Toggle */}
               <button
@@ -139,6 +145,24 @@ export function AppShell({
                   <SunMoon className="h-4 w-4" />
                 )}
               </button>
+
+              {/* Subtle Admin Publisher Console Icon Button */}
+              {onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  title="后台词库发布台"
+                  aria-label="进入后台词库发布台"
+                  data-testid="header-admin-btn"
+                  className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                    activeTab === 'admin'
+                      ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <Database className="h-4 w-4" />
+                </button>
+              )}
 
               {/* Desktop Mobile-Preview vs Wide-Workbench Switch */}
               <div
@@ -198,7 +222,8 @@ export function AppShell({
           <div className="grid min-h-[60px] grid-cols-5 items-stretch">
             {TAB_META.map((tab) => {
               const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
+              const isActive =
+                activeTab === tab.id || (activeTab === 'admin' && tab.id === 'settings');
               const badgeCount =
                 tab.id === 'today'
                   ? dueCount

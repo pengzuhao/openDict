@@ -1235,10 +1235,52 @@ const WORD_PARAPHRASES: Array<[string, WordParaphrasePayload]> = [
   ],
 ];
 
+const GLOBAL_1_2_STORY: StoryPassagePayload = {
+  title: 'The Autonomous Estuary: When Ecology Meets Edge AI',
+  subtitle: '已学章节全局联动故事（第 1–2 章 · 环境生态 × 科技数据）',
+  level: 'IELTS Band 7.5–8.0 · Global Review',
+  chapters: [1, 2],
+  targetWords: [
+    'alleviate',
+    'mitigate',
+    'exacerbate',
+    'deplete',
+    'emission',
+    'biodiversity',
+    'sustainable',
+    'contaminate',
+    'resilient',
+    'curb',
+    'ubiquitous',
+    'automate',
+    'algorithm',
+    'obsolete',
+    'breakthrough',
+    'integrate',
+    'encrypt',
+    'vulnerable',
+    'feasible',
+    'accelerate',
+  ],
+  summary:
+    '串联已学的第 1 章环境生态与第 2 章科技前沿核心词：一座滨海河口城市如何借助加密传感与边缘算法，遏制工业污染并加速生态复苏。',
+  paragraphs: [
+    'For decades, coastal factories had released unchecked emissions that contaminated the estuary and threatened to deplete marine biodiversity. Seasonal storms routinely exacerbated bank erosion, while outdated manual monitoring stations became obsolete and vulnerable to failure just when residents needed accurate warnings most.',
+    'A genuine breakthrough arrived when environmental engineers proved it was feasible to integrate low-power acoustic buoys with a predictive coastal algorithm. Rather than expanding intrusive public surveillance, the platform encrypted every hydrological stream locally and automated real-time runoff alerts across twenty watershed checkpoints.',
+    'Within three seasons, municipal teams leveraged those ubiquitous sensors to curb illegal discharge and mitigate flash-flood surges before they reached residential zones. By pairing sustainable wetland restoration with clean data infrastructure, the region accelerated its recovery, alleviated public health worries, and built a truly resilient shoreline.',
+  ],
+  translation: [
+    '数十年来，沿海工厂毫无节制的排放污染了河口水域，并威胁耗尽海洋生物多样性。季节性风暴屡屡加剧河岸侵蚀，而老旧的人工监测站早已过时，恰在居民最需要精准预警时极易失效。',
+    '真正的突破出现在环境工程师验证了一项可行方案之际：将低功耗声学浮标与沿海预测算法深度整合。该平台没有扩大侵入式公共监控，而是在本地加密每一路水文数据流，并在二十个流域监测点实现了实时径流预警自动化。',
+    '短短三个季节后，市政团队借助这些无处不在的传感器成功遏制了非法排污，并在洪水冲击居民区前有效缓和了汛峰。通过将可持续湿地修复与清洁数据基础设施相结合，该地区加速了生态复苏，缓解了公众健康担忧，建成了真正具有韧性的海岸线。',
+  ],
+};
+
 export const CURATED_AI_CACHE: AiCacheEntry[] = [
   makeCacheEntry('chapter_story', 'chapter:1', CHAPTER_1_STORY),
   makeCacheEntry('chapter_story', 'chapter:2', CHAPTER_2_STORY),
   makeCacheEntry('chapter_news', 'chapter:1', CHAPTER_1_NEWS),
+  makeCacheEntry('global_story', 'global:1-2', GLOBAL_1_2_STORY),
   makeCacheEntry('serial_story', 'serial:1-2', SERIAL_1_2_STORY),
   ...WORD_ANALYSES.map(([wordKey, payload]) =>
     makeCacheEntry('word_analysis', wordKey, payload),

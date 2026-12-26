@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OpenDictDB } from '../../../src/db';
 import { AiClientError } from '../../../src/core/aiClient';
 import {
+  enrichWordAttributesWithAi,
   generateChapterStory,
   generateWordAnalysis,
   generateWordParaphrase,
   getActiveAiArtifact,
+  getStoryTargetKey,
   listAiArtifactVersions,
   setActiveAiVersion,
   toggleAiVersionLock,
@@ -33,6 +35,8 @@ const SAMPLE_WORD: WordEntry = {
   word: 'alleviate',
   chapter: 1,
   orderInChapter: 1,
+  letterStructure: 'al · lev · i · ate (al- 向 + levis 轻 + -ate)',
+  frequency: 'high',
   isHighFreq: true,
   topics: ['environment', 'government'],
   pos: ['vt.'],
@@ -45,6 +49,20 @@ const SAMPLE_WORD: WordEntry = {
     },
   ],
   phonetics: { uk: '/əˈliːvieɪt/', us: '/əˈliːvieɪt/' },
+  collocations: [
+    { phrase: 'alleviate poverty', meaning: '缓解贫困' },
+  ],
+  examples: [
+    {
+      sentence: 'Targeted subsidies can alleviate financial strain on families.',
+      translation: '定向补贴可以缓解家庭经济压力。',
+    },
+  ],
+  derivatives: [
+    { word: 'alleviation', pos: 'n.', meaning: '缓解，减轻' },
+  ],
+  aiExplanation: '及物动词 vt.，直接接问题、压力、贫困等名词。',
+  learnedInChapter: true,
   bookStatus: 'new',
   inWordbook: false,
   srs: {
@@ -63,9 +81,32 @@ const SECOND_WORD: WordEntry = {
   ...SAMPLE_WORD,
   id: 'emission',
   word: 'emission',
+  chapter: 1,
   orderInChapter: 2,
+  letterStructure: 'e · mis · sion (e- 出 + miss 送 + -ion)',
   pos: ['n.'],
   posMeanings: [{ pos: 'n.', meaning: '排放物；散发' }],
+  collocations: [{ phrase: 'carbon emissions', meaning: '碳排放' }],
+  examples: [
+    {
+      sentence: 'Cutting carbon emissions is urgent.',
+      translation: '削减碳排放刻不容缓。',
+    },
+  ],
+  derivatives: [{ word: 'emit', pos: 'vt.', meaning: '排放，发出' }],
+};
+
+const CHAPTER_2_WORD: WordEntry = {
+  ...SAMPLE_WORD,
+  id: 'algorithm',
+  word: 'algorithm',
+  chapter: 2,
+  orderInChapter: 1,
+  letterStructure: 'al · go · rithm',
+  topics: ['technology'],
+  pos: ['n.'],
+  posMeanings: [{ pos: 'n.', meaning: '算法' }],
+  collocations: [{ phrase: 'predictive algorithm', meaning: '预测算法' }],
 };
 
 function makeAnalysisPayload(tag: string): WordAnalysisPayload {
@@ -102,7 +143,8 @@ const SAMPLE_PARAPHRASE: WordParaphrasePayload = {
   ],
   writingUpgrade: {
     basicSentence: 'Subsidies can reduce financial stress for families.',
-    band8Sentence: 'Targeted subsidies can substantially alleviate financial strain on low-income households.',
+    band8Sentence:
+      'Targeted subsidies can substantially alleviate financial strain on low-income households.',
   },
 };
 
@@ -139,6 +181,21 @@ afterEach(async () => {
   vi.restoreAllMocks();
   testDb.close();
   await testDb.delete();
+});
+
+describe('getStoryTargetKey', () => {
+  it('computes canonical keys for chapter_story, chapter_news, global_story, and legacy serial_story', () => {
+    expect(getStoryTargetKey('chapter_story', 1)).toBe('chapter:1');
+    expect(getStoryTargetKey('chapter_news', 3)).toBe('chapter:3');
+    expect(getStoryTargetKey('global_story', 1, [3, 1, 2, 1])).toBe('global:1-2-3');
+    expect(getStoryTargetKey('global_story', 1, [])).toBe('global:1-2');
+    expect(getStoryTargetKey('global_story', 1)).toBe('global:1-2');
+    expect(getStoryTargetKey('serial_story', 2)).toBe('serial:1-2');
+    expect(getStoryTargetKey('serial_story', 1)).toBe('serial:1');
+    // Legacy (chapter, mode) overload remains compatible
+    expect(getStoryTargetKey(2, 'chapter_story')).toBe('chapter:2');
+    expect(getStoryTargetKey(2, 'serial_story')).toBe('serial:1-2');
+  });
 });
 
 describe('aiCacheService', () => {
@@ -261,10 +318,22 @@ describe('aiCacheService', () => {
     expect(allVersions).toHaveLength(1);
   });
 
-  it('generates and caches word paraphrases and chapter/news/serial stories with matching targetKeys', async () => {
-    vi.spyOn(globalThis, 'fetch')
+  it('generates and caches chapter_story, chapter_news, global_story (with lock protection), and legacy serial_story', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(mockOpenAiPayload(SAMPLE_PARAPHRASE))
       .mockResolvedValueOnce(mockOpenAiPayload(SAMPLE_STORY))
+      .mockResolvedValueOnce(
+        mockOpenAiPayload({
+          ...SAMPLE_STORY,
+          title: 'Global Climate & Algorithms',
+          chapters: [1, 2],
+          targetWords: ['alleviate', 'emission', 'algorithm'],
+          paragraphs: [
+            'Smart algorithms now track industrial emissions and help cities alleviate air pollution.',
+          ],
+        }),
+      )
       .mockResolvedValueOnce(
         mockOpenAiPayload({
           ...SAMPLE_STORY,
@@ -290,6 +359,33 @@ describe('aiCacheService', () => {
     expect(story.id).toBe('chapter_story:chapter:1:v1');
     expect(story.targetKey).toBe('chapter:1');
 
+    const globalStory = await generateChapterStory(
+      2,
+      [CHAPTER_2_WORD],
+      'global_story',
+      TEST_CONFIG,
+      {
+        learnedChapters: [2, 1],
+        learnedWords: [SAMPLE_WORD, SECOND_WORD, CHAPTER_2_WORD],
+        database: testDb,
+      },
+    );
+    expect(globalStory.id).toBe('global_story:global:1-2:v1');
+    expect(globalStory.targetKey).toBe('global:1-2');
+    expect(globalStory.payload.chapters).toEqual([1, 2]);
+    expect(globalStory.payload.targetWords).toContain('algorithm');
+
+    // Version lock protects global_story against force regeneration
+    await toggleAiVersionLock(globalStory.id, true, testDb);
+    await expect(
+      generateChapterStory(2, [CHAPTER_2_WORD], 'global_story', TEST_CONFIG, {
+        learnedChapters: [1, 2],
+        learnedWords: [SAMPLE_WORD, CHAPTER_2_WORD],
+        force: true,
+        database: testDb,
+      }),
+    ).rejects.toSatisfy((err: unknown) => err instanceof AiClientError && err.code === 'LOCKED');
+
     const serial = await generateChapterStory(
       2,
       [SECOND_WORD],
@@ -304,5 +400,98 @@ describe('aiCacheService', () => {
     expect(serial.id).toBe('serial_story:serial:1-2:v1');
     expect(serial.targetKey).toBe('serial:1-2');
     expect(serial.payload.episodeNumber).toBe(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('enrichWordAttributesWithAi', () => {
+  it('fills missing and placeholder attributes while preserving verified phonetics and frequency', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockOpenAiPayload({
+        letterStructure: 'a · mel · io · rate (a- 加强 + melior 更好 + -ate)',
+        phonetics: { uk: '/əˈmiːliəreɪt/', us: '/əˈmiːljəreɪt/' },
+        pos: ['vt.'],
+        posMeanings: [
+          {
+            pos: 'vt.',
+            meaning: '改善，减轻（恶劣状况）',
+            englishDef: 'to make a bad situation better',
+            pattern: 'vt. + conditions / poverty',
+          },
+        ],
+        frequency: 'low',
+        topics: ['government', 'society'],
+        collocations: [
+          { phrase: 'ameliorate living conditions', meaning: '改善居住条件' },
+        ],
+        examples: [
+          {
+            sentence: 'Welfare reforms aim to ameliorate social inequality.',
+            translation: '福利改革旨在缓解社会不平等。',
+          },
+        ],
+        derivatives: [
+          { word: 'amelioration', pos: 'n.', meaning: '改善，改良' },
+        ],
+        aiExplanation: 'Band 8.0+ 正式写作升级词，常作 alleviate 的高阶同义替换。',
+      }),
+    );
+
+    const enriched = await enrichWordAttributesWithAi(
+      'ameliorate',
+      {
+        word: 'ameliorate',
+        letterStructure: 'a · mel · io · rate (-ate)', // rough heuristic without Chinese gloss
+        phonetics: { uk: '/əˈmiː.li.ə.reɪt/', us: '' }, // uk already verified, us missing
+        pos: ['v.'],
+        posMeanings: [{ pos: 'v.', meaning: '待补全中文释义（make better）' }],
+        frequency: 'medium',
+        isHighFreq: false,
+        topics: ['general'],
+        collocations: [],
+        examples: [{ sentence: 'Old example.', translation: '待补全例句中文翻译' }],
+        derivatives: [],
+        aiExplanation: '多源核验释义参考：to make better',
+      },
+      TEST_CONFIG,
+    );
+
+    // Verified UK phonetic preserved, missing US phonetic filled by AI
+    expect(enriched.phonetics).toEqual({
+      uk: '/əˈmiː.li.ə.reɪt/',
+      us: '/əˈmiːljəreɪt/',
+    });
+    // Rough / placeholder fields upgraded by AI
+    expect(enriched.letterStructure).toContain('melior 更好');
+    expect(enriched.pos).toEqual(['vt.']);
+    expect(enriched.posMeanings?.[0]?.meaning).toBe('改善，减轻（恶劣状况）');
+    expect(enriched.collocations?.[0]?.phrase).toBe('ameliorate living conditions');
+    expect(enriched.examples?.[0]?.translation).toBe('福利改革旨在缓解社会不平等。');
+    expect(enriched.derivatives?.[0]?.word).toBe('amelioration');
+    expect(enriched.aiExplanation).toContain('Band 8.0+');
+    // Existing verified frequency preserved & synced
+    expect(enriched.frequency).toBe('medium');
+    expect(enriched.isHighFreq).toBe(false);
+    expect(enriched.topics).toEqual(['government', 'society']);
+  });
+
+  it('throws honest AiClientError on empty word, HTTP 401, or invalid schema', async () => {
+    await expect(
+      enrichWordAttributesWithAi('   ', {}, TEST_CONFIG),
+    ).rejects.toMatchObject({ code: 'SCHEMA_MISMATCH' });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { message: 'Unauthorized' } }), { status: 401 }),
+    );
+    await expect(
+      enrichWordAttributesWithAi('ameliorate', {}, TEST_CONFIG),
+    ).rejects.toMatchObject({ code: 'AUTH_ERROR', status: 401 });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockOpenAiPayload({ frequency: 'ultra-rare' }),
+    );
+    await expect(
+      enrichWordAttributesWithAi('ameliorate', {}, TEST_CONFIG),
+    ).rejects.toMatchObject({ code: 'SCHEMA_MISMATCH' });
   });
 });

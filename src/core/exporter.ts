@@ -1,10 +1,11 @@
 import { db, getSettings, saveSettings, type OpenDictDB } from '../db';
 import type { AppSettings, ExportBackupPayload, WordEntry } from '../types';
 
-export const BACKUP_SCHEMA_VERSION = 1;
+export const BACKUP_SCHEMA_VERSION = 2;
 
 /**
- * Build a full OpenDict JSON backup payload.
+ * Build a full OpenDict JSON backup payload (v2: includes 9-attribute words,
+ * AI cache, quiz sessions, admin draft words, AI check plans, and settings).
  * By default, STRIPS `settings.ai.apiKey` so exported files never leak secrets.
  */
 export async function buildExportBackup(options: {
@@ -14,10 +15,12 @@ export async function buildExportBackup(options: {
   const database = options.database ?? db;
   const includeApiKey = Boolean(options.includeApiKey);
 
-  const [words, aiCache, quizSessions, settings] = await Promise.all([
+  const [words, aiCache, quizSessions, draftWords, checkPlans, settings] = await Promise.all([
     database.words.toArray(),
     database.aiCache.toArray(),
     database.quizSessions.toArray(),
+    database.draftWords.toArray(),
+    database.checkPlans.toArray(),
     getSettings(database),
   ]);
 
@@ -37,6 +40,8 @@ export async function buildExportBackup(options: {
     words,
     aiCache,
     quizSessions,
+    draftWords,
+    checkPlans,
     settings: sanitizedSettings,
   };
 }
@@ -65,22 +70,28 @@ export function escapeCsvCell(value: string | number | boolean | undefined | nul
 }
 
 /**
- * Export vocabulary words to an RFC 4180 CSV string.
+ * Export vocabulary words (all 9 attributes + learning state) to an RFC 4180 CSV string.
  */
 export function exportWordsToCsv(words: WordEntry[]): string {
   const headers = [
     'word',
+    'letterStructure',
     'pos',
     'meaning',
     'englishDef',
     'pattern',
+    'frequency',
+    'isHighFreq',
     'collocations',
     'example',
+    'examples',
+    'derivatives',
+    'aiExplanation',
     'uk',
     'us',
     'chapter',
-    'isHighFreq',
     'topics',
+    'learnedInChapter',
     'bookStatus',
     'inWordbook',
   ];
@@ -96,19 +107,39 @@ export function exportWordsToCsv(words: WordEntry[]): string {
     const posStr = w.pos.join('&');
     const meaningStr = w.posMeanings.map((m) => `${m.pos} ${m.meaning}`).join('; ');
     const first = w.posMeanings[0];
+    const collocationStr =
+      w.collocations.length > 0
+        ? w.collocations
+            .map((c) => (c.meaning ? `${c.phrase}::${c.meaning}` : c.phrase))
+            .join('; ')
+        : (first?.collocations?.join('; ') ?? '');
+    const examplesStr = w.examples
+      .map((e) => (e.translation ? `${e.sentence}::${e.translation}` : e.sentence))
+      .join(' || ');
+    const derivativesStr = w.derivatives
+      .map((d) => `${d.word}|${d.pos}|${d.meaning}`)
+      .join('; ');
+    const frequency = w.frequency ?? (w.isHighFreq ? 'high' : 'medium');
+
     const row = [
       w.word,
+      w.letterStructure ?? '',
       posStr,
       meaningStr,
       first?.englishDef ?? '',
       first?.pattern ?? '',
-      first?.collocations?.join('; ') ?? '',
-      first?.example ?? '',
+      frequency,
+      frequency === 'high' ? 'true' : 'false',
+      collocationStr,
+      first?.example ?? w.examples[0]?.sentence ?? '',
+      examplesStr,
+      derivativesStr,
+      w.aiExplanation ?? '',
       w.phonetics.uk ?? '',
       w.phonetics.us ?? '',
       w.chapter,
-      w.isHighFreq ? 'true' : 'false',
       w.topics.join(';'),
+      w.learnedInChapter ? 'true' : 'false',
       w.bookStatus,
       w.inWordbook ? 'true' : 'false',
     ].map(escapeCsvCell);

@@ -153,7 +153,7 @@ export function calculateNextSrs(
 }
 
 /**
- * Pure helper applying a review rating to a WordEntry.
+ * Pure helper applying a secondary review rating (forgot/fuzzy/known) to a WordEntry.
  */
 export function applyReviewToWord(
   word: WordEntry,
@@ -163,6 +163,7 @@ export function applyReviewToWord(
   const next = calculateNextSrs(word.srs, rating, now);
   const updated: WordEntry = {
     ...word,
+    learnedInChapter: true,
     bookStatus: next.bookStatus,
     inWordbook: next.shouldAddToWordbook ? true : word.inWordbook,
     srs: next.srs,
@@ -175,7 +176,97 @@ export function applyReviewToWord(
 }
 
 /**
- * Persist a review rating for a word in IndexedDB.
+ * Stage 1 (Chapter Learning): mark a word as learned/unlearned inside its 20-word chapter
+ * WITHOUT forcing a `forgot` / `fuzzy` / `known` secondary wordbook rating.
+ */
+export async function markWordLearnedInChapter(
+  wordId: string,
+  learned = true,
+  database: OpenDictDB = db,
+  now: Date = new Date(),
+): Promise<WordEntry | undefined> {
+  const existing = await database.words.get(wordId);
+  if (!existing) {
+    return undefined;
+  }
+  const updated: WordEntry = {
+    ...existing,
+    learnedInChapter: learned,
+    updatedAt: now.toISOString(),
+  };
+  await database.words.put(updated);
+  return updated;
+}
+
+/**
+ * Stage 1 -> Stage 2 bridge: add or remove a word from the user's Wordbook.
+ * When freshly added, initializes due review for today while keeping `bookStatus`
+ * untouched until the user performs secondary review tagging (`forgot`/`fuzzy`/`known`).
+ */
+export async function toggleWordbookMembership(
+  wordId: string,
+  inWordbook?: boolean,
+  database: OpenDictDB = db,
+  now: Date = new Date(),
+): Promise<WordEntry | undefined> {
+  const existing = await database.words.get(wordId);
+  if (!existing) {
+    return undefined;
+  }
+  const nextInWordbook = typeof inWordbook === 'boolean' ? inWordbook : !existing.inWordbook;
+  const today = formatLocalDate(now);
+
+  let nextSrs = existing.srs;
+  if (nextInWordbook && !existing.inWordbook) {
+    // Ensure freshly added wordbook items are immediately available for review
+    if (!existing.srs || existing.srs.reps === 0 || !existing.srs.dueDate) {
+      nextSrs = {
+        ...createInitialSrs(today),
+        ...(existing.srs ?? {}),
+        dueDate: today,
+      };
+    }
+  }
+
+  const updated: WordEntry = {
+    ...existing,
+    inWordbook: nextInWordbook,
+    srs: nextSrs,
+    updatedAt: now.toISOString(),
+  };
+  await database.words.put(updated);
+  return updated;
+}
+
+/**
+ * Stage 2 (Wordbook Secondary Review): record a `forgot` / `fuzzy` / `known` review tag
+ * for a word in the Wordbook, updating SRS and guaranteeing `inWordbook: true`.
+ */
+export async function recordWordbookReview(
+  wordId: string,
+  rating: ReviewRating,
+  database: OpenDictDB = db,
+  now: Date = new Date(),
+): Promise<WordEntry | undefined> {
+  const existing = await database.words.get(wordId);
+  if (!existing) {
+    return undefined;
+  }
+  const next = calculateNextSrs(existing.srs, rating, now);
+  const updated: WordEntry = {
+    ...existing,
+    learnedInChapter: true,
+    inWordbook: true,
+    bookStatus: next.bookStatus,
+    srs: next.srs,
+    updatedAt: now.toISOString(),
+  };
+  await database.words.put(updated);
+  return updated;
+}
+
+/**
+ * Backward-compatible wrapper persisting a review rating and returning `{ updated, requeueInSession }`.
  */
 export async function recordWordReview(
   wordId: string,
@@ -195,14 +286,18 @@ export async function recordWordReview(
 const DUE_STATUS_PRIORITY: Record<BookStatus, number> = {
   forgot: 0,
   fuzzy: 1,
-  known: 2,
-  new: 3,
+  new: 2,
+  known: 3,
 };
+
+function isWordLearned(word: WordEntry): boolean {
+  return Boolean(word.learnedInChapter) || word.bookStatus !== 'new';
+}
 
 /**
  * Build today's study queues:
- * 1. Due reviews (bookStatus !== 'new' && dueDate <= today), sorted by urgency.
- * 2. New words from the selected chapter (or first unfinished chapter).
+ * 1. Due reviews (wordbook items or previously rated words with dueDate <= today), sorted by urgency.
+ * 2. Unlearned words from the selected chapter (or first unfinished 20-word chapter).
  */
 export function buildTodayQueue(
   words: WordEntry[],
@@ -216,7 +311,7 @@ export function buildTodayQueue(
   const dailyNewLimit = Math.max(0, options.dailyNewLimit ?? 20);
 
   const dueQueue = words
-    .filter((w) => w.bookStatus !== 'new' && w.srs.dueDate <= today)
+    .filter((w) => (w.bookStatus !== 'new' || w.inWordbook) && w.srs.dueDate <= today)
     .sort((a, b) => {
       const statusDiff = DUE_STATUS_PRIORITY[a.bookStatus] - DUE_STATUS_PRIORITY[b.bookStatus];
       if (statusDiff !== 0) return statusDiff;
@@ -228,15 +323,15 @@ export function buildTodayQueue(
       return a.orderInChapter - b.orderInChapter;
     });
 
-  const chaptersWithNew = Array.from(
-    new Set(words.filter((w) => w.bookStatus === 'new').map((w) => w.chapter)),
+  const chaptersWithUnlearned = Array.from(
+    new Set(words.filter((w) => !isWordLearned(w)).map((w) => w.chapter)),
   ).sort((a, b) => a - b);
 
   let activeChapter: number | null = null;
-  if (options.targetChapter != null && chaptersWithNew.includes(options.targetChapter)) {
+  if (options.targetChapter != null && chaptersWithUnlearned.includes(options.targetChapter)) {
     activeChapter = options.targetChapter;
-  } else if (chaptersWithNew.length > 0) {
-    activeChapter = chaptersWithNew[0];
+  } else if (chaptersWithUnlearned.length > 0) {
+    activeChapter = chaptersWithUnlearned[0];
   } else if (options.targetChapter != null) {
     activeChapter = options.targetChapter;
   }
@@ -245,7 +340,7 @@ export function buildTodayQueue(
     activeChapter === null
       ? []
       : words
-          .filter((w) => w.chapter === activeChapter && w.bookStatus === 'new')
+          .filter((w) => w.chapter === activeChapter && !isWordLearned(w))
           .sort((a, b) => {
             if (a.orderInChapter !== b.orderInChapter) {
               return a.orderInChapter - b.orderInChapter;
@@ -279,7 +374,9 @@ export function requeueForgottenWord<T extends { id: string }>(
 }
 
 /**
- * Aggregate chapter-level progress statistics for the Chapters view.
+ * Aggregate chapter-level progress statistics for the 20-word Chapters view.
+ * `learnedCount` counts words with `learnedInChapter || bookStatus !== 'new'`.
+ * A chapter is `isCompleted` once all words in that chapter are learned.
  */
 export function buildChapterSummaries(
   words: WordEntry[],
@@ -298,6 +395,8 @@ export function buildChapterSummaries(
   return Array.from(byChapter.entries())
     .sort((a, b) => a[0] - b[0])
     .map(([chapter, chapterWords]) => {
+      let learnedCount = 0;
+      let wordbookCount = 0;
       let newCount = 0;
       let forgotCount = 0;
       let fuzzyCount = 0;
@@ -306,15 +405,23 @@ export function buildChapterSummaries(
       let highFreqCount = 0;
 
       for (const w of chapterWords) {
-        if (w.bookStatus === 'new') newCount += 1;
-        else if (w.bookStatus === 'forgot') forgotCount += 1;
+        const learned = isWordLearned(w);
+        if (learned) {
+          learnedCount += 1;
+        } else {
+          newCount += 1;
+        }
+
+        if (w.inWordbook) wordbookCount += 1;
+
+        if (w.bookStatus === 'forgot') forgotCount += 1;
         else if (w.bookStatus === 'fuzzy') fuzzyCount += 1;
         else if (w.bookStatus === 'known') knownCount += 1;
 
-        if (w.bookStatus !== 'new' && w.srs.dueDate <= today) {
+        if ((w.bookStatus !== 'new' || w.inWordbook) && w.srs.dueDate <= today) {
           dueCount += 1;
         }
-        if (w.isHighFreq) {
+        if (w.isHighFreq || w.frequency === 'high') {
           highFreqCount += 1;
         }
       }
@@ -326,6 +433,8 @@ export function buildChapterSummaries(
         chapter,
         title: BUILTIN_CHAPTER_TITLES[chapter] ?? `第 ${chapter} 章`,
         total,
+        learnedCount,
+        wordbookCount,
         newCount,
         forgotCount,
         fuzzyCount,
@@ -333,7 +442,30 @@ export function buildChapterSummaries(
         dueCount,
         highFreqCount,
         masteryPercent,
-        isCompleted: total > 0 && newCount === 0,
+        isCompleted: total > 0 && learnedCount === total,
       };
     });
+}
+
+/**
+ * Return sorted chapter numbers that have learned words (or completed status),
+ * used by Global Story and AI Check Plan generation.
+ */
+export function getLearnedChapters(words: WordEntry[]): number[] {
+  const chapters = new Set<number>();
+  for (const w of words) {
+    if (isWordLearned(w)) {
+      chapters.add(w.chapter);
+    }
+  }
+  return Array.from(chapters).sort((a, b) => a - b);
+}
+
+/**
+ * Return sorted chapter numbers where 100% of words in the chapter have been learned.
+ */
+export function getCompletedChapters(words: WordEntry[]): number[] {
+  return buildChapterSummaries(words)
+    .filter((summary) => summary.isCompleted)
+    .map((summary) => summary.chapter);
 }

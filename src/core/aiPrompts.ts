@@ -1,13 +1,22 @@
 import {
+  ALL_IELTS_TOPICS,
+  ALL_POS_TAGS,
   BUILTIN_CHAPTER_TITLES,
   TOPIC_LABELS,
+  type AdminDraftWordAttributes,
+  type IeltsTopic,
+  type ParaphraseItem,
+  type PosMeaning,
+  type PosTag,
+  type StoryMode,
   type StoryPassagePayload,
   type WordAnalysisPayload,
   type WordCollocationItem,
   type WordDerivative,
   type WordEntry,
+  type WordExampleItem,
+  type WordFrequency,
   type WordParaphrasePayload,
-  type ParaphraseItem,
 } from '../types';
 import { AiClientError } from './aiClient';
 
@@ -15,6 +24,9 @@ export interface PromptPair {
   systemPrompt: string;
   userPrompt: string;
 }
+
+const VALID_POS_SET = new Set<string>(ALL_POS_TAGS);
+const VALID_TOPIC_SET = new Set<string>(ALL_IELTS_TOPICS);
 
 function asRecord(raw: unknown, label: string): Record<string, unknown> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -80,6 +92,36 @@ function requireStringArray(
   return items;
 }
 
+function normalizePosTag(raw: unknown): PosTag | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase();
+  if (VALID_POS_SET.has(cleaned)) {
+    return cleaned as PosTag;
+  }
+  const aliasMap: Record<string, PosTag> = {
+    vt: 'vt.',
+    'transitive verb': 'vt.',
+    vi: 'vi.',
+    'intransitive verb': 'vi.',
+    v: 'v.',
+    verb: 'v.',
+    n: 'n.',
+    noun: 'n.',
+    adj: 'adj.',
+    adjective: 'adj.',
+    adv: 'adv.',
+    adverb: 'adv.',
+    prep: 'prep.',
+    preposition: 'prep.',
+    conj: 'conj.',
+    conjunction: 'conj.',
+    pron: 'pron.',
+    pronoun: 'pron.',
+    idiom: 'phrase',
+  };
+  return aliasMap[cleaned] ?? null;
+}
+
 function formatWordContext(word: WordEntry): string {
   const posList = word.pos.length > 0 ? word.pos.join(', ') : '未标词性';
   const meanings = word.posMeanings
@@ -97,6 +139,17 @@ function formatWordContext(word: WordEntry): string {
     `雅思场景: ${topics}`,
     `当前词条释义:\n${meanings || '- 暂无'}`,
   ].join('\n');
+}
+
+function formatStoryWordLine(w: WordEntry): string {
+  const posStr = w.pos.join('/') || 'vocab';
+  const primary = w.posMeanings[0];
+  const firstMeaning = primary?.meaning ?? '';
+  const pattern = primary?.pattern ? ` | 用法: ${primary.pattern}` : '';
+  const topCollocation =
+    w.collocations?.[0]?.phrase || primary?.collocations?.[0] || '';
+  const collocationText = topCollocation ? ` | 搭配: ${topCollocation}` : '';
+  return `- ${w.word} (${posStr}): ${firstMeaning}${pattern}${collocationText}`;
 }
 
 export function buildWordAnalysisPrompt(word: WordEntry): PromptPair {
@@ -271,50 +324,90 @@ export function validateWordParaphrasePayload(
   };
 }
 
+function deduplicateWords(words: WordEntry[]): WordEntry[] {
+  const seen = new Set<string>();
+  const out: WordEntry[] = [];
+  for (const w of words) {
+    const key = w.id || w.word.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(w);
+    }
+  }
+  return out;
+}
+
 export function buildStoryPassagePrompt(
   chapter: number,
   words: WordEntry[],
-  mode: 'chapter_story' | 'chapter_news' | 'serial_story',
+  mode: StoryMode | 'serial_story',
   options?: {
+    learnedWords?: WordEntry[];
+    learnedChapters?: number[];
     previousWords?: WordEntry[];
     previousTitle?: string;
     topicHint?: string;
   },
 ): PromptPair {
   const chapterTitle = BUILTIN_CHAPTER_TITLES[chapter] ?? `第 ${chapter} 章`;
-  const currentWordLines = words
-    .map((w) => {
-      const posStr = w.pos.join('/') || 'vocab';
-      const firstMeaning = w.posMeanings[0]?.meaning ?? '';
-      return `- ${w.word} (${posStr}): ${firstMeaning}`;
-    })
-    .join('\n');
-
   const previousWords = options?.previousWords ?? [];
-  const previousWordList = previousWords.map((w) => w.word);
-  const allChapters = Array.from(
-    new Set([
-      ...previousWords.map((w) => w.chapter),
-      ...words.map((w) => w.chapter),
-      chapter,
-    ]),
-  ).sort((a, b) => a - b);
+  const learnedWords = options?.learnedWords ?? [];
 
-  const modeInstruction =
-    mode === 'chapter_story'
-      ? `请创作一篇连贯、自然的 B2-C1 雅思语境短文/故事（2-4 段，约 180-280 词），围绕第 ${chapter} 章主题「${chapterTitle}」，将下列全部目标词自然融入文中（可使用合理屈折形态，如过去式/复数/动名词）。`
-      : mode === 'chapter_news'
-        ? `请创作一篇雅思阅读/时事评论风格的 B2-C1 热点短文（2-4 段，约 200-300 词），${
-            options?.topicHint?.trim()
-              ? `结合热点议题「${options.topicHint.trim()}」`
-              : `结合与「${chapterTitle}」相关的真实全球公共议题`
-          }，自然融入下列全部目标词，具备客观分析视角与学术逻辑连接。`
-        : `请创作一篇跨章联动连载故事的第 ${chapter} 集（2-4 段，约 220-320 词，B2-C1 难度）。${
-            options?.previousTitle ? `承接上一集标题「${options.previousTitle}」的叙事脉络。` : ''
-          }要求把当前第 ${chapter} 章的新词与先前章节已学复现词自然编织进同一段连贯故事中，帮助考生完成跨章提取记忆。`;
+  const globalPool =
+    mode === 'global_story'
+      ? deduplicateWords(
+          learnedWords.length > 0 ? learnedWords : [...previousWords, ...words],
+        )
+      : [];
 
-  const systemPrompt = [
-    '你是一位雅思阅读与学术语境写作教研专家，擅长把 15-25 个雅思核心词自然融入高可读性 B2-C1 短文中，用于阅读速查与语境挖空（Cloze）自测。',
+  const allChapters =
+    mode === 'global_story'
+      ? (() => {
+          const explicit = (options?.learnedChapters ?? [])
+            .map((c) => Math.trunc(c))
+            .filter((c) => Number.isFinite(c) && c > 0);
+          if (explicit.length > 0) {
+            return Array.from(new Set(explicit)).sort((a, b) => a - b);
+          }
+          const fromPool = globalPool
+            .map((w) => w.chapter)
+            .filter((c) => Number.isFinite(c) && c > 0);
+          return fromPool.length > 0
+            ? Array.from(new Set(fromPool)).sort((a, b) => a - b)
+            : [chapter];
+        })()
+      : Array.from(
+          new Set([
+            ...previousWords.map((w) => w.chapter),
+            ...words.map((w) => w.chapter),
+            chapter,
+          ]),
+        )
+          .filter((c) => Number.isFinite(c) && c > 0)
+          .sort((a, b) => a - b);
+
+  let modeInstruction: string;
+  if (mode === 'chapter_story') {
+    modeInstruction = `请创作一篇连贯、自然的 B2-C1 雅思「本章单词用法串联故事」（2-4 段，约 200-300 词），围绕第 ${chapter} 章主题「${chapterTitle}」。务必准确体现每个词的真实雅思用法与固定搭配（严格区分 vt. 及物动词直接接宾语与 vi. 不及物动词搭配介词），将下列全部 ${words.length} 个目标词有机串联进同一剧情脉络中（可使用合理屈折形态，如过去式/复数/动名词）。`;
+  } else if (mode === 'chapter_news') {
+    modeInstruction = `请创作一篇雅思阅读/时事评论风格的 B2-C1「本章单词当下热点关联故事」（2-4 段，约 200-300 词），${
+      options?.topicHint?.trim()
+        ? `结合当下热点议题「${options.topicHint.trim()}」`
+        : `结合与「${chapterTitle}」紧密相关的当下全球公共热点议题`
+    }，自然融入下列全部 ${words.length} 个目标词与高频搭配，呈现客观学术分析视角与严密逻辑连接。`;
+  } else if (mode === 'global_story') {
+    const chapterLabels = allChapters
+      .map((ch) => `第 ${ch} 章「${BUILTIN_CHAPTER_TITLES[ch] ?? `第 ${ch} 章`}」`)
+      .join('、');
+    modeInstruction = `请创作一篇跨章节联动的 B2-C1 雅思「全局故事」（3-5 段，约 240-360 词），整合学习者已学的全部章节（${chapterLabels}）。请把来自不同已学章节的核心词汇与高频搭配自然编织进同一个完整、连贯的叙事主线中，帮助考生实现跨主题综合复习与长时提取记忆。`;
+  } else {
+    modeInstruction = `请创作一篇跨章联动连载故事的第 ${chapter} 集（2-4 段，约 220-320 词，B2-C1 难度）。${
+      options?.previousTitle ? `承接上一集标题「${options.previousTitle}」的叙事脉络。` : ''
+    }要求把当前第 ${chapter} 章的新词与先前章节已学复现词自然编织进同一段连贯故事中，帮助考生完成跨章提取记忆。`;
+  }
+
+  const schemaLines = [
+    '你是一位雅思阅读与学术语境写作教研专家，擅长把雅思核心词及其 vt./vi. 用法搭配自然融入高可读性 B2-C1 短文中，用于阅读速查与语境挖空（Cloze）自测。',
     '请严格返回以下 JSON Schema，不要输出额外文本：',
     '{',
     '  "title": "地道英文标题",',
@@ -324,26 +417,53 @@ export function buildStoryPassagePrompt(
     '  "targetWords": ["实际用到的目标词原型数组"],',
     '  "paragraphs": ["英文段落1（纯文本，不要添加 ** 加粗标记）", "英文段落2..."],',
     '  "translation": ["第1段中文参考译文", "第2段中文参考译文"],',
-    '  "summary": "1-2 句中文导读摘要",',
-    `  "episodeNumber": ${chapter}`,
+    '  "summary": "1-2 句中文导读摘要"',
+    ...(mode === 'serial_story' ? [`,  "episodeNumber": ${chapter}`] : []),
     '}',
     '重要约束：paragraphs 中严禁使用 Markdown 加粗（**word**）或方括号包裹目标词，保持纯净自然英文文本以便程序精准高亮与挖空；尽量覆盖全部提供的目标词。',
-  ].join('\n');
+  ];
 
-  const userLines: string[] = [modeInstruction, '', `当前第 ${chapter} 章目标词（共 ${words.length} 词）：`, currentWordLines];
+  const userLines: string[] = [modeInstruction, ''];
 
-  if (mode === 'serial_story' && previousWordList.length > 0) {
+  if (mode === 'global_story') {
+    const wordsByChapter = new Map<number, WordEntry[]>();
+    for (const w of globalPool) {
+      const list = wordsByChapter.get(w.chapter) ?? [];
+      list.push(w);
+      wordsByChapter.set(w.chapter, list);
+    }
+
     userLines.push(
-      '',
-      `需要穿插复现的先前章节旧词（至少自然融入 5-10 个）：${previousWordList.join(', ')}`,
+      `已学章节跨章词汇清单（共 ${allChapters.length} 个章节，${globalPool.length} 词，请尽量广泛覆盖各章核心词）：`,
     );
+    for (const ch of allChapters) {
+      const chWords = wordsByChapter.get(ch) ?? [];
+      if (chWords.length === 0) continue;
+      const chName = BUILTIN_CHAPTER_TITLES[ch] ?? `第 ${ch} 章`;
+      userLines.push(`\n【第 ${ch} 章 · ${chName}（${chWords.length} 词）】`);
+      for (const w of chWords) {
+        userLines.push(formatStoryWordLine(w));
+      }
+    }
+  } else {
+    const currentWordLines = words.map(formatStoryWordLine).join('\n');
+    userLines.push(`当前第 ${chapter} 章目标词（共 ${words.length} 词）：`, currentWordLines);
+
+    const previousWordList = previousWords.map((w) => w.word);
+    if (mode === 'serial_story' && previousWordList.length > 0) {
+      userLines.push(
+        '',
+        `需要穿插复现的先前章节旧词（至少自然融入 5-10 个）：${previousWordList.join(', ')}`,
+      );
+    }
   }
+
   if (options?.topicHint?.trim() && mode !== 'chapter_news') {
     userLines.push('', `补充题材方向：${options.topicHint.trim()}`);
   }
 
   return {
-    systemPrompt,
+    systemPrompt: schemaLines.join('\n'),
     userPrompt: userLines.join('\n'),
   };
 }
@@ -399,7 +519,10 @@ export function validateStoryPassagePayload(
     const nums = obj.chapters
       .map((n) => (typeof n === 'number' ? Math.trunc(n) : Number.parseInt(String(n), 10)))
       .filter((n) => Number.isFinite(n) && n > 0);
-    chapters = nums.length > 0 ? Array.from(new Set(nums)).sort((a, b) => a - b) : (fallbackMeta?.chapters ?? []);
+    chapters =
+      nums.length > 0
+        ? Array.from(new Set(nums)).sort((a, b) => a - b)
+        : (fallbackMeta?.chapters ?? []);
   } else {
     chapters = fallbackMeta?.chapters ?? [];
   }
@@ -424,7 +547,11 @@ export function validateStoryPassagePayload(
   }
 
   let episodeNumber: number | undefined;
-  if (typeof obj.episodeNumber === 'number' && Number.isFinite(obj.episodeNumber) && obj.episodeNumber > 0) {
+  if (
+    typeof obj.episodeNumber === 'number' &&
+    Number.isFinite(obj.episodeNumber) &&
+    obj.episodeNumber > 0
+  ) {
     episodeNumber = Math.trunc(obj.episodeNumber);
   } else if (fallbackMeta?.episodeNumber) {
     episodeNumber = fallbackMeta.episodeNumber;
@@ -441,4 +568,306 @@ export function validateStoryPassagePayload(
     ...(summary ? { summary } : {}),
     ...(episodeNumber ? { episodeNumber } : {}),
   };
+}
+
+export function buildAdminWordEnrichPrompt(
+  word: string,
+  partial: Partial<AdminDraftWordAttributes>,
+): PromptPair {
+  const cleanWord = word.trim();
+  const systemPrompt = [
+    '你是 OpenDict 后台词库编审专家，负责为雅思英文词条补全并规范化 9 项标准词条属性。',
+    '请严格输出以下合法 JSON 对象，不要输出任何额外说明文字：',
+    '{',
+    '  "letterStructure": "音节与构词拆解（如 al · lev · i · ate (al- 向 + levis 轻 + -ate)）",',
+    '  "phonetics": { "uk": "/英式IPA/", "us": "/美式IPA/" },',
+    '  "pos": ["严格选自 vt. | vi. | v. | n. | adj. | adv. | prep. | conj. | pron. | phrase"],',
+    '  "posMeanings": [',
+    '    {',
+    '      "pos": "vt.",',
+    '      "meaning": "精准中文释义",',
+    '      "englishDef": "concise English definition",',
+    '      "pattern": "如 vt. + sth. 或 vi. + with sth.",',
+    '      "collocations": ["搭配1", "搭配2"],',
+    '      "example": "B2-C1 example sentence"',
+    '    }',
+    '  ],',
+    '  "frequency": "high" 或 "medium" 或 "low",',
+    '  "topics": ["选自 environment|technology|education|government|health|economy|society|media|culture|general"],',
+    '  "collocations": [',
+    '    { "phrase": "高频英文词组", "meaning": "中文释义", "example": "可选例句" }',
+    '  ],',
+    '  "examples": [',
+    '    { "sentence": "B2-C1 雅思例句", "translation": "自然中文译文", "note": "可选用法提示" }',
+    '  ],',
+    '  "derivatives": [',
+    '    { "word": "派生词", "pos": "n./adj./adv./vt./vi.", "meaning": "中文释义" }',
+    '  ],',
+    '  "aiExplanation": "1-3 句精炼中文记忆要点、vt./vi. 踩坑提醒与雅思场景解析"',
+    '}',
+    '要求：动词务必尽可能区分 vt. 与 vi.；collocations 2-3 条；examples 1-2 条且带中文译文；derivatives 1-3 条；严禁编造虚假音标或错误搭配。',
+  ].join('\n');
+
+  const existingSummary = JSON.stringify(
+    {
+      word: cleanWord,
+      letterStructure: partial.letterStructure || undefined,
+      phonetics: partial.phonetics || undefined,
+      pos: partial.pos?.length ? partial.pos : undefined,
+      posMeanings: partial.posMeanings?.length ? partial.posMeanings : undefined,
+      frequency: partial.frequency || undefined,
+      topics: partial.topics?.length ? partial.topics : undefined,
+      collocations: partial.collocations?.length ? partial.collocations : undefined,
+      examples: partial.examples?.length ? partial.examples : undefined,
+      derivatives: partial.derivatives?.length ? partial.derivatives : undefined,
+      aiExplanation: partial.aiExplanation || undefined,
+    },
+    null,
+    2,
+  );
+
+  const userPrompt = [
+    `请为词条 "${cleanWord}" 补全并完善全部 9 项标准词条属性 JSON。`,
+    '若下方已有核验通过的基础字段（如音标、英文释义），请尽量保留并补充完整中文释义、搭配、例句翻译、派生词与 AI 释义：',
+    existingSummary,
+  ].join('\n\n');
+
+  return { systemPrompt, userPrompt };
+}
+
+export function validateAdminWordEnrichPayload(
+  raw: unknown,
+  word: string,
+): Partial<AdminDraftWordAttributes> {
+  const obj = asRecord(raw, '词条 9 项属性补全');
+  const result: Partial<AdminDraftWordAttributes> = {
+    word: word.trim(),
+  };
+
+  let populatedFields = 0;
+
+  if (obj.letterStructure !== undefined && obj.letterStructure !== null) {
+    if (typeof obj.letterStructure !== 'string' || !obj.letterStructure.trim()) {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        '词条属性 "letterStructure" 必须为非空字符串',
+        '请点击重试或手动填写单词字母组成。',
+      );
+    }
+    result.letterStructure = obj.letterStructure.trim();
+    populatedFields += 1;
+  }
+
+  if (obj.phonetics !== undefined && obj.phonetics !== null) {
+    const phonObj = asRecord(obj.phonetics, '美英音标');
+    const uk = optionalString(phonObj, 'uk');
+    const us = optionalString(phonObj, 'us');
+    if (uk || us) {
+      result.phonetics = {
+        ...(uk ? { uk } : {}),
+        ...(us ? { us } : {}),
+      };
+      populatedFields += 1;
+    }
+  }
+
+  if (obj.pos !== undefined && obj.pos !== null) {
+    if (!Array.isArray(obj.pos)) {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        '词条属性 "pos" 必须为词性数组',
+        '请重新执行 AI 属性补全。',
+      );
+    }
+    const normalizedPos = Array.from(
+      new Set(
+        obj.pos
+          .map((item) => normalizePosTag(item))
+          .filter((tag): tag is PosTag => tag !== null),
+      ),
+    );
+    if (obj.pos.length > 0 && normalizedPos.length === 0) {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        '词条属性 "pos" 不包含有效词性标签',
+        '有效词性仅限 vt./vi./v./n./adj./adv./prep./conj./pron./phrase。',
+      );
+    }
+    if (normalizedPos.length > 0) {
+      result.pos = normalizedPos;
+      populatedFields += 1;
+    }
+  }
+
+  if (obj.posMeanings !== undefined && obj.posMeanings !== null) {
+    if (!Array.isArray(obj.posMeanings)) {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        '词条属性 "posMeanings" 必须为数组',
+        '请重新执行 AI 属性补全。',
+      );
+    }
+    const posMeanings: PosMeaning[] = obj.posMeanings.map((item, idx) => {
+      const rec = asRecord(item, `分词性释义[${idx}]`);
+      const tag = normalizePosTag(rec.pos);
+      if (!tag) {
+        throw new AiClientError(
+          'SCHEMA_MISMATCH',
+          `分词性释义[${idx}] 包含无效词性 "${String(rec.pos ?? '')}"`,
+          '请重新执行 AI 属性补全。',
+        );
+      }
+      const meaning = requireNonEmptyString(rec, 'meaning', `分词性释义[${idx}]`);
+      const englishDef = optionalString(rec, 'englishDef');
+      const pattern = optionalString(rec, 'pattern');
+      const example = optionalString(rec, 'example');
+      let collocations: string[] | undefined;
+      if (Array.isArray(rec.collocations)) {
+        const cleaned = rec.collocations
+          .filter((c): c is string => typeof c === 'string')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        if (cleaned.length > 0) collocations = cleaned;
+      }
+      return {
+        pos: tag,
+        meaning,
+        ...(englishDef ? { englishDef } : {}),
+        ...(pattern ? { pattern } : {}),
+        ...(collocations ? { collocations } : {}),
+        ...(example ? { example } : {}),
+      };
+    });
+    if (posMeanings.length > 0) {
+      result.posMeanings = posMeanings;
+      populatedFields += 1;
+      if (!result.pos || result.pos.length === 0) {
+        result.pos = Array.from(new Set(posMeanings.map((m) => m.pos)));
+      }
+    }
+  }
+
+  if (obj.frequency !== undefined && obj.frequency !== null) {
+    const freqStr = typeof obj.frequency === 'string' ? obj.frequency.trim().toLowerCase() : '';
+    if (freqStr !== 'low' && freqStr !== 'medium' && freqStr !== 'high') {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        `词条属性 "frequency" 无效（收到 "${String(obj.frequency)}"，仅允许 low / medium / high）`,
+        '请重新执行 AI 属性补全。',
+      );
+    }
+    const frequency: WordFrequency = freqStr;
+    result.frequency = frequency;
+    result.isHighFreq = frequency === 'high';
+    populatedFields += 1;
+  }
+
+  if (obj.topics !== undefined && obj.topics !== null) {
+    if (!Array.isArray(obj.topics)) {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        '词条属性 "topics" 必须为数组',
+        '请重新执行 AI 属性补全。',
+      );
+    }
+    const topics = Array.from(
+      new Set(
+        obj.topics
+          .filter((t): t is string => typeof t === 'string')
+          .map((t) => t.trim().toLowerCase())
+          .filter((t): t is IeltsTopic => VALID_TOPIC_SET.has(t)),
+      ),
+    );
+    if (topics.length > 0) {
+      result.topics = topics;
+    }
+  }
+
+  if (obj.collocations !== undefined && obj.collocations !== null) {
+    if (!Array.isArray(obj.collocations)) {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        '词条属性 "collocations" 必须为数组',
+        '请重新执行 AI 属性补全。',
+      );
+    }
+    const collocations: WordCollocationItem[] = obj.collocations.map((item, idx) => {
+      const rec = asRecord(item, `高频词组[${idx}]`);
+      return {
+        phrase: requireNonEmptyString(rec, 'phrase', `高频词组[${idx}]`),
+        meaning: requireNonEmptyString(rec, 'meaning', `高频词组[${idx}]`),
+        ...(optionalString(rec, 'example') ? { example: optionalString(rec, 'example') } : {}),
+      };
+    });
+    if (collocations.length > 0) {
+      result.collocations = collocations;
+      populatedFields += 1;
+    }
+  }
+
+  if (obj.examples !== undefined && obj.examples !== null) {
+    if (!Array.isArray(obj.examples)) {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        '词条属性 "examples" 必须为数组',
+        '请重新执行 AI 属性补全。',
+      );
+    }
+    const examples: WordExampleItem[] = obj.examples.map((item, idx) => {
+      const rec = asRecord(item, `例句用法[${idx}]`);
+      return {
+        sentence: requireNonEmptyString(rec, 'sentence', `例句用法[${idx}]`),
+        translation: requireNonEmptyString(rec, 'translation', `例句用法[${idx}]`),
+        ...(optionalString(rec, 'note') ? { note: optionalString(rec, 'note') } : {}),
+      };
+    });
+    if (examples.length > 0) {
+      result.examples = examples;
+      populatedFields += 1;
+    }
+  }
+
+  if (obj.derivatives !== undefined && obj.derivatives !== null) {
+    if (!Array.isArray(obj.derivatives)) {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        '词条属性 "derivatives" 必须为数组',
+        '请重新执行 AI 属性补全。',
+      );
+    }
+    const derivatives: WordDerivative[] = obj.derivatives.map((item, idx) => {
+      const rec = asRecord(item, `词性派生[${idx}]`);
+      return {
+        word: requireNonEmptyString(rec, 'word', `词性派生[${idx}]`),
+        pos: requireNonEmptyString(rec, 'pos', `词性派生[${idx}]`),
+        meaning: requireNonEmptyString(rec, 'meaning', `词性派生[${idx}]`),
+      };
+    });
+    if (derivatives.length > 0) {
+      result.derivatives = derivatives;
+      populatedFields += 1;
+    }
+  }
+
+  if (obj.aiExplanation !== undefined && obj.aiExplanation !== null) {
+    if (typeof obj.aiExplanation !== 'string' || !obj.aiExplanation.trim()) {
+      throw new AiClientError(
+        'SCHEMA_MISMATCH',
+        '词条属性 "aiExplanation" 必须为非空字符串',
+        '请重新执行 AI 属性补全。',
+      );
+    }
+    result.aiExplanation = obj.aiExplanation.trim();
+    populatedFields += 1;
+  }
+
+  if (populatedFields === 0) {
+    throw new AiClientError(
+      'SCHEMA_MISMATCH',
+      'AI 返回的词条属性为空，未包含任何可补全的标准属性字段',
+      '请点击重试，或切换结构化输出更稳定的模型。',
+    );
+  }
+
+  return result;
 }

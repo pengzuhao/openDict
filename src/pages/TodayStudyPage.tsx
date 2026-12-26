@@ -5,64 +5,47 @@ import {
   BookmarkCheck,
   BookOpen,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Eye,
   EyeOff,
+  Globe2,
+  Newspaper,
   Pencil,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { WordAiPanel } from '../components/ai/WordAiPanel';
 import { DualAudioButtons } from '../components/word/AudioButton';
-import { PosBadge, UsagePatternPill } from '../components/word/PosBadge';
+import { FrequencyBadge, PosBadge } from '../components/word/PosBadge';
+import { WordAttributesCard } from '../components/word/WordAttributesCard';
 import { WordEditorModal } from '../components/word/WordEditorModal';
 import { playWordAudio } from '../core/audio';
 import {
   buildChapterSummaries,
-  buildTodayQueue,
-  calculateNextSrs,
-  recordWordReview,
-  requeueForgottenWord,
+  getLearnedChapters,
+  markWordLearnedInChapter,
+  toggleWordbookMembership,
 } from '../core/srs';
-import { db } from '../db';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import {
   TOPIC_LABELS,
   type AppSettings,
-  type ReviewRating,
+  type StoryMode,
   type WordEntry,
 } from '../types';
-
-export interface WordbookFocusSession {
-  key: string;
-  label: string;
-  wordIds: string[];
-}
 
 export interface TodayStudyPageProps {
   words: WordEntry[];
   settings: AppSettings;
   selectedChapter: number | null;
   onSelectChapter: (chapter: number | null) => void;
-  focusSession: WordbookFocusSession | null;
-  onExitFocusSession: () => void;
-  onOpenStudio: (chapter: number, subTab?: 'story' | 'dictation' | 'recall') => void;
+  onOpenChapterStory: (chapter: number, mode: StoryMode) => void;
   onOpenWordbook: () => void;
   onNavigateSettings: () => void;
 }
 
-interface StudyQueueItem {
-  id: string;
-  origin: 'due' | 'new' | 'requeue' | 'wordbook';
-}
-
-function formatIntervalPreview(days: number): string {
-  if (days <= 0) return '本轮重考';
-  if (days === 1) return '1天后';
-  return `${days}天后`;
+function isWordLearned(word: WordEntry): boolean {
+  return Boolean(word.learnedInChapter) || word.bookStatus !== 'new';
 }
 
 export function TodayStudyPage({
@@ -70,87 +53,75 @@ export function TodayStudyPage({
   settings,
   selectedChapter,
   onSelectChapter,
-  focusSession,
-  onExitFocusSession,
-  onOpenStudio,
+  onOpenChapterStory,
   onOpenWordbook,
   onNavigateSettings,
 }: TodayStudyPageProps) {
-  const [sessionQueue, setSessionQueue] = useState<StudyQueueItem[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const chapterSummaries = useMemo(() => buildChapterSummaries(words), [words]);
+
+  // Pin active chapter so finishing the 20th word keeps the Chapter Completion Gate visible
+  // instead of silently jumping away before the user sees the story CTAs.
   const [activeChapter, setActiveChapter] = useState<number | null>(selectedChapter);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [browsingCompleted, setBrowsingCompleted] = useState(false);
   const [defaultExpanded, setDefaultExpanded] = useState(false);
   const [isRevealed, setIsRevealed] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [editingWord, setEditingWord] = useState<WordEntry | null>(null);
-  const [sessionStats, setSessionStats] = useState({
-    reviewed: 0,
-    known: 0,
-    fuzzy: 0,
-    forgot: 0,
-  });
-  const [sessionNonce, setSessionNonce] = useState(0);
 
-  const initializedKeyRef = useRef<string | null>(null);
+  const lastSyncedChapterRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const wordMap = useMemo(() => {
-    const map = new Map<string, WordEntry>();
-    for (const w of words) {
-      map.set(w.id, w);
-    }
-    return map;
-  }, [words]);
-
-  const chapterSummaries = useMemo(() => buildChapterSummaries(words), [words]);
-
-  const sessionKey = focusSession
-    ? `focus:${focusSession.key}:${sessionNonce}`
-    : `daily:${selectedChapter ?? 'auto'}:${sessionNonce}`;
-
+  // Resolve initial / externally selected chapter cleanly
   useEffect(() => {
-    if (words.length === 0) return;
-    if (initializedKeyRef.current === sessionKey) return;
+    if (chapterSummaries.length === 0) return;
 
-    initializedKeyRef.current = sessionKey;
-
-    if (focusSession) {
-      const validIds = focusSession.wordIds.filter((id) => wordMap.has(id));
-      setSessionQueue(validIds.map((id) => ({ id, origin: 'wordbook' })));
-      setActiveChapter(null);
-    } else {
-      const built = buildTodayQueue(words, {
-        dailyNewLimit: settings.dailyNewLimit,
-        targetChapter: selectedChapter,
-      });
-      const items: StudyQueueItem[] = [
-        ...built.dueQueue.map((w) => ({ id: w.id, origin: 'due' as const })),
-        ...built.newChapterQueue.map((w) => ({ id: w.id, origin: 'new' as const })),
-      ];
-      setSessionQueue(items);
-      setActiveChapter(built.activeChapter);
+    if (selectedChapter !== null) {
+      if (activeChapter !== selectedChapter) {
+        setActiveChapter(selectedChapter);
+        setBrowsingCompleted(false);
+      }
+      return;
     }
 
-    setCurrentIndex(0);
+    if (activeChapter === null) {
+      const firstUnfinished = chapterSummaries.find((ch) => !ch.isCompleted);
+      setActiveChapter(firstUnfinished ? firstUnfinished.chapter : chapterSummaries[0].chapter);
+      setBrowsingCompleted(false);
+    }
+  }, [selectedChapter, chapterSummaries, activeChapter]);
+
+  const chapterWords = useMemo(() => {
+    if (activeChapter === null) return [];
+    return words
+      .filter((w) => w.chapter === activeChapter)
+      .sort((a, b) => {
+        if (a.orderInChapter !== b.orderInChapter) {
+          return a.orderInChapter - b.orderInChapter;
+        }
+        return a.word.localeCompare(b.word);
+      });
+  }, [words, activeChapter]);
+
+  const activeChapterSummary = useMemo(
+    () => chapterSummaries.find((ch) => ch.chapter === activeChapter) ?? null,
+    [chapterSummaries, activeChapter],
+  );
+
+  // Position cursor at the first unlearned word whenever switching chapters
+  useEffect(() => {
+    if (activeChapter === null || chapterWords.length === 0) return;
+    if (lastSyncedChapterRef.current === activeChapter) return;
+
+    lastSyncedChapterRef.current = activeChapter;
+    const firstUnlearnedIdx = chapterWords.findIndex((w) => !isWordLearned(w));
+    setCurrentIndex(firstUnlearnedIdx >= 0 ? firstUnlearnedIdx : 0);
     setIsRevealed(defaultExpanded);
     setAiOpen(false);
-    setToastMessage(null);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = null;
-    }
-    setSessionStats({ reviewed: 0, known: 0, fuzzy: 0, forgot: 0 });
-  }, [
-    words,
-    wordMap,
-    sessionKey,
-    focusSession,
-    selectedChapter,
-    settings.dailyNewLimit,
-    defaultExpanded,
-  ]);
+    setBrowsingCompleted(false);
+  }, [activeChapter, chapterWords, defaultExpanded]);
 
   useEffect(() => {
     return () => {
@@ -176,76 +147,96 @@ export function TodayStudyPage({
     toastTimerRef.current = window.setTimeout(() => {
       toastTimerRef.current = null;
       setToastMessage(null);
-    }, 3000);
+    }, 2600);
   }, []);
 
-  const currentItem = sessionQueue[currentIndex] ?? null;
-  const currentWord = currentItem ? wordMap.get(currentItem.id) ?? null : null;
-  const isFinished = sessionQueue.length === 0 || currentIndex >= sessionQueue.length;
+  const safeIndex =
+    chapterWords.length === 0 ? 0 : Math.min(currentIndex, chapterWords.length - 1);
+  const currentWord = chapterWords[safeIndex] ?? null;
 
-  const currentWordId = currentWord?.id ?? null;
-  const currentWordText = currentWord?.word ?? null;
+  const isChapterComplete = Boolean(activeChapterSummary?.isCompleted);
+  const showCompletionGate = isChapterComplete && !browsingCompleted;
+
+  const currentWordId = !showCompletionGate ? (currentWord?.id ?? null) : null;
+  const currentWordText = !showCompletionGate ? (currentWord?.word ?? null) : null;
 
   useEffect(() => {
     if (!settings.autoPlayAudio || !currentWordId || !currentWordText) return;
     void playWordAudio(currentWordText, settings.accent);
   }, [currentWordId, currentWordText, settings.autoPlayAudio, settings.accent]);
 
-  const handleToggleBookmark = useCallback(async () => {
-    if (!currentWord) return;
-    const nextInWordbook = !currentWord.inWordbook;
-    await db.words.update(currentWord.id, {
-      inWordbook: nextInWordbook,
-      updatedAt: new Date().toISOString(),
-    });
-    showToast(nextInWordbook ? '已加入单词本' : '已移出单词本');
-  }, [currentWord, showToast]);
-
-  const handleRate = useCallback(
-    async (rating: ReviewRating) => {
-      if (!currentWord || isSubmitting) return;
-      setIsSubmitting(true);
-      try {
-        const result = await recordWordReview(currentWord.id, rating);
-        setSessionStats((prev) => ({
-          reviewed: prev.reviewed + 1,
-          known: prev.known + (rating === 'known' ? 1 : 0),
-          fuzzy: prev.fuzzy + (rating === 'fuzzy' ? 1 : 0),
-          forgot: prev.forgot + (rating === 'forgot' ? 1 : 0),
-        }));
-
-        if (rating === 'forgot' || result?.requeueInSession) {
-          setSessionQueue((prev) =>
-            requeueForgottenWord(prev, currentIndex, {
-              id: currentWord.id,
-              origin: 'requeue',
-            }),
-          );
-          showToast('已加入单词本，本轮队尾再考一次');
-        } else {
-          clearToast();
-        }
-
-        setCurrentIndex((prev) => prev + 1);
-        setIsRevealed(defaultExpanded);
-        setAiOpen(false);
-      } finally {
-        setIsSubmitting(false);
+  const handleToggleWordbook = useCallback(async () => {
+    if (!currentWord || isBusy) return;
+    setIsBusy(true);
+    try {
+      const updated = await toggleWordbookMembership(currentWord.id);
+      if (updated) {
+        showToast(
+          updated.inWordbook
+            ? '已加入生词本，稍后可在生词本复习二次打标'
+            : '已移出生词本',
+        );
       }
-    },
-    [currentWord, currentIndex, isSubmitting, defaultExpanded, showToast, clearToast],
-  );
+    } finally {
+      setIsBusy(false);
+    }
+  }, [currentWord, isBusy, showToast]);
+
+  const handleMarkLearnedAndNext = useCallback(async () => {
+    if (!currentWord || isBusy) return;
+    setIsBusy(true);
+    try {
+      await markWordLearnedInChapter(currentWord.id, true);
+      clearToast();
+
+      // Check whether any unlearned word remains in this chapter after marking currentWord
+      const remainingAfter = chapterWords.findIndex(
+        (w, idx) => idx > safeIndex && w.id !== currentWord.id && !isWordLearned(w),
+      );
+      const remainingBefore = chapterWords.findIndex(
+        (w, idx) => idx < safeIndex && w.id !== currentWord.id && !isWordLearned(w),
+      );
+
+      if (browsingCompleted) {
+        if (safeIndex + 1 < chapterWords.length) {
+          setCurrentIndex(safeIndex + 1);
+        } else {
+          setBrowsingCompleted(false);
+        }
+      } else if (remainingAfter >= 0) {
+        setCurrentIndex(remainingAfter);
+      } else if (remainingBefore >= 0) {
+        setCurrentIndex(remainingBefore);
+      } else {
+        // All words in chapter are now learned -> Completion Gate displays automatically
+        setBrowsingCompleted(false);
+      }
+
+      setIsRevealed(defaultExpanded);
+      setAiOpen(false);
+    } finally {
+      setIsBusy(false);
+    }
+  }, [
+    currentWord,
+    isBusy,
+    clearToast,
+    chapterWords,
+    safeIndex,
+    browsingCompleted,
+    defaultExpanded,
+  ]);
 
   const handleStep = useCallback(
     (delta: number) => {
-      const nextIndex = currentIndex + delta;
-      if (nextIndex < 0 || nextIndex >= sessionQueue.length) return;
+      const nextIndex = safeIndex + delta;
+      if (nextIndex < 0 || nextIndex >= chapterWords.length) return;
       clearToast();
       setCurrentIndex(nextIndex);
       setIsRevealed(defaultExpanded);
       setAiOpen(false);
     },
-    [currentIndex, sessionQueue.length, defaultExpanded, clearToast],
+    [safeIndex, chapterWords.length, defaultExpanded, clearToast],
   );
 
   useKeyboardShortcuts(
@@ -254,14 +245,17 @@ export function TodayStudyPage({
         if (!currentWord) return;
         setIsRevealed((prev) => !prev);
       },
-      '1': () => {
-        void handleRate('forgot');
+      Enter: () => {
+        void handleMarkLearnedAndNext();
       },
-      '2': () => {
-        void handleRate('fuzzy');
+      ArrowRight: () => {
+        void handleMarkLearnedAndNext();
       },
-      '3': () => {
-        void handleRate('known');
+      ArrowLeft: () => handleStep(-1),
+      '[': () => handleStep(-1),
+      ']': () => handleStep(1),
+      b: () => {
+        void handleToggleWordbook();
       },
       a: () => {
         if (!currentWord) return;
@@ -276,47 +270,29 @@ export function TodayStudyPage({
         setIsRevealed(true);
         setAiOpen((prev) => !prev);
       },
-      '[': () => handleStep(-1),
-      ']': () => handleStep(1),
     },
-    { enabled: !isFinished && editingWord === null },
+    { enabled: !showCompletionGate && currentWord !== null && editingWord === null },
   );
 
-  // Derived progress metrics
-  const remainingSlice = sessionQueue.slice(currentIndex);
-  const remainingDueCount = remainingSlice.filter(
-    (item) => item.origin === 'due' || item.origin === 'requeue',
-  ).length;
-  const activeChapterSummary =
-    chapterSummaries.find((c) => c.chapter === activeChapter) ?? chapterSummaries[0] ?? null;
-  const chapterLearnedCount = activeChapterSummary
-    ? activeChapterSummary.total - activeChapterSummary.newCount
-    : 0;
-
+  const learnedCount = activeChapterSummary?.learnedCount ?? 0;
+  const totalInChapter = activeChapterSummary?.total ?? chapterWords.length;
+  const chapterWordbookCount = activeChapterSummary?.wordbookCount ?? 0;
   const progressPercent =
-    sessionQueue.length === 0
-      ? 100
-      : Math.min(100, Math.round((currentIndex / sessionQueue.length) * 100));
+    totalInChapter === 0 ? 0 : Math.min(100, Math.round((learnedCount / totalInChapter) * 100));
 
   const nextUnfinishedChapter = useMemo(() => {
-    const unfinished = chapterSummaries.filter((c) => c.newCount > 0);
+    const unfinished = chapterSummaries.filter((c) => !c.isCompleted);
     if (unfinished.length === 0) return null;
     const afterCurrent = unfinished.find((c) => c.chapter > (activeChapter ?? 0));
     return afterCurrent ?? unfinished[0];
   }, [chapterSummaries, activeChapter]);
 
-  const intervalPreviews = useMemo(() => {
-    if (!currentWord) {
-      return { forgot: '本轮重考', fuzzy: '1天后', known: '1天后' };
-    }
-    const fuzzyNext = calculateNextSrs(currentWord.srs, 'fuzzy');
-    const knownNext = calculateNextSrs(currentWord.srs, 'known');
-    return {
-      forgot: '本轮重考',
-      fuzzy: formatIntervalPreview(fuzzyNext.srs.intervalDays),
-      known: formatIntervalPreview(knownNext.srs.intervalDays),
-    };
-  }, [currentWord]);
+  const totalWordbookCount = useMemo(
+    () => words.filter((w) => w.inWordbook).length,
+    [words],
+  );
+
+  const learnedChapters = useMemo(() => getLearnedChapters(words), [words]);
 
   const handleToggleDefaultExpanded = () => {
     setDefaultExpanded((prev) => {
@@ -326,119 +302,104 @@ export function TodayStudyPage({
     });
   };
 
-  const handleChapterChange = (nextChapterValue: string) => {
+  const handleChapterChange = (value: string) => {
     clearToast();
-    if (focusSession) {
-      onExitFocusSession();
+    if (value === 'auto') {
+      onSelectChapter(null);
+      const firstUnfinished = chapterSummaries.find((c) => !c.isCompleted);
+      const target = firstUnfinished
+        ? firstUnfinished.chapter
+        : (chapterSummaries[0]?.chapter ?? 1);
+      lastSyncedChapterRef.current = null;
+      setActiveChapter(target);
+      setBrowsingCompleted(false);
+      return;
     }
-    const parsed = nextChapterValue === 'auto' ? null : Number(nextChapterValue);
-    onSelectChapter(Number.isFinite(parsed) ? parsed : null);
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) {
+      lastSyncedChapterRef.current = null;
+      onSelectChapter(parsed);
+      setActiveChapter(parsed);
+      setBrowsingCompleted(false);
+    }
   };
 
   const handleContinueNextChapter = () => {
     clearToast();
-    if (focusSession) {
-      onExitFocusSession();
-    }
-    if (nextUnfinishedChapter) {
-      onSelectChapter(nextUnfinishedChapter.chapter);
-      setSessionNonce((n) => n + 1);
-    }
+    if (!nextUnfinishedChapter) return;
+    lastSyncedChapterRef.current = null;
+    onSelectChapter(nextUnfinishedChapter.chapter);
+    setActiveChapter(nextUnfinishedChapter.chapter);
+    setBrowsingCompleted(false);
   };
-
-  const wordbookAlertCount = useMemo(
-    () =>
-      words.filter(
-        (w) => w.inWordbook && (w.bookStatus === 'forgot' || w.bookStatus === 'fuzzy'),
-      ).length,
-    [words],
-  );
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-3" data-testid="today-study-page">
-      {/* Top Concise Progress & Chapter Control Strip */}
+      {/* Top Concise Chapter Progress & Control Strip */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-2.5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {focusSession ? (
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="inline-flex shrink-0 items-center rounded-md bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                {focusSession.label}
-              </span>
-              <span className="truncate text-xs text-[var(--ink-secondary)]">
-                剩余 {Math.max(0, sessionQueue.length - currentIndex)} 词
-              </span>
-            </div>
-          ) : (
-            <div
-              className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)]"
-              data-testid="today-progress-strip"
-            >
-              <span
-                className={`rounded-md px-1.5 py-0.5 font-semibold ${
-                  remainingDueCount > 0
-                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                }`}
-              >
-                先清旧词 ({remainingDueCount})
-              </span>
-              <ArrowRight className="h-3 w-3 shrink-0 opacity-60" />
-              {activeChapterSummary ? (
-                <span className="truncate text-[var(--ink-primary)]">
-                  第 {activeChapterSummary.chapter} 章新词 ({chapterLearnedCount}/
-                  {activeChapterSummary.total})
+          <div
+            className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)]"
+            data-testid="today-progress-strip"
+          >
+            {activeChapterSummary ? (
+              <>
+                <span className="rounded-md bg-[var(--brand-soft)] px-2 py-0.5 font-semibold text-[var(--brand-ink)]">
+                  第 {activeChapterSummary.chapter} 章
                 </span>
-              ) : (
-                <span>全部章节已学完</span>
-              )}
-            </div>
-          )}
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  已学 {learnedCount} / {totalInChapter}
+                </span>
+                {chapterWordbookCount > 0 && (
+                  <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                    生词本 {chapterWordbookCount}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span>准备章节词库</span>
+            )}
+          </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {focusSession ? (
-              <button
-                type="button"
-                onClick={onExitFocusSession}
-                className="min-h-[36px] rounded-lg border border-[var(--border-hairline)] px-2.5 text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
-              >
-                返回今日队列
-              </button>
-            ) : (
-              <select
-                aria-label="切换学习章节"
-                value={selectedChapter === null ? 'auto' : String(selectedChapter)}
-                onChange={(e) => handleChapterChange(e.target.value)}
-                data-testid="today-chapter-select"
-                className="min-h-[36px] max-w-[144px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 text-base sm:text-xs font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
-              >
-                <option value="auto">自动推进章节</option>
-                {chapterSummaries.map((ch) => (
-                  <option key={ch.chapter} value={ch.chapter}>
-                    第 {ch.chapter} 章 ({ch.total - ch.newCount}/{ch.total})
-                  </option>
-                ))}
-              </select>
-            )}
+            <select
+              aria-label="切换学习章节"
+              value={selectedChapter === null ? 'auto' : String(selectedChapter)}
+              onChange={(e) => handleChapterChange(e.target.value)}
+              data-testid="today-chapter-select"
+              className="min-h-[36px] max-w-[152px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 text-base sm:text-xs font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+            >
+              <option value="auto">自动推进章节</option>
+              {chapterSummaries.map((ch) => (
+                <option key={ch.chapter} value={ch.chapter}>
+                  第 {ch.chapter} 章 ({ch.learnedCount}/{ch.total})
+                </option>
+              ))}
+            </select>
 
             <button
               type="button"
               onClick={handleToggleDefaultExpanded}
               aria-pressed={defaultExpanded}
               data-testid="toggle-default-expanded"
-              title={defaultExpanded ? '已开启默认展开释义' : '默认隐藏释义以主动回忆'}
+              title={defaultExpanded ? '已开启默认展开详情' : '默认隐藏详情以主动回忆'}
               className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors ${
                 defaultExpanded
                   ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
               }`}
             >
-              {defaultExpanded ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              {defaultExpanded ? (
+                <Eye className="h-3.5 w-3.5" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5" />
+              )}
               <span>默认展开</span>
             </button>
           </div>
         </div>
 
-        {/* Calm Hairline Progress Bar */}
+        {/* Hairline Chapter Progress Bar */}
         <div className="mt-2.5 flex items-center gap-2">
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
             <div
@@ -447,7 +408,7 @@ export function TodayStudyPage({
             />
           </div>
           <span className="shrink-0 font-mono text-[11px] text-[var(--ink-muted)]">
-            {Math.min(currentIndex, sessionQueue.length)}/{sessionQueue.length}
+            {learnedCount}/{totalInChapter}
           </span>
         </div>
       </section>
@@ -464,56 +425,141 @@ export function TodayStudyPage({
         </div>
       )}
 
-      {/* Main Study Card or Completion View */}
-      {isFinished || !currentWord ? (
+      {/* Stage A Completion Gate vs Active Word Card */}
+      {showCompletionGate && activeChapterSummary ? (
         <section
-          className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-5 py-8 text-center shadow-xs"
+          className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-5 py-7 shadow-xs"
           data-testid="study-complete-card"
         >
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-            <CheckCircle2 className="h-6 w-6" />
+          <div className="text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
+            <h2 className="font-oxford text-xl font-bold text-[var(--ink-primary)]">
+              第 {activeChapterSummary.chapter} 章 {activeChapterSummary.total} 词学习完成！
+            </h2>
+            <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
+              {activeChapterSummary.title} · 本章已收藏 {chapterWordbookCount} 词至生词本
+            </p>
+            <p className="mt-1 text-xs text-[var(--ink-muted)]">
+              趁热打铁：用 AI 故事串联本章词汇用法，或前往生词本进行「忘记 / 模糊 / 认识」二次打标
+            </p>
           </div>
-          <h2 className="font-oxford text-xl font-bold text-[var(--ink-primary)]">
-            {focusSession ? '本轮单词本速刷已完成' : '本轮背词任务已完成'}
-          </h2>
-          <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
-            {sessionStats.reviewed > 0
-              ? `本轮共完成 ${sessionStats.reviewed} 次评估：认识 ${sessionStats.known} · 模糊 ${sessionStats.fuzzy} · 忘记 ${sessionStats.forgot}`
-              : '今日到期旧词与当前章节新词已全部清空，可以继续推进下一章或进入语境故事巩固。'}
-          </p>
 
-          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+          {/* Primary 1-tap AI Story CTAs */}
+          <div className="mt-6 grid grid-cols-1 gap-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                onOpenChapterStory(activeChapterSummary.chapter, 'chapter_story')
+              }
+              data-testid="btn-complete-chapter-story"
+              className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl bg-[var(--brand-primary)] px-4 py-2.5 text-left text-white transition-colors hover:bg-[var(--brand-hover)]"
+            >
+              <span className="flex items-center gap-2.5">
+                <BookOpen className="h-4 w-4 shrink-0" />
+                <span>
+                  <span className="block text-sm font-semibold">AI 本章用法串联故事</span>
+                  <span className="block text-[11px] opacity-85">
+                    串联本章 {activeChapterSummary.total} 词核心用法与高频搭配
+                  </span>
+                </span>
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onOpenChapterStory(activeChapterSummary.chapter, 'chapter_news')
+              }
+              data-testid="btn-complete-chapter-news"
+              className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2.5 text-left text-[var(--ink-primary)] transition-colors hover:border-[var(--brand-primary)]"
+            >
+              <span className="flex items-center gap-2.5">
+                <Newspaper className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  <span className="block text-sm font-semibold">AI 本章热点关联故事</span>
+                  <span className="block text-[11px] text-[var(--ink-muted)]">
+                    结合当下时事热点，在真实语境中内化本章词汇
+                  </span>
+                </span>
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onOpenChapterStory(activeChapterSummary.chapter, 'global_story')
+              }
+              data-testid="btn-complete-global-story"
+              className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2.5 text-left text-[var(--ink-primary)] transition-colors hover:border-[var(--brand-primary)]"
+            >
+              <span className="flex items-center gap-2.5">
+                <Globe2 className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                <span>
+                  <span className="block text-sm font-semibold">
+                    全局故事（已学全部章节）
+                  </span>
+                  <span className="block text-[11px] text-[var(--ink-muted)]">
+                    融合已学 {learnedChapters.length} 个章节词汇生成跨章节全景故事
+                  </span>
+                </span>
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+            </button>
+          </div>
+
+          {/* Secondary Actions */}
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={onOpenWordbook}
+              data-testid="btn-complete-open-wordbook"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50/70 px-4 text-xs font-semibold text-amber-900 hover:bg-amber-50 dark:border-amber-700/80 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              <BookmarkCheck className="h-4 w-4" />
+              <span>去生词本复习打标 ({totalWordbookCount})</span>
+            </button>
+
             {nextUnfinishedChapter && (
               <button
                 type="button"
                 onClick={handleContinueNextChapter}
                 data-testid="btn-continue-next-chapter"
-                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--brand-hover)]"
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
               >
-                <span>继续第 {nextUnfinishedChapter.chapter} 章新词</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onOpenStudio(activeChapter ?? 1, 'story')}
-              data-testid="btn-complete-open-studio"
-              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-5 text-sm font-semibold text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
-            >
-              <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              <span>去本章 AI 故事 &amp; 听写巩固</span>
-            </button>
-            {wordbookAlertCount > 0 && (
-              <button
-                type="button"
-                onClick={onOpenWordbook}
-                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] px-4 text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
-              >
-                <RotateCcw className="h-4 w-4" />
-                <span>单词本二刷 ({wordbookAlertCount})</span>
+                <span>继续下一章 (第 {nextUnfinishedChapter.chapter} 章)</span>
+                <ArrowRight className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
+
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentIndex(0);
+                setBrowsingCompleted(true);
+                setIsRevealed(defaultExpanded);
+                setAiOpen(false);
+              }}
+              data-testid="btn-recheck-chapter-words"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-3 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              重新浏览本章 {activeChapterSummary.total} 词
+            </button>
+          </div>
+        </section>
+      ) : !currentWord ? (
+        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-5 py-10 text-center">
+          <Sparkles className="mx-auto mb-2 h-6 w-6 text-[var(--ink-muted)]" />
+          <p className="text-sm font-medium text-[var(--ink-primary)]">暂无可学习的章节词汇</p>
+          <p className="mt-1 text-xs text-[var(--ink-muted)]">
+            请前往「章节词库」新增词条或从「后台发布台」发布新词。
+          </p>
         </section>
       ) : (
         <>
@@ -524,27 +570,16 @@ export function TodayStudyPage({
             {/* Card Top Meta Row */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                {currentItem?.origin === 'requeue' ? (
-                  <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300">
-                    本轮重考
-                  </span>
-                ) : currentItem?.origin === 'due' ? (
-                  <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300">
-                    到期复习
-                  </span>
-                ) : currentItem?.origin === 'wordbook' ? (
-                  <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300">
-                    单词本速刷
-                  </span>
-                ) : (
-                  <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
-                    第 {currentWord.chapter} 章新词
-                  </span>
-                )}
+                <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--ink-secondary)]">
+                  第 {currentWord.chapter} 章 · {safeIndex + 1}/{chapterWords.length}
+                </span>
 
-                {currentWord.isHighFreq && (
-                  <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-                    高频
+                <FrequencyBadge frequency={currentWord.frequency} />
+
+                {isWordLearned(currentWord) && (
+                  <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3 w-3" />
+                    已学
                   </span>
                 )}
 
@@ -557,30 +592,15 @@ export function TodayStudyPage({
 
               <button
                 type="button"
-                onClick={handleToggleBookmark}
-                aria-label={currentWord.inWordbook ? '移出单词本' : '加入单词本'}
-                data-testid="study-bookmark-btn"
-                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors ${
-                  currentWord.inWordbook
-                    ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                    : 'border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
-                }`}
+                onClick={() => setEditingWord(currentWord)}
+                aria-label="编辑当前词条"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
               >
-                {currentWord.inWordbook ? (
-                  <>
-                    <BookmarkCheck className="h-4 w-4" />
-                    <span className="hidden sm:inline">已在单词本</span>
-                  </>
-                ) : (
-                  <>
-                    <Bookmark className="h-4 w-4" />
-                    <span className="hidden sm:inline">加入单词本</span>
-                  </>
-                )}
+                <Pencil className="h-4 w-4" />
               </button>
             </div>
 
-            {/* Headword + Dual Audio */}
+            {/* Headword + Dual UK/US Audio */}
             <div className="mt-4 flex flex-col items-start gap-3">
               <h2
                 className="font-oxford break-words text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl"
@@ -597,7 +617,7 @@ export function TodayStudyPage({
               />
             </div>
 
-            {/* Active Recall Hidden Curtain vs Revealed Meanings */}
+            {/* Active Recall Curtain vs Complete 9-Attribute View */}
             <div className="mt-4">
               {!isRevealed ? (
                 <button
@@ -615,111 +635,47 @@ export function TodayStudyPage({
                   )}
                   <div className="space-y-1">
                     <p className="text-sm font-semibold text-[var(--ink-primary)]">
-                      点击此处或按 Space 查看释义与搭配
+                      点击此处或按 Space 展开完整 9 项词条详情
                     </p>
                     <p className="text-xs text-[var(--ink-muted)]">
-                      先在脑中回想词性（vt./vi.）与核心中文释义，再核对记忆更牢固
+                      包含字母组成、词性用法、高频词组、例句、派生词与 AI 释义
                     </p>
                   </div>
                 </button>
               ) : (
                 <div className="space-y-3" data-testid="study-revealed-content">
-                  {/* POS-Grouped Meanings */}
-                  {currentWord.posMeanings.map((item, idx) => (
-                    <div
-                      key={`${item.pos}-${idx}`}
-                      className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <PosBadge pos={item.pos} showHint />
-                        {item.pattern && (
-                          <UsagePatternPill pos={item.pos} pattern={item.pattern} />
-                        )}
-                      </div>
+                  <WordAttributesCard
+                    word={currentWord}
+                    preferredAccent={settings.accent}
+                    showPhonetics={settings.showPhonetics}
+                    showPronunciation={false}
+                    aiOpen={aiOpen}
+                    onToggleAi={() => setAiOpen((prev) => !prev)}
+                    onNavigateSettings={onNavigateSettings}
+                  />
 
-                      <p className="text-[15px] font-semibold leading-relaxed text-[var(--ink-primary)]">
-                        {item.meaning}
-                      </p>
-
-                      {item.englishDef && (
-                        <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
-                          {item.englishDef}
-                        </p>
-                      )}
-
-                      {item.collocations && item.collocations.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          {item.collocations.map((col, cIdx) => (
-                            <span
-                              key={cIdx}
-                              className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2 py-0.5 text-xs text-[var(--ink-secondary)]"
-                            >
-                              {col}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {item.example && (
-                        <p className="border-l-2 border-[var(--brand-primary)]/45 pl-2.5 text-xs italic leading-relaxed text-[var(--ink-secondary)]">
-                          {item.example}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-
-                  {/* Expandable AI Analysis & High-Score Paraphrase */}
-                  <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
-                    <button
-                      type="button"
-                      onClick={() => setAiOpen((prev) => !prev)}
-                      aria-expanded={aiOpen}
-                      data-testid="btn-toggle-ai-panel"
-                      className="flex min-h-[46px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]/70"
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                        AI 深度解析 &amp; 高分平替
-                        <kbd className="ml-1 hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[10px] font-normal text-[var(--ink-muted)] md:inline">
-                          D
-                        </kbd>
-                      </span>
-                      {aiOpen ? (
-                        <ChevronUp className="h-4 w-4 text-[var(--ink-muted)]" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4 text-[var(--ink-muted)]" />
-                      )}
-                    </button>
-                    {aiOpen && (
-                      <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-card)] p-3">
-                        <WordAiPanel
-                          word={currentWord}
-                          onNavigateSettings={onNavigateSettings}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quick Card Footer Actions */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => onOpenStudio(currentWord.chapter, 'story')}
+                      onClick={() =>
+                        onOpenChapterStory(currentWord.chapter, 'chapter_story')
+                      }
                       data-testid="btn-goto-chapter-story"
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"
                     >
                       <BookOpen className="h-3.5 w-3.5" />
-                      去第 {currentWord.chapter} 章故事精读
+                      第 {currentWord.chapter} 章用法故事
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setEditingWord(currentWord)}
-                      className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2.5 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      编辑词条
-                    </button>
+                    {browsingCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => setBrowsingCompleted(false)}
+                        className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2.5 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+                      >
+                        返回完成页
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -730,8 +686,9 @@ export function TodayStudyPage({
           <div className="flex items-center justify-between px-1 text-[11px] text-[var(--ink-muted)]">
             <button
               type="button"
-              disabled={currentIndex <= 0}
+              disabled={safeIndex <= 0}
               onClick={() => handleStep(-1)}
+              data-testid="study-prev-word"
               className="inline-flex min-h-[36px] items-center gap-0.5 rounded-lg px-2 hover:bg-[var(--bg-subtle)] disabled:opacity-35"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
@@ -740,85 +697,76 @@ export function TodayStudyPage({
 
             <div className="hidden items-center gap-2.5 md:flex">
               <span>Space 翻面</span>
-              <span>1/2/3 标定</span>
+              <span>Enter/→ 下一个</span>
+              <span>B 生词本</span>
               <span>A/S 英美音</span>
-              <span>D 解析</span>
-              <span>[/] 切换</span>
+              <span>D AI解析</span>
             </div>
 
             <button
               type="button"
-              disabled={currentIndex >= sessionQueue.length - 1}
+              disabled={safeIndex >= chapterWords.length - 1}
               onClick={() => handleStep(1)}
+              data-testid="study-next-skip"
               className="inline-flex min-h-[36px] items-center gap-0.5 rounded-lg px-2 hover:bg-[var(--bg-subtle)] disabled:opacity-35"
             >
-              跳过
+              下一词
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          {/* Sticky Thumb-Zone 3-Button Rating Dock (pinned cleanly above bottom 5-tab bar) */}
+          {/* Stage A Sticky Single-Hand Bottom Action Dock (NO forgot/fuzzy/known here!) */}
           <section
             className="sticky bottom-[calc(60px+env(safe-area-inset-bottom,0px))] z-20 -mx-3.5 mt-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 px-3.5 py-2.5 backdrop-blur-md sm:-mx-4 sm:px-4 md:mx-0 md:rounded-2xl md:border md:bg-[var(--bg-card)]/95 md:px-3 md:shadow-sm"
-            aria-label="记忆程度评估"
-            data-testid="study-rating-bar"
+            aria-label="章节学习操作栏"
+            data-testid="study-action-bar"
           >
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                disabled={isSubmitting}
-                onClick={() => void handleRate('forgot')}
-                data-testid="rate-forgot"
-                className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-2 py-2 text-rose-800 transition-transform hover:border-rose-400 active:scale-[0.98] disabled:opacity-60 dark:border-rose-800/80 dark:bg-rose-950/55 dark:text-rose-200"
+                disabled={isBusy}
+                onClick={() => void handleToggleWordbook()}
+                aria-pressed={currentWord.inWordbook}
+                data-testid="study-toggle-wordbook"
+                className={`flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl border px-3 text-sm font-semibold transition-all active:scale-[0.98] disabled:opacity-60 ${
+                  currentWord.inWordbook
+                    ? 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:border-amber-400'
+                }`}
               >
-                <span className="flex items-center gap-1 text-sm font-bold">
-                  忘记
-                  <kbd className="hidden rounded bg-rose-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-rose-700 md:inline dark:bg-rose-900/70 dark:text-rose-200">
-                    1
-                  </kbd>
-                </span>
-                <span className="mt-0.5 text-[11px] opacity-80">{intervalPreviews.forgot}</span>
+                {currentWord.inWordbook ? (
+                  <>
+                    <BookmarkCheck className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>已在生词本 ✓</span>
+                  </>
+                ) : (
+                  <>
+                    <Bookmark className="h-4 w-4 shrink-0" />
+                    <span>加入生词本</span>
+                  </>
+                )}
               </button>
 
               <button
                 type="button"
-                disabled={isSubmitting}
-                onClick={() => void handleRate('fuzzy')}
-                data-testid="rate-fuzzy"
-                className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-amber-300/90 bg-amber-50 px-2 py-2 text-amber-900 transition-transform hover:border-amber-500 active:scale-[0.98] disabled:opacity-60 dark:border-amber-700/80 dark:bg-amber-950/55 dark:text-amber-200"
+                disabled={isBusy}
+                onClick={() => void handleMarkLearnedAndNext()}
+                data-testid="study-mark-learned"
+                className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl bg-[var(--brand-primary)] px-3 text-sm font-bold text-white shadow-xs transition-all hover:bg-[var(--brand-hover)] active:scale-[0.98] disabled:opacity-60"
               >
-                <span className="flex items-center gap-1 text-sm font-bold">
-                  模糊
-                  <kbd className="hidden rounded bg-amber-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-amber-800 md:inline dark:bg-amber-900/70 dark:text-amber-200">
-                    2
-                  </kbd>
-                </span>
-                <span className="mt-0.5 text-[11px] opacity-80">{intervalPreviews.fuzzy}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => void handleRate('known')}
-                data-testid="rate-known"
-                className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 px-2 py-2 text-emerald-800 transition-transform hover:border-emerald-400 active:scale-[0.98] disabled:opacity-60 dark:border-emerald-800/80 dark:bg-emerald-950/55 dark:text-emerald-200"
-              >
-                <span className="flex items-center gap-1 text-sm font-bold">
-                  认识
-                  <kbd className="hidden rounded bg-emerald-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 md:inline dark:bg-emerald-900/70 dark:text-emerald-200">
-                    3
-                  </kbd>
-                </span>
-                <span className="mt-0.5 text-[11px] opacity-80">{intervalPreviews.known}</span>
+                <span>已学习 · 下一个</span>
+                <ArrowRight className="h-4 w-4 shrink-0" />
               </button>
             </div>
           </section>
         </>
       )}
 
+      {/* Edit Modal */}
       <WordEditorModal
         isOpen={editingWord !== null}
         initialWord={editingWord}
+        defaultChapter={activeChapter ?? 1}
         onClose={() => setEditingWord(null)}
       />
     </div>

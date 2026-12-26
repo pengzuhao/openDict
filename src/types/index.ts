@@ -36,6 +36,14 @@ export const POS_DISPLAY_LABELS: Record<PosTag, string> = {
   phrase: 'phrase 短语',
 };
 
+export type WordFrequency = 'low' | 'medium' | 'high';
+
+export const WORD_FREQUENCY_LABELS: Record<WordFrequency, string> = {
+  high: '高频',
+  medium: '中频',
+  low: '低频',
+};
+
 export type BookStatus = 'new' | 'forgot' | 'fuzzy' | 'known';
 export type ReviewRating = 'forgot' | 'fuzzy' | 'known';
 
@@ -94,6 +102,48 @@ export interface PosMeaning {
   example?: string;
 }
 
+export interface WordCollocationItem {
+  phrase: string;
+  meaning: string;
+  example?: string;
+}
+
+export interface WordExampleItem {
+  sentence: string;
+  translation: string;
+  note?: string;
+}
+
+export interface WordDerivative {
+  word: string;
+  pos: PosTag | string;
+  meaning: string;
+}
+
+export type VerificationSourceName = 'free_dictionary' | 'wiktionary' | 'datamuse';
+export type VerificationConsensus = 'verified' | 'partial' | 'unverified';
+
+export interface VerificationSourceResult {
+  source: VerificationSourceName;
+  ok: boolean;
+  wordFound: boolean;
+  ukPhonetic?: string;
+  usPhonetic?: string;
+  pos?: PosTag[];
+  definitions?: string[];
+  examples?: string[];
+  frequencyScore?: number;
+  error?: string;
+}
+
+export interface WordVerificationSummary {
+  verifiedAt: string;
+  consensus: VerificationConsensus;
+  sources: VerificationSourceResult[];
+}
+
+export type WordPublishedBy = 'builtin' | 'admin_pipeline' | 'admin_manual' | 'import';
+
 export interface SrsState {
   reps: number;
   intervalDays: number;
@@ -108,38 +158,51 @@ export interface WordEntry {
   word: string;
   chapter: number;
   orderInChapter: number;
+  /** 单词字母组成 / 音节与构词拆解 */
+  letterStructure: string;
+  /** 美英音标与发音 */
+  phonetics: { uk?: string; us?: string };
+  /** 词性标签列表 */
+  pos: PosTag[];
+  /** 分词性释义与用法结构 */
+  posMeanings: PosMeaning[];
+  /** 词频等级（低 / 中 / 高） */
+  frequency: WordFrequency;
+  /** 兼容字段：与 frequency === 'high' 同步 */
   isHighFreq: boolean;
   topics: IeltsTopic[];
-  pos: PosTag[];
-  posMeanings: PosMeaning[];
-  phonetics: { uk?: string; us?: string };
-  bookStatus: BookStatus;
+  /** 高频词组搭配 */
+  collocations: WordCollocationItem[];
+  /** 例句用法与中文翻译 */
+  examples: WordExampleItem[];
+  /** 词性派生词族 */
+  derivatives: WordDerivative[];
+  /** 后台预置或 AI 生成的精炼 AI 释义 / 记忆要点 */
+  aiExplanation?: string;
+  /** 是否已在所属 20 词章节中完成初学 */
+  learnedInChapter: boolean;
+  /** 是否加入生词本 */
   inWordbook: boolean;
+  /** 生词本二次复习标记（forgot / fuzzy / known 严格用于生词本复习阶段） */
+  bookStatus: BookStatus;
   srs: SrsState;
   source: 'builtin' | 'import' | 'manual';
+  publishedBy?: WordPublishedBy;
+  verificationSummary?: WordVerificationSummary;
   notes?: string;
   createdAt: string;
   updatedAt: string;
 }
+
+export type StoryMode = 'chapter_story' | 'chapter_news' | 'global_story';
 
 export type AiArtifactType =
   | 'word_analysis'
   | 'word_paraphrase'
   | 'chapter_story'
   | 'chapter_news'
+  | 'global_story'
   | 'serial_story';
-
-export interface WordDerivative {
-  word: string;
-  pos: PosTag | string;
-  meaning: string;
-}
-
-export interface WordCollocationItem {
-  phrase: string;
-  meaning: string;
-  example?: string;
-}
 
 export interface WordAnalysisPayload {
   word: string;
@@ -196,6 +259,67 @@ export interface AiCacheEntry<T = unknown> {
   createdAt: string;
 }
 
+export type CheckQuestionType = 'audio_spelling' | 'en_to_meaning' | 'meaning_to_spelling';
+
+export interface CheckPlanItem {
+  id: string;
+  wordId: string;
+  word: string;
+  type: CheckQuestionType;
+  reason: string;
+  priority: 'high' | 'medium' | 'normal';
+  completed?: boolean;
+  isCorrect?: boolean;
+}
+
+export interface AiCheckPlan {
+  id: string;
+  title: string;
+  summary: string;
+  createdAt: string;
+  origin: 'ai' | 'local';
+  providerLabel?: string;
+  items: CheckPlanItem[];
+  completedAt?: string;
+}
+
+export interface AdminPipelineConfig {
+  enabled: boolean;
+  githubQuery: string;
+  autoEnrichWithAi: boolean;
+}
+
+export type AdminDraftStatus = 'candidate' | 'verified' | 'ready' | 'published';
+
+export type AdminDraftWordAttributes = Omit<
+  WordEntry,
+  | 'id'
+  | 'chapter'
+  | 'orderInChapter'
+  | 'bookStatus'
+  | 'inWordbook'
+  | 'learnedInChapter'
+  | 'srs'
+  | 'source'
+  | 'createdAt'
+  | 'updatedAt'
+>;
+
+export interface AdminDraftWord {
+  id: string;
+  word: string;
+  status: AdminDraftStatus;
+  sourceRepo?: string;
+  sourceUrl?: string;
+  verificationSources: VerificationSourceResult[];
+  consensus: VerificationConsensus;
+  attributes: AdminDraftWordAttributes;
+  publishedWordId?: string;
+  publishedChapter?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type AiProviderType = 'openai_compatible' | 'gemini' | 'ollama';
 
 export interface AiProviderConfig {
@@ -211,7 +335,7 @@ export interface AiProviderConfig {
 export type AccentType = 'uk' | 'us';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type LayoutMode = 'mobile' | 'wide';
-export type AppTab = 'today' | 'chapters' | 'wordbook' | 'studio' | 'settings';
+export type AppTab = 'today' | 'chapters' | 'wordbook' | 'studio' | 'settings' | 'admin';
 
 export interface AppSettings {
   key: 'app';
@@ -222,6 +346,7 @@ export interface AppSettings {
   autoPlayAudio: boolean;
   showPhonetics: boolean;
   ai: AiProviderConfig;
+  adminPipeline: AdminPipelineConfig;
   lastBackupAt?: string;
   seedVersion?: number;
 }
@@ -260,6 +385,8 @@ export interface ImportPreviewResult {
   issues: ImportRowIssue[];
   aiCacheEntries?: AiCacheEntry[];
   quizSessions?: QuizSessionRecord[];
+  draftWords?: AdminDraftWord[];
+  checkPlans?: AiCheckPlan[];
   importedSettings?: Partial<AppSettings>;
 }
 
@@ -271,6 +398,8 @@ export interface ExportBackupPayload {
   words: WordEntry[];
   aiCache: AiCacheEntry[];
   quizSessions: QuizSessionRecord[];
+  draftWords?: AdminDraftWord[];
+  checkPlans?: AiCheckPlan[];
   settings: AppSettings;
 }
 
@@ -288,6 +417,8 @@ export interface ChapterSummary {
   chapter: number;
   title: string;
   total: number;
+  learnedCount: number;
+  wordbookCount: number;
   newCount: number;
   forgotCount: number;
   fuzzyCount: number;

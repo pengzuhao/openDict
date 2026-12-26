@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type ConsoleMessage, type Page } from '@playwright/test';
+import { expect, test, type ConsoleMessage, type Locator, type Page } from '@playwright/test';
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(CURRENT_DIR, '..', '..');
@@ -57,6 +57,22 @@ async function assertNoHorizontalOverflow(page: Page, contextLabel: string): Pro
   ).toBeLessThanOrEqual(metrics.innerWidth + 1);
 }
 
+async function assertInsideViewport(
+  page: Page,
+  locator: Locator,
+  label: string,
+): Promise<void> {
+  const viewport = page.viewportSize();
+  expect(viewport, 'Viewport should be defined').not.toBeNull();
+  const box = await locator.boundingBox();
+  expect(box, `Missing boundingBox for ${label}`).not.toBeNull();
+  expect(box!.y, `${label} top should be >= 0`).toBeGreaterThanOrEqual(-1);
+  expect(
+    box!.y + box!.height,
+    `${label} pushed below viewport fold: bottom=${box!.y + box!.height} > ${viewport!.height}`,
+  ).toBeLessThanOrEqual(viewport!.height + 1);
+}
+
 async function bootApp(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.getByTestId('bottom-nav')).toBeVisible();
@@ -64,7 +80,7 @@ async function bootApp(page: Page): Promise<void> {
   await expect(page.getByTestId('study-card')).toBeVisible();
 }
 
-test.describe('OpenDict Dual-Viewport E2E Suite', () => {
+test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
   let tracker: ErrorTracker;
 
   test.beforeEach(async ({ page }) => {
@@ -80,7 +96,7 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     assertZeroErrors(tracker);
   });
 
-  test('cold start loads 5 chapters / 100 built-in words, switches all 5 tabs with >=44px tap targets and zero horizontal overflow', async ({
+  test('1. cold start: 5 chapters / 100 built-in words, 5 bottom tabs >=44px tap targets, zero horizontal overflow', async ({
     page,
   }, testInfo) => {
     await bootApp(page);
@@ -103,7 +119,7 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
       expect(box!.height, `${tabId} height should be >= 44px`).toBeGreaterThanOrEqual(44);
     }
 
-    // Switch through all 5 tabs and verify layout + overflow on each
+    // Switch through all 5 tabs and verify layout + zero overflow on each
     await page.getByTestId('nav-tab-chapters').click();
     await expect(page.getByTestId('nav-tab-chapters')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('chapters-page')).toBeVisible();
@@ -122,11 +138,13 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     await page.getByTestId('nav-tab-studio').click();
     await expect(page.getByTestId('nav-tab-studio')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('tab-story')).toBeVisible();
+    await expect(page.getByTestId('tab-plan')).toBeVisible();
     await assertNoHorizontalOverflow(page, 'studio');
 
     await page.getByTestId('nav-tab-settings').click();
     await expect(page.getByTestId('nav-tab-settings')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('btn-export-json')).toBeVisible();
+    await expect(page.getByTestId('btn-open-admin')).toBeVisible();
     await assertNoHorizontalOverflow(page, 'settings');
 
     // Desktop-specific wide/mobile frame switcher smoke check
@@ -143,85 +161,166 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     await assertNoHorizontalOverflow(page, 'today-return');
   });
 
-  test('today study: reveal card, rate forgot/fuzzy/known, reload and verify IndexedDB persistence', async ({
+  test('2. two-stage learning & 9 attributes: Stage A study (wordbook + learned) persists, Stage B wordbook secondary tagging inline & focused review persists', async ({
     page,
   }) => {
     await bootApp(page);
 
-    // Primary rating buttons must meet >= 44px tap target requirement
+    // Stage A must NOT render initial forgot/fuzzy/known buttons
+    await expect(page.getByTestId('rate-forgot')).toHaveCount(0);
+    await expect(page.getByTestId('rate-fuzzy')).toHaveCount(0);
+    await expect(page.getByTestId('rate-known')).toHaveCount(0);
+
+    // Stage A bottom action buttons meet >= 44px tap target and stay inside viewport
+    for (const actionId of ['study-toggle-wordbook', 'study-mark-learned'] as const) {
+      const btn = page.getByTestId(actionId);
+      await expect(btn).toBeVisible();
+      const box = await btn.boundingBox();
+      expect(box, `Missing boundingBox for ${actionId}`).not.toBeNull();
+      expect(box!.height, `${actionId} height should be >= 44px`).toBeGreaterThanOrEqual(44);
+    }
+    await assertInsideViewport(page, page.getByTestId('study-action-bar'), 'study-action-bar (initial)');
+
+    // Word 1: reveal and assert all 9 word attributes render cleanly
+    const word1 = (await page.getByTestId('study-headword').innerText()).trim();
+    expect(word1.length).toBeGreaterThan(0);
+
+    // UK/US pronunciation controls are present on card header
+    await expect(page.getByTestId('audio-btn-uk')).toBeVisible();
+    await expect(page.getByTestId('audio-btn-us')).toBeVisible();
+
+    await expect(page.getByTestId('study-reveal-area')).toBeVisible();
+    await page.getByTestId('study-reveal-area').click();
+    await expect(page.getByTestId('study-revealed-content')).toBeVisible();
+
+    const attrsCard = page.getByTestId('word-attributes-card');
+    await expect(attrsCard).toBeVisible();
+    await expect(attrsCard.getByTestId('attr-letter-structure')).toBeVisible();
+    await expect(attrsCard.getByTestId('frequency-badge')).toBeVisible();
+    await expect(attrsCard.getByTestId('attr-meanings')).toBeVisible();
+    await expect(attrsCard.getByTestId('attr-collocations')).toBeVisible();
+    await expect(attrsCard.getByTestId('attr-examples')).toBeVisible();
+    await expect(attrsCard.getByTestId('attr-derivatives')).toBeVisible();
+    await expect(attrsCard.getByTestId('attr-ai-explanation')).toBeVisible();
+    await expect(attrsCard.getByTestId('btn-toggle-ai-panel')).toBeVisible();
+
+    // Still NO initial forgot/fuzzy/known buttons after reveal, and sticky Stage A dock remains in viewport
+    await expect(page.getByTestId('rate-forgot')).toHaveCount(0);
+    await expect(page.getByTestId('rate-fuzzy')).toHaveCount(0);
+    await expect(page.getByTestId('rate-known')).toHaveCount(0);
+    await assertInsideViewport(page, page.getByTestId('study-action-bar'), 'study-action-bar (after reveal)');
+    await assertNoHorizontalOverflow(page, 'today-revealed');
+
+    // Add Word 1 to wordbook + mark learned
+    await page.getByTestId('study-toggle-wordbook').click();
+    await expect(page.getByTestId('study-toggle-wordbook')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('study-toast')).toContainText('已加入生词本');
+    await page.getByTestId('study-mark-learned').click();
+    await expect(page.getByTestId('study-headword')).not.toHaveText(word1);
+
+    // Word 2: add to wordbook + mark learned
+    const word2 = (await page.getByTestId('study-headword').innerText()).trim();
+    expect(word2).not.toBe(word1);
+    await page.getByTestId('study-toggle-wordbook').click();
+    await expect(page.getByTestId('study-toggle-wordbook')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('study-mark-learned').click();
+    await expect(page.getByTestId('study-headword')).not.toHaveText(word2);
+
+    // Word 3: add to wordbook + mark learned
+    const word3 = (await page.getByTestId('study-headword').innerText()).trim();
+    expect(word3).not.toBe(word2);
+    await page.getByTestId('study-toggle-wordbook').click();
+    await expect(page.getByTestId('study-toggle-wordbook')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('study-mark-learned').click();
+    await expect(page.getByTestId('study-headword')).not.toHaveText(word3);
+
+    // Reload and verify Stage A learned + wordbook persistence in IndexedDB
+    await page.reload();
+    await bootApp(page);
+    await expect(page.getByTestId('today-progress-strip')).toContainText('已学 3 / 20');
+    await expect(page.getByTestId('today-progress-strip')).toContainText('生词本 3');
+
+    // Chapters progress card also persists Ch.1 3/20
+    await page.getByTestId('nav-tab-chapters').click();
+    await expect(page.getByTestId('chapter-card-1')).toContainText('已学 3/20');
+    await expect(page.getByTestId('chapter-card-1')).toContainText('学习中');
+
+    // Stage B: Switch to Wordbook -> verify all 3 words listed as untagged initially
+    await page.getByTestId('nav-tab-wordbook').click();
+    await expect(page.getByTestId('wordbook-list')).toBeVisible();
+    await expect(page.getByTestId(`wordbook-item-${word1.toLowerCase()}`)).toBeVisible();
+    await expect(page.getByTestId(`wordbook-item-${word2.toLowerCase()}`)).toBeVisible();
+    await expect(page.getByTestId(`wordbook-item-${word3.toLowerCase()}`)).toBeVisible();
+    await expect(page.getByTestId('wordbook-filter-untagged')).toContainText('3');
+
+    // Inline secondary tagging: tag word1 as "模糊" (fuzzy)
+    const inlineFuzzyBtn = page.getByTestId(`wordbook-retag-${word1.toLowerCase()}-fuzzy`);
+    await inlineFuzzyBtn.click();
+    await expect(inlineFuzzyBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('wordbook-filter-fuzzy')).toContainText('1');
+    await expect(page.getByTestId('wordbook-filter-untagged')).toContainText('2');
+
+    // Focused review mode on the remaining 2 untagged words -> tag one "忘记" (forgot) and one "认识" (known)
+    await page.getByTestId('wordbook-filter-untagged').click();
+    await page.getByTestId('btn-start-wordbook-review').click();
+    await expect(page.getByTestId('wordbook-review-session')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'wordbook-review');
+
+    // Verify focused review secondary rating dock tap targets >= 44px and visible in viewport after reveal
     for (const rateId of ['rate-forgot', 'rate-fuzzy', 'rate-known'] as const) {
       const box = await page.getByTestId(rateId).boundingBox();
       expect(box, `Missing boundingBox for ${rateId}`).not.toBeNull();
       expect(box!.height, `${rateId} height should be >= 44px`).toBeGreaterThanOrEqual(44);
     }
 
-    // Word 1 -> Reveal & Rate "忘记" (forgot)
-    const word1 = (await page.getByTestId('study-headword').innerText()).trim();
-    expect(word1.length).toBeGreaterThan(0);
-    await expect(page.getByTestId('study-reveal-area')).toBeVisible();
-    await page.getByTestId('study-reveal-area').click();
-    await expect(page.getByTestId('study-revealed-content')).toBeVisible();
-
-    // Regression: on 390x844 mobile viewport, rating dock must stay within viewport after reveal without scrolling
-    const viewport = page.viewportSize();
-    if (viewport && viewport.width <= 480) {
-      const ratingBarBox = await page.getByTestId('study-rating-bar').boundingBox();
-      expect(ratingBarBox, 'Missing boundingBox for study-rating-bar after reveal').not.toBeNull();
-      expect(ratingBarBox!.y).toBeGreaterThanOrEqual(0);
-      expect(
-        ratingBarBox!.y + ratingBarBox!.height,
-        `study-rating-bar pushed below mobile fold: bottom=${ratingBarBox!.y + ratingBarBox!.height} > ${viewport.height}`,
-      ).toBeLessThanOrEqual(viewport.height + 1);
-    }
+    const reviewWordA = (await page.getByTestId('wordbook-review-headword').innerText()).trim();
+    await page.getByTestId('wordbook-review-reveal').click();
+    await expect(page.getByTestId('word-attributes-card')).toBeVisible();
+    await assertInsideViewport(
+      page,
+      page.getByTestId('wordbook-rating-bar'),
+      'wordbook-rating-bar (after reveal)',
+    );
 
     await page.getByTestId('rate-forgot').click();
-    await expect(page.getByTestId('study-toast')).toContainText('已加入单词本');
-    await expect(page.getByTestId('study-headword')).not.toHaveText(word1);
+    await expect(page.getByTestId('wordbook-review-toast')).toContainText('本轮队尾再考一次');
+    await expect(page.getByTestId('wordbook-review-headword')).not.toHaveText(reviewWordA);
 
-    // Word 2 -> Reveal & Rate "模糊" (fuzzy)
-    const word2 = (await page.getByTestId('study-headword').innerText()).trim();
-    expect(word2).not.toBe(word1);
-    await page.getByTestId('study-reveal-area').click();
-    await expect(page.getByTestId('study-revealed-content')).toBeVisible();
-    await page.getByTestId('rate-fuzzy').click();
-    await expect(page.getByTestId('study-headword')).not.toHaveText(word2);
-
-    // Word 3 -> Reveal & Rate "认识" (known)
-    const word3 = (await page.getByTestId('study-headword').innerText()).trim();
-    expect(word3).not.toBe(word2);
-    await page.getByTestId('study-reveal-area').click();
-    await expect(page.getByTestId('study-revealed-content')).toBeVisible();
+    await page.getByTestId('wordbook-review-reveal').click();
     await page.getByTestId('rate-known').click();
-    await expect(page.getByTestId('study-headword')).not.toHaveText(word3);
 
-    // Reload browser and confirm IndexedDB persisted ratings & wordbook state
-    await page.reload();
-    await bootApp(page);
-
-    // Progress strip should reflect 3 learned words in Chapter 1 and 1 due word (forgot due today)
-    await expect(page.getByTestId('today-progress-strip')).toContainText('先清旧词 (1)');
-    await expect(page.getByTestId('today-progress-strip')).toContainText('3/20');
-
-    // Wordbook should persist both forgot (word1) and fuzzy (word2)
-    await page.getByTestId('nav-tab-wordbook').click();
-    await expect(page.getByTestId('wordbook-list')).toBeVisible();
-    await expect(page.getByTestId(`wordbook-item-${word1.toLowerCase()}`)).toBeVisible();
-    await expect(page.getByTestId(`wordbook-item-${word2.toLowerCase()}`)).toBeVisible();
+    await page.getByTestId('btn-exit-wordbook-review').click();
+    await expect(page.getByTestId('wordbook-page')).toBeVisible();
+    await page.getByTestId('wordbook-filter-all').click();
     await expect(page.getByTestId('wordbook-filter-forgot')).toContainText('1');
     await expect(page.getByTestId('wordbook-filter-fuzzy')).toContainText('1');
+    await expect(page.getByTestId('wordbook-filter-known')).toContainText('1');
 
-    // Chapters progress card should also persist Ch.1 3/20
-    await page.getByTestId('nav-tab-chapters').click();
-    await expect(page.getByTestId('chapter-card-1')).toContainText('3/20');
-    await expect(page.getByTestId('chapter-card-1')).toContainText('学习中');
+    // Reload browser and confirm all Stage B secondary tags persisted across reload
+    await page.reload();
+    await bootApp(page);
+    await page.getByTestId('nav-tab-wordbook').click();
+    await expect(page.getByTestId('wordbook-filter-all')).toContainText('3');
+    await expect(page.getByTestId('wordbook-filter-forgot')).toContainText('1');
+    await expect(page.getByTestId('wordbook-filter-fuzzy')).toContainText('1');
+    await expect(page.getByTestId('wordbook-filter-known')).toContainText('1');
+    await expect(page.getByTestId(`wordbook-retag-${word1.toLowerCase()}-fuzzy`)).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
-  test('chapters: filter by vt. / vi. / High-Freq / Topic and open word detail sheet', async ({
+  test('3. chapters: 20-word chapters, Low/Medium/High frequency + POS (vt./vi.) + Topic filters, detail sheet gates secondary tagging on inWordbook', async ({
     page,
   }) => {
     await bootApp(page);
     await page.getByTestId('nav-tab-chapters').click();
     await expect(page.getByTestId('chapters-result-count')).toHaveText('共 100 词');
+
+    // Verify 20-word chapters
+    for (let ch = 1; ch <= 5; ch += 1) {
+      await expect(page.getByTestId(`chapter-card-${ch}`)).toContainText('/20');
+    }
 
     const getResultCount = async (): Promise<number> => {
       const text = await page.getByTestId('chapters-result-count').innerText();
@@ -229,59 +328,82 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
       return match ? Number(match[1]) : -1;
     };
 
-    // Filter by vt.
+    // Frequency filters: High / Medium / Low
+    await page.getByTestId('filter-freq-high').click();
+    const highCount = await getResultCount();
+    expect(highCount).toBeGreaterThan(0);
+    expect(highCount).toBeLessThan(100);
+    await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('高频');
+
+    await page.getByTestId('filter-freq-medium').click();
+    const mediumCount = await getResultCount();
+    expect(mediumCount).toBeGreaterThan(0);
+    expect(mediumCount).toBeLessThan(100);
+    await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('中频');
+
+    await page.getByTestId('filter-freq-low').click();
+    const lowCount = await getResultCount();
+    expect(lowCount).toBeGreaterThan(0);
+    expect(lowCount).toBeLessThan(100);
+    await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('低频');
+    expect(highCount + mediumCount + lowCount).toBe(100);
+
+    // Reset frequency back to all
+    await page.getByTestId('filter-freq-all').click();
+    expect(await getResultCount()).toBe(100);
+
+    // POS filter: vt. and vi.
     await page.getByTestId('pos-filter-vt').click();
     const vtCount = await getResultCount();
     expect(vtCount).toBeGreaterThan(0);
     expect(vtCount).toBeLessThan(100);
     await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('vt.');
 
-    // Filter by vi.
     await page.getByTestId('pos-filter-vi').click();
     const viCount = await getResultCount();
     expect(viCount).toBeGreaterThan(0);
     expect(viCount).toBeLessThan(100);
     await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('vi.');
 
-    // Reset POS, toggle High-Freq + Topic (environment)
+    // Combine High-Freq + Topic (environment)
     await page.getByTestId('pos-filter-all').click();
-    expect(await getResultCount()).toBe(100);
-
-    await page.getByTestId('filter-high-freq').click();
-    const highFreqCount = await getResultCount();
-    expect(highFreqCount).toBeGreaterThan(0);
-    expect(highFreqCount).toBeLessThan(100);
-    await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('高频');
-
+    await page.getByTestId('filter-freq-high').click();
     await page.getByTestId('filter-topic').selectOption('environment');
-    const envHighFreqCount = await getResultCount();
-    expect(envHighFreqCount).toBeGreaterThan(0);
-    expect(envHighFreqCount).toBeLessThanOrEqual(highFreqCount);
+    const envHighCount = await getResultCount();
+    expect(envHighCount).toBeGreaterThan(0);
+    expect(envHighCount).toBeLessThanOrEqual(highCount);
 
-    // Open word detail sheet from filtered list
-    const firstRow = page.locator('[data-testid^="word-row-"]').first();
-    await firstRow.click();
+    // Open detail sheet for a word NOT in wordbook -> secondary tagging must be gated behind inWordbook
+    await page.locator('[data-testid^="word-row-"]').first().click();
     const detailSheet = page.getByTestId('word-detail-sheet');
     await expect(detailSheet).toBeVisible();
-    await expect(detailSheet.getByTestId('tab-word-analysis')).toBeVisible();
-    await expect(detailSheet.getByTestId('tab-word-paraphrase')).toBeVisible();
+    await expect(detailSheet.getByTestId('word-attributes-card')).toBeVisible();
+    await expect(detailSheet.getByTestId('detail-add-wordbook-cta')).toBeVisible();
+    await expect(detailSheet.getByTestId('detail-wordbook-rating-section')).toHaveCount(0);
     await assertNoHorizontalOverflow(page, 'chapters-detail-sheet');
+
+    // Add to wordbook inside detail sheet -> secondary tagging unlocks immediately
+    await detailSheet.getByTestId('detail-add-wordbook-cta').click();
+    await expect(detailSheet.getByTestId('detail-wordbook-rating-section')).toBeVisible();
+    await detailSheet.getByTestId('detail-rate-fuzzy').click();
+    await expect(detailSheet.getByTestId('detail-rate-fuzzy')).toHaveAttribute('aria-pressed', 'true');
 
     await page.getByTestId('detail-close-btn').click();
     await expect(detailSheet).toBeHidden();
   });
 
-  test('studio: curated Ch.1 AI story popover, cloze fill/check, dictation wrong-spelling diff, and reverse recall', async ({
+  test('4. studio: Story modes (chapter_story popover + cloze, chapter_news, global_story) & Check Plan persistence, Guided Runner, and 3 test modes', async ({
     page,
   }) => {
     await bootApp(page);
     await page.getByTestId('nav-tab-studio').click();
 
-    // 1. Curated Ch.1 AI story renders
+    // --- Story Tab ---
+    await expect(page.getByTestId('tab-story')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('The River That Learned to Breathe Again')).toBeVisible();
-    await assertNoHorizontalOverflow(page, 'studio-story');
+    await assertNoHorizontalOverflow(page, 'studio-chapter-story');
 
-    // 2. Tap highlighted target word in paragraph 1 -> verify POS / meaning popover appears INSIDE viewport
+    // Tap highlighted word -> popover opens INSIDE viewport
     const para1Word = page.getByTestId('story-word-deforestation').first();
     await expect(para1Word).toBeVisible();
     await para1Word.click();
@@ -289,26 +411,14 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     await expect(popover).toBeVisible();
     await expect(popover).toContainText('deforestation');
     await expect(popover).toContainText('n.');
+    await assertInsideViewport(page, popover, 'story-word-popover');
 
-    // Regression: on 390x844 mobile viewport, lookup sheet must be inside viewport (not off-screen at article bottom)
-    const viewport = page.viewportSize();
-    if (viewport && viewport.width <= 480) {
-      const popoverBox = await popover.boundingBox();
-      expect(popoverBox, 'Missing boundingBox for story-word-popover').not.toBeNull();
-      expect(popoverBox!.y).toBeGreaterThanOrEqual(0);
-      expect(
-        popoverBox!.y + popoverBox!.height,
-        `story-word-popover rendered off-screen: bottom=${popoverBox!.y + popoverBox!.height} > ${viewport.height}`,
-      ).toBeLessThanOrEqual(viewport.height + 1);
-    }
-
-    // 3. Toggle Cloze -> fill one right + one wrong -> check score
+    // Toggle Cloze -> fill one right + one wrong -> check score
     await page.getByTestId('toggle-cloze').click();
     const clozeInputs = page.locator('[data-testid^="cloze-input-"]');
     const blankCount = await clozeInputs.count();
     expect(blankCount).toBeGreaterThanOrEqual(5);
 
-    // Fill the 'alleviate' blank correctly and the first different blank wrongly
     await page.getByTestId('cloze-input-alleviate').first().fill('alleviate');
     const firstInput = clozeInputs.first();
     const firstTestId = await firstInput.getAttribute('data-testid');
@@ -325,7 +435,58 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('btn-add-cloze-wrong')).toBeVisible();
     await assertNoHorizontalOverflow(page, 'studio-cloze');
 
-    // 4. Switch to Dictation -> intentionally submit wrong spelling -> verify character diff
+    // Toggle back to reading mode and switch to Current Affairs (chapter_news)
+    await page.getByTestId('toggle-cloze').click();
+    await page.getByTestId('story-mode-chapter_news').click();
+    await expect(page.getByTestId('story-news-topic-input')).toBeVisible();
+    await expect(
+      page.getByText('Global Cities Turn to Sponge Parks as Urban Heat Intensifies'),
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'studio-chapter-news');
+
+    // Switch to Global Story (global_story) -> trigger curated Ch.1-2 demo
+    await page.getByTestId('story-mode-global_story').click();
+    await expect(page.getByTestId('global-story-unlearned-prompt')).toBeVisible();
+    await page.getByTestId('btn-global-story-demo').click();
+    await expect(
+      page.getByText('The Autonomous Estuary: When Ecology Meets Edge AI'),
+    ).toBeVisible();
+    await expect(page.getByTestId('global-story-chapters')).toContainText('第 1 章');
+    await expect(page.getByTestId('global-story-chapters')).toContainText('第 2 章');
+    await assertNoHorizontalOverflow(page, 'studio-global-story');
+
+    // --- Check Plan Tab ---
+    await page.getByTestId('tab-plan').click();
+    await expect(page.getByTestId('btn-generate-check-plan')).toBeVisible();
+    await page.getByTestId('btn-generate-check-plan').click();
+    await expect(page.getByTestId('check-plan-overview')).toBeVisible();
+    await expect(page.getByTestId('plan-item-0')).toBeVisible();
+    await expect(page.getByTestId('btn-start-plan-run')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'studio-check-plan');
+
+    // Reload and verify generated Check Plan persists in IndexedDB
+    await page.reload();
+    await bootApp(page);
+    await page.getByTestId('nav-tab-studio').click();
+    await page.getByTestId('tab-plan').click();
+    await expect(page.getByTestId('check-plan-overview')).toBeVisible();
+    await expect(page.getByTestId('plan-item-0')).toBeVisible();
+
+    // Start Guided Plan Runner and complete at least 1 question across active mode
+    await page.getByTestId('btn-start-plan-run').click();
+    await expect(page.getByTestId('check-plan-runner')).toBeVisible();
+    const runnerTypeText = (await page.getByTestId('runner-question-type').innerText()).trim();
+    if (runnerTypeText.includes('看英语复习语义')) {
+      await page.getByTestId('runner-meaning-opt-0').click();
+    } else {
+      await page.getByTestId('runner-spelling-input').fill('testanswer');
+      await page.getByTestId('btn-runner-check').click();
+    }
+    await expect(page.getByTestId('runner-feedback')).toBeVisible();
+    await expect(page.getByTestId('btn-runner-next')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'studio-plan-runner');
+
+    // Exercise standalone audio_spelling (Dictation)
     await page.getByTestId('tab-dictation').click();
     await expect(page.getByTestId('dictation-input')).toBeVisible();
     await page.getByTestId('dictation-input').fill('zxqwrong');
@@ -341,7 +502,15 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('btn-dictation-next')).toBeVisible();
     await assertNoHorizontalOverflow(page, 'studio-dictation');
 
-    // 5. Switch to Reverse Recall -> hint + submit answer -> verify result
+    // Exercise standalone en_to_meaning (Meaning Review)
+    await page.getByTestId('tab-meaning').click();
+    await expect(page.getByTestId('meaning-prompt-word')).toBeVisible();
+    await page.getByTestId('meaning-option-0').click();
+    await expect(page.getByTestId('meaning-feedback')).toBeVisible();
+    await expect(page.getByTestId('btn-meaning-next')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'studio-meaning');
+
+    // Exercise standalone meaning_to_spelling (Reverse Recall)
     await page.getByTestId('tab-recall').click();
     await expect(page.getByTestId('recall-input')).toBeVisible();
     await page.getByTestId('btn-recall-hint').click();
@@ -352,7 +521,101 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     await assertNoHorizontalOverflow(page, 'studio-recall');
   });
 
-  test('settings: CSV dry-run import increases word count and JSON export strips apiKey by default', async ({
+  test('5. admin publish console: persistent GitHub/multi-source switch defaults OFF, persists ON across reload, manual 9-attribute word publishes to lexicon', async ({
+    page,
+  }) => {
+    await bootApp(page);
+    await page.getByTestId('nav-tab-settings').click();
+    await expect(page.getByTestId('settings-admin-switch-badge')).toContainText('自动检索已关闭');
+    await page.getByTestId('btn-open-admin').click();
+    await assertNoHorizontalOverflow(page, 'admin-console');
+
+    // Verify persistent switch is OFF by default and search/verify buttons are disabled
+    const pipelineSwitch = page.getByTestId('toggle-admin-pipeline');
+    await expect(pipelineSwitch).toBeVisible();
+    await expect(pipelineSwitch).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('admin-pipeline-status-badge')).toContainText('自动检索已关闭');
+    await expect(page.getByTestId('btn-admin-github-search')).toBeDisabled();
+
+    await page.getByTestId('admin-manual-word-input').fill('perspicacious');
+    await expect(page.getByTestId('btn-admin-verify-manual')).toBeDisabled();
+
+    // Toggle switch ON -> buttons unlock
+    await pipelineSwitch.click();
+    await expect(pipelineSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('admin-pipeline-status-badge')).toContainText('自动检索已开启');
+    await expect(page.getByTestId('btn-admin-github-search')).toBeEnabled();
+    await expect(page.getByTestId('btn-admin-verify-manual')).toBeEnabled();
+
+    // Reload browser -> navigate back to Admin -> switch MUST remain ON
+    await page.reload();
+    await bootApp(page);
+    await page.getByTestId('nav-tab-settings').click();
+    await expect(page.getByTestId('settings-admin-switch-badge')).toContainText('自动检索已开启');
+    await page.getByTestId('btn-open-admin').click();
+    await expect(page.getByTestId('toggle-admin-pipeline')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('btn-admin-github-search')).toBeEnabled();
+
+    // Create & publish a manual 9-attribute word (pure local, zero external requests)
+    await page.getByTestId('admin-manual-word-input').fill('perspicacious');
+    await page.getByTestId('btn-admin-create-manual').click();
+
+    const editor = page.getByTestId('admin-attribute-editor');
+    await expect(editor).toBeVisible();
+    await expect(editor.getByTestId('attr-input-word')).toHaveValue('perspicacious');
+    await editor.getByTestId('attr-input-letter-structure').fill('per · spi · ca · cious');
+    await editor.getByTestId('attr-input-uk').fill('/ˌpɜːspɪˈkeɪʃəs/');
+    await editor.getByTestId('attr-input-us').fill('/ˌpɜːrspɪˈkeɪʃəs/');
+    await editor.getByTestId('attr-pos-adj.').click();
+    await editor.getByTestId('attr-freq-high').click();
+    await editor.getByTestId('attr-input-meaning-0').fill('有洞察力的；敏锐的');
+
+    // Fill collocation, example, derivative, and AI explanation to cover all 9 attributes
+    await editor.getByRole('button', { name: '添加词组' }).click();
+    await editor
+      .getByPlaceholder('英文搭配（如：ameliorate living conditions）')
+      .fill('a perspicacious observer');
+    await editor.getByPlaceholder('中文含义').fill('敏锐的观察者');
+
+    await editor.getByRole('button', { name: '添加例句' }).click();
+    await editor
+      .getByPlaceholder('雅思 B2-C1 英文例句')
+      .fill('A perspicacious policy analyst foresaw the demographic shift.');
+    await editor.getByPlaceholder('例句中文翻译').fill('一位富有洞察力的政策分析师预见了人口变化。');
+
+    await editor.getByRole('button', { name: '添加派生词' }).click();
+    await editor.getByPlaceholder('派生词').fill('perspicacity');
+    await editor.getByPlaceholder('词性 (n./adj.)').fill('n.');
+    await editor.getByPlaceholder('中文释义').fill('洞察力；敏锐');
+
+    await editor
+      .getByTestId('attr-input-ai-explanation')
+      .fill('雅思阅读与写作 8+ 高分形容词，形容洞察深刻。');
+
+    await editor.getByTestId('btn-admin-publish').click();
+    await expect(page.getByTestId('admin-publish-toast')).toBeVisible();
+    await expect(page.getByTestId('admin-publish-toast')).toContainText('已发布「perspicacious」');
+    await expect(page.getByTestId('admin-publish-toast')).toContainText('第 6 章');
+    await assertNoHorizontalOverflow(page, 'admin-after-publish');
+
+    // Verify published word appears cleanly in Chapters lexicon & detail sheet with 9 attributes
+    await page.getByTestId('nav-tab-chapters').click();
+    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 101 词');
+    await expect(page.getByTestId('chapter-card-6')).toBeVisible();
+    await page.getByTestId('chapters-search-input').fill('perspicacious');
+    await expect(page.getByTestId('word-row-perspicacious')).toBeVisible();
+    await page.getByTestId('word-row-perspicacious').click();
+
+    const detailSheet = page.getByTestId('word-detail-sheet');
+    await expect(detailSheet).toBeVisible();
+    await expect(detailSheet.getByTestId('attr-letter-structure')).toContainText('per · spi · ca · cious');
+    await expect(detailSheet.getByTestId('attr-collocations')).toContainText('a perspicacious observer');
+    await expect(detailSheet.getByTestId('attr-examples')).toContainText('perspicacious policy analyst');
+    await expect(detailSheet.getByTestId('attr-derivatives')).toContainText('perspicacity');
+    await expect(detailSheet.getByTestId('attr-ai-explanation')).toContainText('洞察深刻');
+  });
+
+  test('6a. settings: CSV dry-run import increases word count and JSON export strips apiKey by default', async ({
     page,
   }) => {
     await bootApp(page);
@@ -410,7 +673,7 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     expect(backup.words.length).toBe(107);
   });
 
-  test('negative path: invalid AI endpoint shows honest Chinese error banner without crashing or losing curated cache', async ({
+  test('6b. negative path: invalid AI endpoint shows honest inline ai-error-banner preserving existing curated cache', async ({
     page,
   }) => {
     // Allow only Chromium's native network console log for our intentionally unreachable port 1
@@ -454,7 +717,7 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     await expect(page.getByText('词根词缀拆解')).toBeVisible();
   });
 
-  test('desktop keyboard shortcuts: Space reveals card and 3 rates known', async ({
+  test('7. desktop keyboard shortcuts: Space reveals card, B toggles wordbook, Enter marks learned and advances', async ({
     page,
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'Keyboard shortcuts are verified on desktop');
@@ -465,17 +728,27 @@ test.describe('OpenDict Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('study-reveal-area')).toBeVisible();
     await expect(page.getByTestId('study-revealed-content')).toBeHidden();
 
-    // Press Space to reveal meanings
+    // Press Space to reveal 9-attribute details
     await page.keyboard.press('Space');
     await expect(page.getByTestId('study-revealed-content')).toBeVisible();
+    await expect(page.getByTestId('word-attributes-card')).toBeVisible();
 
-    // Press 3 to rate "known"
-    await page.keyboard.press('3');
+    // Press B to add current word to Wordbook
+    await page.keyboard.press('b');
+    await expect(page.getByTestId('study-toggle-wordbook')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('study-toast')).toContainText('已加入生词本');
+
+    // Press Enter to mark learned and advance to next word
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('study-headword')).not.toHaveText(firstWord);
-    await expect(page.getByTestId('today-progress-strip')).toContainText('1/20');
+    await expect(page.getByTestId('today-progress-strip')).toContainText('已学 1 / 20');
+    await expect(page.getByTestId('today-progress-strip')).toContainText('生词本 1');
 
-    // Confirm persistence in Chapters view (known badge on firstWord)
+    // Confirm persistence in Chapters & Wordbook views
     await page.getByTestId('nav-tab-chapters').click();
-    await expect(page.getByTestId(`word-row-${firstWord.toLowerCase()}`)).toContainText('认识');
+    await expect(page.getByTestId(`word-row-${firstWord.toLowerCase()}`)).toContainText('生词本');
+
+    await page.getByTestId('nav-tab-wordbook').click();
+    await expect(page.getByTestId(`wordbook-item-${firstWord.toLowerCase()}`)).toBeVisible();
   });
 });

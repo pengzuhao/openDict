@@ -7,10 +7,15 @@ import {
   ALL_IELTS_TOPICS,
   ALL_POS_TAGS,
   TOPIC_LABELS,
+  WORD_FREQUENCY_LABELS,
   type IeltsTopic,
   type PosMeaning,
   type PosTag,
+  type WordCollocationItem,
+  type WordDerivative,
   type WordEntry,
+  type WordExampleItem,
+  type WordFrequency,
 } from '../../types';
 
 export interface WordEditorModalProps {
@@ -26,8 +31,23 @@ interface EditablePosRow {
   meaning: string;
   pattern: string;
   englishDef: string;
-  collocationsText: string;
-  example: string;
+}
+
+interface EditableCollocationRow {
+  phrase: string;
+  meaning: string;
+}
+
+interface EditableExampleRow {
+  sentence: string;
+  translation: string;
+  note: string;
+}
+
+interface EditableDerivativeRow {
+  word: string;
+  pos: PosTag | string;
+  meaning: string;
 }
 
 function toEditableRows(meanings: PosMeaning[]): EditablePosRow[] {
@@ -38,8 +58,6 @@ function toEditableRows(meanings: PosMeaning[]): EditablePosRow[] {
         meaning: '',
         pattern: '',
         englishDef: '',
-        collocationsText: '',
-        example: '',
       },
     ];
   }
@@ -48,8 +66,45 @@ function toEditableRows(meanings: PosMeaning[]): EditablePosRow[] {
     meaning: item.meaning,
     pattern: item.pattern ?? '',
     englishDef: item.englishDef ?? '',
-    collocationsText: (item.collocations ?? []).join(', '),
-    example: item.example ?? '',
+  }));
+}
+
+function toEditableCollocations(word?: WordEntry | null): EditableCollocationRow[] {
+  if (!word) return [{ phrase: '', meaning: '' }];
+  if (word.collocations && word.collocations.length > 0) {
+    return word.collocations.map((c) => ({ phrase: c.phrase, meaning: c.meaning }));
+  }
+  const legacy = word.posMeanings.flatMap((m) => m.collocations ?? []);
+  if (legacy.length > 0) {
+    return legacy.map((phrase) => ({ phrase, meaning: '' }));
+  }
+  return [{ phrase: '', meaning: '' }];
+}
+
+function toEditableExamples(word?: WordEntry | null): EditableExampleRow[] {
+  if (!word) return [{ sentence: '', translation: '', note: '' }];
+  if (word.examples && word.examples.length > 0) {
+    return word.examples.map((e) => ({
+      sentence: e.sentence,
+      translation: e.translation,
+      note: e.note ?? '',
+    }));
+  }
+  const legacy = word.posMeanings.filter((m) => m.example).map((m) => m.example!);
+  if (legacy.length > 0) {
+    return legacy.map((sentence) => ({ sentence, translation: '', note: '' }));
+  }
+  return [{ sentence: '', translation: '', note: '' }];
+}
+
+function toEditableDerivatives(word?: WordEntry | null): EditableDerivativeRow[] {
+  if (!word || !word.derivatives || word.derivatives.length === 0) {
+    return [{ word: '', pos: 'n.', meaning: '' }];
+  }
+  return word.derivatives.map((d) => ({
+    word: d.word,
+    pos: d.pos,
+    meaning: d.meaning,
   }));
 }
 
@@ -63,12 +118,23 @@ export function WordEditorModal({
   const isEditing = Boolean(initialWord);
 
   const [wordText, setWordText] = useState('');
+  const [letterStructure, setLetterStructure] = useState('');
   const [chapter, setChapter] = useState(defaultChapter);
-  const [isHighFreq, setIsHighFreq] = useState(false);
+  const [frequency, setFrequency] = useState<WordFrequency>('medium');
   const [ukPhonetic, setUkPhonetic] = useState('');
   const [usPhonetic, setUsPhonetic] = useState('');
   const [topics, setTopics] = useState<IeltsTopic[]>(['general']);
   const [rows, setRows] = useState<EditablePosRow[]>(toEditableRows([]));
+  const [collocationRows, setCollocationRows] = useState<EditableCollocationRow[]>(
+    toEditableCollocations(null),
+  );
+  const [exampleRows, setExampleRows] = useState<EditableExampleRow[]>(
+    toEditableExamples(null),
+  );
+  const [derivativeRows, setDerivativeRows] = useState<EditableDerivativeRow[]>(
+    toEditableDerivatives(null),
+  );
+  const [aiExplanation, setAiExplanation] = useState('');
   const [quickParseInput, setQuickParseInput] = useState('');
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -80,21 +146,31 @@ export function WordEditorModal({
     setQuickParseInput('');
     if (initialWord) {
       setWordText(initialWord.word);
+      setLetterStructure(initialWord.letterStructure ?? initialWord.word);
       setChapter(initialWord.chapter);
-      setIsHighFreq(initialWord.isHighFreq);
+      setFrequency(initialWord.frequency ?? (initialWord.isHighFreq ? 'high' : 'medium'));
       setUkPhonetic(initialWord.phonetics.uk ?? '');
       setUsPhonetic(initialWord.phonetics.us ?? '');
       setTopics(initialWord.topics.length > 0 ? [...initialWord.topics] : ['general']);
       setRows(toEditableRows(initialWord.posMeanings));
+      setCollocationRows(toEditableCollocations(initialWord));
+      setExampleRows(toEditableExamples(initialWord));
+      setDerivativeRows(toEditableDerivatives(initialWord));
+      setAiExplanation(initialWord.aiExplanation ?? '');
       setNotes(initialWord.notes ?? '');
     } else {
       setWordText('');
+      setLetterStructure('');
       setChapter(Math.max(1, defaultChapter));
-      setIsHighFreq(false);
+      setFrequency('medium');
       setUkPhonetic('');
       setUsPhonetic('');
       setTopics(['general']);
       setRows(toEditableRows([]));
+      setCollocationRows(toEditableCollocations(null));
+      setExampleRows(toEditableExamples(null));
+      setDerivativeRows(toEditableDerivatives(null));
+      setAiExplanation('');
       setNotes('');
     }
   }, [isOpen, initialWord, defaultChapter]);
@@ -149,8 +225,6 @@ export function WordEditorModal({
         meaning: '',
         pattern: '',
         englishDef: '',
-        collocationsText: '',
-        example: '',
       },
     ]);
   };
@@ -173,22 +247,43 @@ export function WordEditorModal({
       return;
     }
 
+    const validCollocations: WordCollocationItem[] = collocationRows
+      .filter((c) => c.phrase.trim().length > 0)
+      .map((c) => ({
+        phrase: c.phrase.trim(),
+        meaning: c.meaning.trim(),
+      }));
+
+    const validExamples: WordExampleItem[] = exampleRows
+      .filter((ex) => ex.sentence.trim().length > 0)
+      .map((ex) => ({
+        sentence: ex.sentence.trim(),
+        translation: ex.translation.trim(),
+        ...(ex.note.trim() ? { note: ex.note.trim() } : {}),
+      }));
+
+    const validDerivatives: WordDerivative[] = derivativeRows
+      .filter((d) => d.word.trim().length > 0)
+      .map((d) => ({
+        word: d.word.trim(),
+        pos: d.pos || 'n.',
+        meaning: d.meaning.trim(),
+      }));
+
     const validMeanings: PosMeaning[] = rows
       .filter((row) => row.meaning.trim().length > 0)
-      .map((row) => {
-        const collocations = row.collocationsText
-          .split(/[,，;；]/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        return {
-          pos: row.pos,
-          meaning: row.meaning.trim(),
-          ...(row.pattern.trim() ? { pattern: row.pattern.trim() } : {}),
-          ...(row.englishDef.trim() ? { englishDef: row.englishDef.trim() } : {}),
-          ...(collocations.length > 0 ? { collocations } : {}),
-          ...(row.example.trim() ? { example: row.example.trim() } : {}),
-        };
-      });
+      .map((row, idx) => ({
+        pos: row.pos,
+        meaning: row.meaning.trim(),
+        ...(row.pattern.trim() ? { pattern: row.pattern.trim() } : {}),
+        ...(row.englishDef.trim() ? { englishDef: row.englishDef.trim() } : {}),
+        ...(idx === 0 && validCollocations.length > 0
+          ? { collocations: validCollocations.map((c) => c.phrase) }
+          : {}),
+        ...(idx === 0 && validExamples.length > 0
+          ? { example: validExamples[0].sentence }
+          : {}),
+      }));
 
     if (validMeanings.length === 0) {
       setErrorMsg('请至少填写一条中文释义');
@@ -220,18 +315,29 @@ export function WordEditorModal({
         word: cleanWord,
         chapter: safeChapter,
         orderInChapter,
-        isHighFreq,
-        topics: topics.length > 0 ? topics : ['general'],
-        pos: uniquePos,
-        posMeanings: validMeanings,
+        letterStructure: letterStructure.trim() || cleanWord,
         phonetics: {
           ...(ukPhonetic.trim() ? { uk: ukPhonetic.trim() } : {}),
           ...(usPhonetic.trim() ? { us: usPhonetic.trim() } : {}),
         },
+        pos: uniquePos,
+        posMeanings: validMeanings,
+        frequency,
+        isHighFreq: frequency === 'high',
+        topics: topics.length > 0 ? topics : ['general'],
+        collocations: validCollocations,
+        examples: validExamples,
+        derivatives: validDerivatives,
+        ...(aiExplanation.trim() ? { aiExplanation: aiExplanation.trim() } : {}),
+        learnedInChapter: initialWord?.learnedInChapter ?? false,
         bookStatus: initialWord?.bookStatus ?? 'new',
         inWordbook: initialWord?.inWordbook ?? false,
         srs: initialWord?.srs ?? createInitialSrs(),
         source: initialWord?.source ?? 'manual',
+        publishedBy: initialWord?.publishedBy ?? 'admin_manual',
+        ...(initialWord?.verificationSummary
+          ? { verificationSummary: initialWord.verificationSummary }
+          : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         createdAt: initialWord?.createdAt ?? nowIso,
         updatedAt: nowIso,
@@ -258,11 +364,11 @@ export function WordEditorModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-2xl sm:rounded-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-2xl sm:rounded-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
           <h2 className="text-base font-semibold text-[var(--ink-primary)]">
-            {isEditing ? `编辑词条 · ${initialWord?.word}` : '手动新增词条'}
+            {isEditing ? `编辑词条 · ${initialWord?.word}` : '手动新增词条（9 项标准属性）'}
           </h2>
           <button
             type="button"
@@ -303,7 +409,7 @@ export function WordEditorModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
-                章节编号
+                章节编号（20词/章）
               </label>
               <input
                 type="number"
@@ -316,11 +422,55 @@ export function WordEditorModal({
             </div>
           </div>
 
-          {/* Phonetics & High Freq */}
+          {/* 1. Letter Structure + 4. Frequency */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
+                1. 单词字母组成（音节 / 构词拆解）
+              </label>
+              <input
+                type="text"
+                value={letterStructure}
+                onChange={(e) => setLetterStructure(e.target.value)}
+                placeholder="例如：al · lev · i · ate"
+                data-testid="editor-letter-structure-input"
+                className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 font-mono text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <span className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
+                4. 词频等级（低 / 中 / 高）
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['high', 'medium', 'low'] as const).map((freq) => {
+                  const active = frequency === freq;
+                  return (
+                    <button
+                      key={freq}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setFrequency(freq)}
+                      data-testid={`editor-freq-${freq}`}
+                      className={`min-h-[44px] rounded-xl border text-xs font-semibold transition-colors ${
+                        active
+                          ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
+                      }`}
+                    >
+                      {WORD_FREQUENCY_LABELS[freq]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 2. UK / US Phonetics */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
-                英式音标 (UK)
+                2. 英式音标 (UK)
               </label>
               <input
                 type="text"
@@ -332,7 +482,7 @@ export function WordEditorModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
-                美式音标 (US)
+                2. 美式音标 (US)
               </label>
               <input
                 type="text"
@@ -343,19 +493,6 @@ export function WordEditorModal({
               />
             </div>
           </div>
-
-          <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2">
-            <div>
-              <span className="text-sm font-medium text-[var(--ink-primary)]">标记为雅思高频核心词</span>
-              <p className="text-xs text-[var(--ink-muted)]">高频词在到期复习队列中享有更高优先级</p>
-            </div>
-            <input
-              type="checkbox"
-              checked={isHighFreq}
-              onChange={(e) => setIsHighFreq(e.target.checked)}
-              className="h-5 w-5 rounded accent-[var(--brand-primary)]"
-            />
-          </label>
 
           {/* Quick POS Parser */}
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
@@ -381,11 +518,11 @@ export function WordEditorModal({
             </div>
           </div>
 
-          {/* Structured POS Meanings */}
-          <div className="space-y-3">
+          {/* 3 & 5. Structured POS Meanings */}
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--ink-secondary)]">
-                精细词性与释义结构 *
+                3 &amp; 5. 精细词性与释义结构 *
               </span>
               <button
                 type="button"
@@ -400,7 +537,7 @@ export function WordEditorModal({
             {rows.map((row, idx) => (
               <div
                 key={idx}
-                className="space-y-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3"
+                className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3"
               >
                 <div className="flex items-center gap-2">
                   <select
@@ -445,30 +582,252 @@ export function WordEditorModal({
                   />
                   <input
                     type="text"
-                    value={row.collocationsText}
-                    onChange={(e) => updateRow(idx, { collocationsText: e.target.value })}
-                    placeholder="高频搭配（逗号分隔）"
+                    value={row.englishDef}
+                    onChange={(e) => updateRow(idx, { englishDef: e.target.value })}
+                    placeholder="简明英文释义"
                     className="min-h-[40px] w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
                   />
                 </div>
-
-                <input
-                  type="text"
-                  value={row.englishDef}
-                  onChange={(e) => updateRow(idx, { englishDef: e.target.value })}
-                  placeholder="简明英文释义（用于释义反推自测）"
-                  className="min-h-[40px] w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
-                />
-
-                <input
-                  type="text"
-                  value={row.example}
-                  onChange={(e) => updateRow(idx, { example: e.target.value })}
-                  placeholder="B2-C1 雅思语境例句"
-                  className="min-h-[40px] w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
-                />
               </div>
             ))}
+          </div>
+
+          {/* 6. High-Frequency Collocations */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--ink-secondary)]">
+                6. 高频词组搭配
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setCollocationRows((prev) => [...prev, { phrase: '', meaning: '' }])
+                }
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-[var(--brand-ink)] hover:bg-[var(--brand-soft)]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                新增词组
+              </button>
+            </div>
+            {collocationRows.map((col, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={col.phrase}
+                  onChange={(e) =>
+                    setCollocationRows((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, phrase: e.target.value } : item,
+                      ),
+                    )
+                  }
+                  placeholder="英文词组（如 alleviate poverty）"
+                  className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={col.meaning}
+                  onChange={(e) =>
+                    setCollocationRows((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, meaning: e.target.value } : item,
+                      ),
+                    )
+                  }
+                  placeholder="中文含义"
+                  className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+                />
+                {collocationRows.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollocationRows((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    aria-label="删除词组"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* 7. Examples */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--ink-secondary)]">
+                7. 例句用法与翻译
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setExampleRows((prev) => [
+                    ...prev,
+                    { sentence: '', translation: '', note: '' },
+                  ])
+                }
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-[var(--brand-ink)] hover:bg-[var(--brand-soft)]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                新增例句
+              </button>
+            </div>
+            {exampleRows.map((ex, idx) => (
+              <div
+                key={idx}
+                className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-2.5"
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={ex.sentence}
+                    onChange={(e) =>
+                      setExampleRows((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, sentence: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder="B2-C1 英文例句"
+                    className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+                  />
+                  {exampleRows.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExampleRows((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      aria-label="删除例句"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={ex.translation}
+                    onChange={(e) =>
+                      setExampleRows((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, translation: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder="中文翻译"
+                    className="min-h-[40px] w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={ex.note}
+                    onChange={(e) =>
+                      setExampleRows((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, note: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder="用法提示（可选）"
+                    className="min-h-[40px] w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* 8. Derivatives */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--ink-secondary)]">
+                8. 词性派生词族
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setDerivativeRows((prev) => [...prev, { word: '', pos: 'n.', meaning: '' }])
+                }
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-[var(--brand-ink)] hover:bg-[var(--brand-soft)]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                新增派生词
+              </button>
+            </div>
+            {derivativeRows.map((der, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={der.word}
+                  onChange={(e) =>
+                    setDerivativeRows((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, word: e.target.value } : item,
+                      ),
+                    )
+                  }
+                  placeholder="派生词（如 alleviation）"
+                  className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+                />
+                <select
+                  value={der.pos}
+                  onChange={(e) =>
+                    setDerivativeRows((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, pos: e.target.value } : item,
+                      ),
+                    )
+                  }
+                  aria-label={`派生词 ${idx + 1} 词性`}
+                  className="min-h-[40px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 font-mono text-base sm:text-xs font-semibold text-[var(--ink-primary)]"
+                >
+                  {ALL_POS_TAGS.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {tag}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={der.meaning}
+                  onChange={(e) =>
+                    setDerivativeRows((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, meaning: e.target.value } : item,
+                      ),
+                    )
+                  }
+                  placeholder="中文含义"
+                  className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+                />
+                {derivativeRows.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDerivativeRows((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    aria-label="删除派生词"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* 9. AI Explanation */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+              9. AI 释义 / 核心记忆要点
+            </label>
+            <textarea
+              rows={2}
+              value={aiExplanation}
+              onChange={(e) => setAiExplanation(e.target.value)}
+              placeholder="构词逻辑、写作高分场景或易错搭配总结..."
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+            />
           </div>
 
           {/* Topics */}

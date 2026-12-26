@@ -4,21 +4,20 @@ import {
   BookmarkCheck,
   BookOpen,
   Calendar,
+  CheckCircle2,
   Pencil,
-  Sparkles,
   X,
 } from 'lucide-react';
-import { recordWordReview } from '../../core/srs';
-import { db } from '../../db';
+import { recordWordbookReview, toggleWordbookMembership } from '../../core/srs';
 import {
   TOPIC_LABELS,
   type AccentType,
   type ReviewRating,
+  type StoryMode,
   type WordEntry,
 } from '../../types';
-import { WordAiPanel } from '../ai/WordAiPanel';
-import { DualAudioButtons } from './AudioButton';
-import { BookStatusBadge, PosBadge, UsagePatternPill } from './PosBadge';
+import { BookStatusBadge, FrequencyBadge } from './PosBadge';
+import { WordAttributesCard } from './WordAttributesCard';
 
 export interface WordDetailSheetProps {
   word: WordEntry | null;
@@ -26,7 +25,7 @@ export interface WordDetailSheetProps {
   showPhonetics?: boolean;
   onClose: () => void;
   onEdit?: (word: WordEntry) => void;
-  onOpenChapterStory?: (chapter: number) => void;
+  onOpenChapterStory?: (chapter: number, mode?: StoryMode) => void;
   onNavigateSettings?: () => void;
 }
 
@@ -40,6 +39,7 @@ export function WordDetailSheet({
   onNavigateSettings,
 }: WordDetailSheetProps) {
   const [updatingRating, setUpdatingRating] = useState<ReviewRating | null>(null);
+  const [togglingWordbook, setTogglingWordbook] = useState(false);
 
   useEffect(() => {
     if (!word) return;
@@ -57,20 +57,25 @@ export function WordDetailSheet({
     return null;
   }
 
-  const handleToggleBookmark = async () => {
-    await db.words.update(word.id, {
-      inWordbook: !word.inWordbook,
-      updatedAt: new Date().toISOString(),
-    });
+  const isLearned = Boolean(word.learnedInChapter) || word.bookStatus !== 'new';
+
+  const handleToggleWordbook = async () => {
+    if (togglingWordbook) return;
+    setTogglingWordbook(true);
+    try {
+      await toggleWordbookMembership(word.id);
+    } finally {
+      setTogglingWordbook(false);
+    }
   };
 
   const handleRate = async (rating: ReviewRating) => {
-    if (word.bookStatus === rating) {
+    if (!word.inWordbook || word.bookStatus === rating || updatingRating !== null) {
       return;
     }
     setUpdatingRating(rating);
     try {
-      await recordWordReview(word.id, rating);
+      await recordWordbookReview(word.id, rating);
     } finally {
       setUpdatingRating(null);
     }
@@ -100,12 +105,19 @@ export function WordDetailSheet({
               <h2 className="font-oxford break-words text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
                 {word.word}
               </h2>
-              {word.isHighFreq && (
-                <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-                  高频
+              <FrequencyBadge frequency={word.frequency} />
+              {word.inWordbook ? (
+                <BookStatusBadge status={word.bookStatus} inWordbook />
+              ) : isLearned ? (
+                <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300">
+                  <CheckCircle2 className="h-3 w-3" />
+                  已学
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
+                  未学
                 </span>
               )}
-              <BookStatusBadge status={word.bookStatus} />
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
               <span>第 {word.chapter} 章</span>
@@ -123,8 +135,9 @@ export function WordDetailSheet({
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              onClick={handleToggleBookmark}
-              aria-label={word.inWordbook ? '移出单词本' : '加入单词本'}
+              disabled={togglingWordbook}
+              onClick={() => void handleToggleWordbook()}
+              aria-label={word.inWordbook ? '移出生词本' : '加入生词本'}
               data-testid="detail-bookmark-btn"
               className={`flex h-11 w-11 items-center justify-center rounded-xl border transition-colors ${
                 word.inWordbook
@@ -142,7 +155,7 @@ export function WordDetailSheet({
               <button
                 type="button"
                 onClick={() => onEdit(word)}
-                aria-label="编辑词条与词性"
+                aria-label="编辑词条与 9 项属性"
                 data-testid="detail-edit-btn"
                 className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
               >
@@ -163,147 +176,106 @@ export function WordDetailSheet({
 
         {/* Scrollable Body */}
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 safe-bottom">
-          {/* Dual Audio */}
-          <DualAudioButtons
-            word={word.word}
-            phonetics={word.phonetics}
-            preferredAccent={preferredAccent}
-            showPhonetics={showPhonetics}
-          />
-
-          {/* Quick Status Re-tag & SRS info */}
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="h-3.5 w-3.5" />
-                {word.bookStatus === 'new' ? '未开始学习' : `下次复习：${word.srs.dueDate}`}
-              </span>
-              <span>
-                {word.bookStatus === 'new'
-                  ? '尚未复习'
-                  : `间隔 ${word.srs.intervalDays} 天 · 遗忘 ${word.srs.lapses} 次`}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  {
-                    rating: 'forgot',
-                    label: '忘记',
-                    activeClass:
-                      'border-rose-400 bg-rose-50 text-rose-800 dark:border-rose-600 dark:bg-rose-950/60 dark:text-rose-200',
-                  },
-                  {
-                    rating: 'fuzzy',
-                    label: '模糊',
-                    activeClass:
-                      'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200',
-                  },
-                  {
-                    rating: 'known',
-                    label: '认识',
-                    activeClass:
-                      'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-200',
-                  },
-                ] as const
-              ).map((item) => {
-                const isActive = word.bookStatus === item.rating;
-                return (
-                  <button
-                    key={item.rating}
-                    type="button"
-                    disabled={updatingRating !== null}
-                    aria-pressed={isActive}
-                    onClick={() => handleRate(item.rating)}
-                    data-testid={`detail-rate-${item.rating}`}
-                    className={`min-h-[44px] rounded-xl border text-xs font-semibold transition-colors ${
-                      isActive
-                        ? item.activeClass
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* POS Meanings */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              词性与精准用法
-            </h3>
-            {word.posMeanings.map((item, idx) => (
-              <div
-                key={`${item.pos}-${idx}`}
-                className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <PosBadge pos={item.pos} showHint />
-                  {item.pattern && (
-                    <UsagePatternPill pos={item.pos} pattern={item.pattern} />
-                  )}
-                </div>
-                <p className="text-sm font-medium leading-relaxed text-[var(--ink-primary)]">
-                  {item.meaning}
-                </p>
-                {item.englishDef && (
-                  <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
-                    {item.englishDef}
-                  </p>
-                )}
-                {item.collocations && item.collocations.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                    {item.collocations.map((col, cIdx) => (
-                      <span
-                        key={cIdx}
-                        className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2 py-0.5 text-xs text-[var(--ink-secondary)]"
-                      >
-                        {col}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {item.example && (
-                  <p className="border-l-2 border-[var(--brand-primary)]/40 pl-2.5 text-xs italic leading-relaxed text-[var(--ink-secondary)]">
-                    {item.example}
-                  </p>
-                )}
+          {/* Stage B Gate: Secondary Rating ONLY when in Wordbook */}
+          {word.inWordbook ? (
+            <div
+              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3"
+              data-testid="detail-wordbook-rating-section"
+            >
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                <span className="inline-flex items-center gap-1 font-medium text-[var(--ink-secondary)]">
+                  <Calendar className="h-3.5 w-3.5" />
+                  生词本二次打标
+                  {word.bookStatus !== 'new' && ` · 下次复习 ${word.srs.dueDate}`}
+                </span>
+                <span>
+                  {word.bookStatus === 'new'
+                    ? '尚未打标'
+                    : `间隔 ${word.srs.intervalDays} 天 · 遗忘 ${word.srs.lapses} 次`}
+                </span>
               </div>
-            ))}
-          </div>
-
-          {word.notes && (
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 p-3 text-xs leading-relaxed text-[var(--ink-secondary)]">
-              <span className="font-semibold text-[var(--ink-primary)]">个人笔记：</span>
-              {word.notes}
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    {
+                      rating: 'forgot',
+                      label: '忘记',
+                      activeClass:
+                        'border-rose-400 bg-rose-50 text-rose-800 dark:border-rose-600 dark:bg-rose-950/60 dark:text-rose-200',
+                    },
+                    {
+                      rating: 'fuzzy',
+                      label: '模糊',
+                      activeClass:
+                        'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200',
+                    },
+                    {
+                      rating: 'known',
+                      label: '认识',
+                      activeClass:
+                        'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-200',
+                    },
+                  ] as const
+                ).map((item) => {
+                  const isActive = word.bookStatus === item.rating;
+                  return (
+                    <button
+                      key={item.rating}
+                      type="button"
+                      disabled={updatingRating !== null}
+                      aria-pressed={isActive}
+                      onClick={() => void handleRate(item.rating)}
+                      data-testid={`detail-rate-${item.rating}`}
+                      className={`min-h-[44px] rounded-xl border text-xs font-semibold transition-colors ${
+                        isActive
+                          ? item.activeClass
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+          ) : (
+            <button
+              type="button"
+              disabled={togglingWordbook}
+              onClick={() => void handleToggleWordbook()}
+              data-testid="detail-add-wordbook-cta"
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300/90 bg-amber-50/70 px-3.5 py-2.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-50 dark:border-amber-700/80 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              <Bookmark className="h-4 w-4 shrink-0" />
+              <span>加入生词本（加入后可在生词本复习二次打标）</span>
+            </button>
           )}
 
-          {/* AI Analysis & Paraphrase Panel */}
-          <div className="space-y-2 pt-1">
-            <div className="flex items-center justify-between">
-              <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                AI 深度解析与 Band 7–8+ 平替
-              </h3>
-              {onOpenChapterStory && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenChapterStory(word.chapter);
-                  }}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--brand-ink)] hover:bg-[var(--brand-soft)]"
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  第 {word.chapter} 章故事
-                </button>
-              )}
+          {/* Complete 9 Standard Attributes */}
+          <WordAttributesCard
+            word={word}
+            preferredAccent={preferredAccent}
+            showPhonetics={showPhonetics}
+            showPronunciation
+            onNavigateSettings={onNavigateSettings}
+          />
+
+          {/* Quick Jump to Chapter Story */}
+          {onOpenChapterStory && (
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenChapterStory(word.chapter, 'chapter_story');
+                }}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                去第 {word.chapter} 章用法故事
+              </button>
             </div>
-            <WordAiPanel word={word} onNavigateSettings={onNavigateSettings} />
-          </div>
+          )}
         </div>
       </div>
     </div>

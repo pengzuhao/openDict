@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronRight,
   Cpu,
   Database,
   Download,
@@ -14,9 +15,11 @@ import {
   Save,
   ShieldAlert,
   ShieldCheck,
+  ShieldOff,
   Smartphone,
   Sliders,
   Wifi,
+  Wrench,
 } from 'lucide-react';
 import { db, ensureSeedData, saveSettings } from '../db';
 import {
@@ -93,9 +96,11 @@ function formatBackupTime(iso?: string): string {
 export function SettingsPage({
   settings,
   onUpdateSettings,
+  onOpenAdmin,
 }: {
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  onOpenAdmin?: () => void;
 }) {
   const stats = useLiveQuery(async () => {
     const [words, aiCacheCount, quizCount] = await Promise.all([
@@ -290,9 +295,57 @@ export function SettingsPage({
   };
 
   const requiresKey = PROVIDER_PRESETS[draftAi.provider].requiresKey;
+  const isPipelineEnabled = Boolean(settings.adminPipeline?.enabled);
 
   return (
     <div className="min-w-0 space-y-4 pb-6">
+      {/* 0. Admin Word Publishing Console Entry Card */}
+      <section className="rounded-2xl border border-[#1E3A5F]/20 bg-white p-4 shadow-xs dark:border-blue-800/60 dark:bg-[#1B1F23]">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Wrench className="h-4.5 w-4.5 shrink-0 text-[#1E3A5F] dark:text-blue-400" />
+              <h2 className="text-base font-bold text-stone-900 dark:text-slate-100">
+                后台管理 · 单词发布工作台
+              </h2>
+              <span
+                data-testid="settings-admin-switch-badge"
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                  isPipelineEnabled
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200'
+                    : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200'
+                }`}
+              >
+                {isPipelineEnabled ? (
+                  <>
+                    <ShieldCheck className="h-3 w-3 shrink-0" />
+                    <span>自动检索已开启</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldOff className="h-3 w-3 shrink-0" />
+                    <span>自动检索已关闭</span>
+                  </>
+                )}
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-stone-600 dark:text-slate-400">
+              管理 9 项标准单词属性，支持 GitHub 开源词库检索、三事实源交叉验证与 20 词章节入库发布（默认关闭外部自动检索）。
+            </p>
+          </div>
+
+          <button
+            type="button"
+            data-testid="btn-open-admin"
+            onClick={() => onOpenAdmin?.()}
+            className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+          >
+            <span>进入发布工作台</span>
+            <ChevronRight className="h-4 w-4 shrink-0" />
+          </button>
+        </div>
+      </section>
+
       {/* 1. Local Data Safety & Backup Card */}
       <section className="rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
         <div className="mb-3 flex items-center justify-between gap-2">

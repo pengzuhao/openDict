@@ -316,10 +316,15 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
 
           {/* Backup extras notice */}
           {((preview.aiCacheEntries?.length ?? 0) > 0 ||
-            (preview.quizSessions?.length ?? 0) > 0) && (
+            (preview.quizSessions?.length ?? 0) > 0 ||
+            (preview.draftWords?.length ?? 0) > 0 ||
+            (preview.checkPlans?.length ?? 0) > 0) && (
             <div className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-[#1E3A5F] dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300">
               检测到完整备份附带数据：AI 缓存 {preview.aiCacheEntries?.length ?? 0} 条，测验记录{' '}
-              {preview.quizSessions?.length ?? 0} 条，确认导入时将一并恢复。
+              {preview.quizSessions?.length ?? 0} 条
+              {(preview.draftWords?.length ?? 0) > 0 && `，后台草稿 ${preview.draftWords?.length} 条`}
+              {(preview.checkPlans?.length ?? 0) > 0 && `，抽查计划 ${preview.checkPlans?.length} 份`}
+              ，确认导入时将一并恢复。
             </div>
           )}
 

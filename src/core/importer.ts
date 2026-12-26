@@ -1,7 +1,9 @@
 import { db, normalizeWordId, saveSettings, type OpenDictDB } from '../db';
 import {
   ALL_IELTS_TOPICS,
+  type AdminDraftWord,
   type AiCacheEntry,
+  type AiCheckPlan,
   type AppSettings,
   type BookStatus,
   type ExportBackupPayload,
@@ -12,15 +14,28 @@ import {
   type PosMeaning,
   type PosTag,
   type QuizSessionRecord,
+  type WordCollocationItem,
+  type WordDerivative,
   type WordEntry,
+  type WordExampleItem,
+  type WordFrequency,
+  type WordPublishedBy,
+  type WordVerificationSummary,
 } from '../types';
 import { parsePosAndMeanings, splitCompoundPos } from './posParser';
+import { buildLetterStructureHeuristic } from './publishPipeline';
 import { createInitialSrs, formatLocalDate } from './srs';
 
 const DEFAULT_CHAPTER_SIZE = 20;
 const DEFAULT_BATCH_SIZE = 500;
 const VALID_TOPIC_SET = new Set<string>(ALL_IELTS_TOPICS);
 const VALID_BOOK_STATUS_SET = new Set<string>(['new', 'forgot', 'fuzzy', 'known']);
+const VALID_PUBLISHED_BY_SET = new Set<string>([
+  'builtin',
+  'admin_pipeline',
+  'admin_manual',
+  'import',
+]);
 
 /**
  * Strip optional UTF-8 BOM from text files.
@@ -135,6 +150,19 @@ function parseBooleanFlag(raw: unknown): boolean {
   return v === '1' || v === 'true' || v === 'yes' || v === 'y' || v === '高频' || v === '是';
 }
 
+function parseFrequency(rawFreq: unknown, rawIsHighFreq?: unknown): WordFrequency {
+  if (typeof rawFreq === 'string') {
+    const v = rawFreq.trim().toLowerCase();
+    if (v === 'high' || v === '高频' || v === 'h') return 'high';
+    if (v === 'medium' || v === 'mid' || v === '中频' || v === 'm') return 'medium';
+    if (v === 'low' || v === '低频' || v === 'l') return 'low';
+  }
+  if (rawIsHighFreq !== undefined && rawIsHighFreq !== '') {
+    return parseBooleanFlag(rawIsHighFreq) ? 'high' : 'medium';
+  }
+  return 'medium';
+}
+
 function parseTopics(raw: unknown): IeltsTopic[] {
   const items: string[] = Array.isArray(raw)
     ? raw.map((x) => String(x))
@@ -177,17 +205,146 @@ function parseTopics(raw: unknown): IeltsTopic[] {
   return result.length > 0 ? result : ['general'];
 }
 
-function parseCollocations(raw: unknown): string[] | undefined {
+function parseCollocationStrings(raw: unknown): string[] | undefined {
   if (Array.isArray(raw)) {
-    const cleaned = raw.map((x) => String(x).trim()).filter(Boolean);
+    const cleaned = raw
+      .map((x) => {
+        if (typeof x === 'string') return x.trim();
+        if (x && typeof x === 'object' && typeof (x as { phrase?: unknown }).phrase === 'string') {
+          return ((x as { phrase: string }).phrase).trim();
+        }
+        return '';
+      })
+      .filter(Boolean);
     return cleaned.length > 0 ? cleaned : undefined;
   }
   if (typeof raw === 'string' && raw.trim()) {
     const cleaned = raw
-      .split(/[;|；]/)
+      .split(/[;；]/)
       .map((s) => s.trim())
       .filter(Boolean);
     return cleaned.length > 0 ? cleaned : undefined;
+  }
+  return undefined;
+}
+
+function parseCollocationItems(raw: unknown): WordCollocationItem[] | undefined {
+  if (Array.isArray(raw)) {
+    const items: WordCollocationItem[] = [];
+    for (const entry of raw) {
+      if (typeof entry === 'string') {
+        const parts = entry.split('::');
+        const phrase = parts[0]?.trim();
+        if (phrase) {
+          items.push({ phrase, meaning: parts[1]?.trim() ?? '' });
+        }
+      } else if (entry && typeof entry === 'object') {
+        const obj = entry as Record<string, unknown>;
+        const phrase = typeof obj.phrase === 'string' ? obj.phrase.trim() : '';
+        if (phrase) {
+          items.push({
+            phrase,
+            meaning: typeof obj.meaning === 'string' ? obj.meaning.trim() : '',
+            example: typeof obj.example === 'string' ? obj.example.trim() : undefined,
+          });
+        }
+      }
+    }
+    return items.length > 0 ? items : undefined;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const items = raw
+      .split(/[;；]/)
+      .map((segment) => segment.trim())
+      .filter(Boolean)
+      .map((segment) => {
+        const parts = segment.split('::');
+        return {
+          phrase: parts[0]?.trim() ?? '',
+          meaning: parts[1]?.trim() ?? '',
+        };
+      })
+      .filter((item) => Boolean(item.phrase));
+    return items.length > 0 ? items : undefined;
+  }
+  return undefined;
+}
+
+function parseExampleItems(raw: unknown): WordExampleItem[] | undefined {
+  if (Array.isArray(raw)) {
+    const items: WordExampleItem[] = [];
+    for (const entry of raw) {
+      if (typeof entry === 'string' && entry.trim()) {
+        const parts = entry.split('::');
+        items.push({
+          sentence: parts[0]?.trim() ?? '',
+          translation: parts[1]?.trim() ?? '',
+        });
+      } else if (entry && typeof entry === 'object') {
+        const obj = entry as Record<string, unknown>;
+        const sentence = typeof obj.sentence === 'string' ? obj.sentence.trim() : '';
+        if (sentence) {
+          items.push({
+            sentence,
+            translation: typeof obj.translation === 'string' ? obj.translation.trim() : '',
+            note: typeof obj.note === 'string' ? obj.note.trim() : undefined,
+          });
+        }
+      }
+    }
+    return items.length > 0 ? items : undefined;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const items = raw
+      .split('||')
+      .map((seg) => seg.trim())
+      .filter(Boolean)
+      .map((seg) => {
+        const parts = seg.split('::');
+        return {
+          sentence: parts[0]?.trim() ?? '',
+          translation: parts[1]?.trim() ?? '',
+        };
+      })
+      .filter((item) => Boolean(item.sentence));
+    return items.length > 0 ? items : undefined;
+  }
+  return undefined;
+}
+
+function parseDerivativeItems(raw: unknown): WordDerivative[] | undefined {
+  if (Array.isArray(raw)) {
+    const items: WordDerivative[] = [];
+    for (const entry of raw) {
+      if (entry && typeof entry === 'object') {
+        const obj = entry as Record<string, unknown>;
+        const word = typeof obj.word === 'string' ? obj.word.trim() : '';
+        if (word) {
+          items.push({
+            word,
+            pos: typeof obj.pos === 'string' ? obj.pos.trim() : 'n.',
+            meaning: typeof obj.meaning === 'string' ? obj.meaning.trim() : '',
+          });
+        }
+      }
+    }
+    return items.length > 0 ? items : undefined;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const items = raw
+      .split(/[;；]/)
+      .map((seg) => seg.trim())
+      .filter(Boolean)
+      .map((seg) => {
+        const [word, pos, meaning] = seg.split('|').map((s) => s.trim());
+        return {
+          word: word ?? '',
+          pos: pos || 'n.',
+          meaning: meaning ?? '',
+        };
+      })
+      .filter((item) => Boolean(item.word));
+    return items.length > 0 ? items : undefined;
   }
   return undefined;
 }
@@ -208,7 +365,8 @@ function parsePositiveInt(raw: unknown): number | null {
 
 /**
  * Merge an incoming word with an existing stored word while strictly preserving
- * existing SRS progress, status, and wordbook membership (unless overwriteProgress=true).
+ * existing learning progress (`learnedInChapter`, `bookStatus`, `inWordbook`, `srs`)
+ * unless `overwriteProgress=true` (e.g. OpenDict JSON backup restore).
  */
 export function mergeWordPreservingProgress(
   existing: WordEntry,
@@ -216,10 +374,7 @@ export function mergeWordPreservingProgress(
   overwriteProgress = false,
 ): WordEntry {
   const mergedPos = Array.from(
-    new Set<PosTag>([
-      ...(incoming.pos.length > 0 ? incoming.pos : []),
-      ...existing.pos,
-    ]),
+    new Set<PosTag>([...(incoming.pos.length > 0 ? incoming.pos : []), ...existing.pos]),
   );
 
   const mergedMeanings: PosMeaning[] =
@@ -236,13 +391,17 @@ export function mergeWordPreservingProgress(
     ]),
   );
 
+  const frequency: WordFrequency = incoming.frequency || existing.frequency || 'medium';
+
   return {
     ...incoming,
     id: existing.id,
     word: incoming.word || existing.word,
     chapter: existing.chapter,
     orderInChapter: existing.orderInChapter,
-    isHighFreq: existing.isHighFreq || incoming.isHighFreq,
+    letterStructure: incoming.letterStructure || existing.letterStructure,
+    frequency,
+    isHighFreq: frequency === 'high',
     topics: mergedTopics.length > 0 ? mergedTopics : ['general'],
     pos: mergedPos,
     posMeanings: mergedMeanings,
@@ -250,11 +409,19 @@ export function mergeWordPreservingProgress(
       uk: incoming.phonetics.uk || existing.phonetics.uk,
       us: incoming.phonetics.us || existing.phonetics.us,
     },
+    collocations:
+      incoming.collocations.length > 0 ? incoming.collocations : existing.collocations,
+    examples: incoming.examples.length > 0 ? incoming.examples : existing.examples,
+    derivatives: incoming.derivatives.length > 0 ? incoming.derivatives : existing.derivatives,
+    aiExplanation: incoming.aiExplanation ?? existing.aiExplanation,
+    learnedInChapter: overwriteProgress ? incoming.learnedInChapter : existing.learnedInChapter,
     bookStatus: overwriteProgress ? incoming.bookStatus : existing.bookStatus,
     inWordbook: overwriteProgress ? incoming.inWordbook : existing.inWordbook,
     srs: overwriteProgress ? incoming.srs : existing.srs,
     notes: incoming.notes ?? existing.notes,
     source: existing.source === 'builtin' ? 'builtin' : incoming.source,
+    publishedBy: incoming.publishedBy ?? existing.publishedBy,
+    verificationSummary: incoming.verificationSummary ?? existing.verificationSummary,
     createdAt: existing.createdAt,
     updatedAt: new Date().toISOString(),
   };
@@ -264,25 +431,34 @@ interface RawWordCandidate {
   line: number;
   raw?: string;
   word: string;
+  letterStructure?: string;
   pos?: string;
   meaning?: string;
   englishDef?: string;
   pattern?: string;
   collocations?: string[];
+  collocationItems?: WordCollocationItem[];
   example?: string;
+  examples?: WordExampleItem[];
+  derivatives?: WordDerivative[];
+  aiExplanation?: string;
   uk?: string;
   us?: string;
   chapter?: number | null;
   orderInChapter?: number | null;
+  frequency?: WordFrequency;
   isHighFreq?: boolean;
   topics?: IeltsTopic[];
   notes?: string;
   posMeanings?: PosMeaning[];
   posArray?: PosTag[];
+  learnedInChapter?: boolean;
   bookStatus?: BookStatus;
   inWordbook?: boolean;
   srs?: WordEntry['srs'];
   source?: WordEntry['source'];
+  publishedBy?: WordPublishedBy;
+  verificationSummary?: WordVerificationSummary;
   createdAt?: string;
 }
 
@@ -292,6 +468,11 @@ const CSV_HEADER_ALIASES: Record<string, string> = {
   vocabulary: 'word',
   单词: 'word',
   词汇: 'word',
+  letterstructure: 'letterStructure',
+  structure: 'letterStructure',
+  syllables: 'letterStructure',
+  字母组成: 'letterStructure',
+  构词: 'letterStructure',
   pos: 'pos',
   partofspeech: 'pos',
   词性: 'pos',
@@ -315,9 +496,15 @@ const CSV_HEADER_ALIASES: Record<string, string> = {
   collocations: 'collocations',
   collocation: 'collocations',
   搭配: 'collocations',
+  词组: 'collocations',
   example: 'example',
   sentence: 'example',
   例句: 'example',
+  examples: 'examples',
+  derivatives: 'derivatives',
+  派生词: 'derivatives',
+  aiexplanation: 'aiExplanation',
+  ai释义: 'aiExplanation',
   uk: 'uk',
   phoneticuk: 'uk',
   ukphonetic: 'uk',
@@ -329,6 +516,9 @@ const CSV_HEADER_ALIASES: Record<string, string> = {
   chapter: 'chapter',
   unit: 'chapter',
   章节: 'chapter',
+  frequency: 'frequency',
+  freq: 'frequency',
+  词频: 'frequency',
   ishighfreq: 'isHighFreq',
   highfreq: 'isHighFreq',
   高频: 'isHighFreq',
@@ -340,6 +530,7 @@ const CSV_HEADER_ALIASES: Record<string, string> = {
   notes: 'notes',
   note: 'notes',
   备注: 'notes',
+  learnedinchapter: 'learnedInChapter',
   bookstatus: 'bookStatus',
   inwordbook: 'inWordbook',
 };
@@ -407,22 +598,34 @@ function parseCsvCandidates(
       ? (statusRaw as BookStatus)
       : undefined;
 
+    const freq = parseFrequency(get('frequency'), get('isHighFreq'));
+    const rawCollocations = get('collocations');
+
     candidates.push({
       line: row.line,
       raw: row.cells.join(','),
       word,
+      letterStructure: get('letterStructure') || undefined,
       pos,
       meaning,
       englishDef: get('englishDef') || undefined,
       pattern: get('pattern') || undefined,
-      collocations: parseCollocations(get('collocations')),
+      collocations: parseCollocationStrings(rawCollocations),
+      collocationItems: parseCollocationItems(rawCollocations),
       example: get('example') || undefined,
+      examples: parseExampleItems(get('examples')),
+      derivatives: parseDerivativeItems(get('derivatives')),
+      aiExplanation: get('aiExplanation') || undefined,
       uk: get('uk') || undefined,
       us: get('us') || undefined,
       chapter: parsePositiveInt(get('chapter')),
-      isHighFreq: parseBooleanFlag(get('isHighFreq')),
+      frequency: freq,
+      isHighFreq: freq === 'high',
       topics: parseTopics(get('topics')),
       notes: get('notes') || undefined,
+      learnedInChapter: get('learnedInChapter')
+        ? parseBooleanFlag(get('learnedInChapter'))
+        : undefined,
       bookStatus,
       inWordbook: get('inWordbook') ? parseBooleanFlag(get('inWordbook')) : undefined,
     });
@@ -453,7 +656,6 @@ function parseTxtCandidates(
     } else if (trimmed.includes('|')) {
       parts = trimmed.split('|').map((s) => s.trim());
     } else {
-      // Support "word - vt. meaning" or "word   vt. meaning" or plain word
       const dashMatch = /^([a-zA-Z][a-zA-Z\s'-]{0,48}?)\s*(?:--|—|-|:)\s*(.+)$/.exec(trimmed);
       if (dashMatch) {
         parts = [dashMatch[1].trim(), dashMatch[2].trim()];
@@ -534,6 +736,8 @@ function parseJsonCandidates(
   isOpenDictBackup: boolean;
   aiCacheEntries?: AiCacheEntry[];
   quizSessions?: QuizSessionRecord[];
+  draftWords?: AdminDraftWord[];
+  checkPlans?: AiCheckPlan[];
   importedSettings?: Partial<AppSettings>;
 } {
   let parsed: unknown;
@@ -553,20 +757,31 @@ function parseJsonCandidates(
   let isOpenDictBackup = false;
   let aiCacheEntries: AiCacheEntry[] | undefined;
   let quizSessions: QuizSessionRecord[] | undefined;
+  let draftWords: AdminDraftWord[] | undefined;
+  let checkPlans: AiCheckPlan[] | undefined;
   let importedSettings: Partial<AppSettings> | undefined;
 
   if (Array.isArray(parsed)) {
     wordArray = parsed;
-  } else if (parsed && typeof parsed === 'object' && Array.isArray((parsed as ExportBackupPayload).words)) {
+  } else if (
+    parsed &&
+    typeof parsed === 'object' &&
+    Array.isArray((parsed as ExportBackupPayload).words)
+  ) {
     const backup = parsed as Partial<ExportBackupPayload>;
     wordArray = backup.words ?? [];
-    isOpenDictBackup =
-      backup.app === 'OpenDict' || typeof backup.schemaVersion === 'number';
+    isOpenDictBackup = backup.app === 'OpenDict' || typeof backup.schemaVersion === 'number';
     if (Array.isArray(backup.aiCache)) {
       aiCacheEntries = backup.aiCache;
     }
     if (Array.isArray(backup.quizSessions)) {
       quizSessions = backup.quizSessions;
+    }
+    if (Array.isArray(backup.draftWords)) {
+      draftWords = backup.draftWords;
+    }
+    if (Array.isArray(backup.checkPlans)) {
+      checkPlans = backup.checkPlans;
     }
     if (backup.settings && typeof backup.settings === 'object') {
       importedSettings = backup.settings;
@@ -620,7 +835,7 @@ function parseJsonCandidates(
               meaning: typeof m.meaning === 'string' ? m.meaning.trim() : '',
               englishDef: typeof m.englishDef === 'string' ? m.englishDef.trim() : undefined,
               pattern: typeof m.pattern === 'string' ? m.pattern.trim() : undefined,
-              collocations: parseCollocations(m.collocations),
+              collocations: parseCollocationStrings(m.collocations),
               example: typeof m.example === 'string' ? m.example.trim() : undefined,
             };
           })
@@ -640,17 +855,33 @@ function parseJsonCandidates(
     const srsObj =
       obj.srs && typeof obj.srs === 'object' ? (obj.srs as WordEntry['srs']) : undefined;
 
+    const frequency = parseFrequency(obj.frequency, obj.isHighFreq);
+    const publishedBy =
+      typeof obj.publishedBy === 'string' && VALID_PUBLISHED_BY_SET.has(obj.publishedBy)
+        ? (obj.publishedBy as WordPublishedBy)
+        : undefined;
+
+    const verificationSummary =
+      obj.verificationSummary && typeof obj.verificationSummary === 'object'
+        ? (obj.verificationSummary as WordVerificationSummary)
+        : undefined;
+
     candidates.push({
       line: rowNum,
       word,
+      letterStructure: typeof obj.letterStructure === 'string' ? obj.letterStructure : undefined,
       pos: typeof obj.pos === 'string' ? obj.pos : undefined,
       posArray: rawPosArray,
       posMeanings: rawPosMeanings,
       meaning: typeof obj.meaning === 'string' ? obj.meaning : undefined,
       englishDef: typeof obj.englishDef === 'string' ? obj.englishDef : undefined,
       pattern: typeof obj.pattern === 'string' ? obj.pattern : undefined,
-      collocations: parseCollocations(obj.collocations),
+      collocations: parseCollocationStrings(obj.collocations),
+      collocationItems: parseCollocationItems(obj.collocations),
       example: typeof obj.example === 'string' ? obj.example : undefined,
+      examples: parseExampleItems(obj.examples),
+      derivatives: parseDerivativeItems(obj.derivatives),
+      aiExplanation: typeof obj.aiExplanation === 'string' ? obj.aiExplanation : undefined,
       uk:
         typeof phoneticsObj.uk === 'string'
           ? phoneticsObj.uk
@@ -665,9 +896,12 @@ function parseJsonCandidates(
             : undefined,
       chapter: parsePositiveInt(obj.chapter),
       orderInChapter: parsePositiveInt(obj.orderInChapter),
-      isHighFreq: parseBooleanFlag(obj.isHighFreq),
+      frequency,
+      isHighFreq: frequency === 'high',
       topics: parseTopics(obj.topics),
       notes: typeof obj.notes === 'string' ? obj.notes : undefined,
+      learnedInChapter:
+        typeof obj.learnedInChapter === 'boolean' ? obj.learnedInChapter : undefined,
       bookStatus,
       inWordbook: typeof obj.inWordbook === 'boolean' ? obj.inWordbook : undefined,
       srs: srsObj,
@@ -675,6 +909,8 @@ function parseJsonCandidates(
         obj.source === 'builtin' || obj.source === 'import' || obj.source === 'manual'
           ? obj.source
           : 'import',
+      publishedBy,
+      verificationSummary,
       createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : undefined,
     });
   });
@@ -685,6 +921,8 @@ function parseJsonCandidates(
     isOpenDictBackup,
     aiCacheEntries,
     quizSessions,
+    draftWords,
+    checkPlans,
     importedSettings,
   };
 }
@@ -702,9 +940,8 @@ export interface PreviewImportOptions {
 
 /**
  * Dry-Run preview for CSV / TXT / JSON vocabulary imports.
- * Auto-splits unassigned words into 20-word chapters, normalizes POS, flags line-level
- * issues, and previews duplicate merges (preserving existing SRS progress by default,
- * or restoring backed-up SRS progress for OpenDict JSON backups).
+ * Populates all 9 V1 word attributes, auto-splits unassigned words into 20-word chapters,
+ * normalizes POS, flags line-level issues, and previews duplicate merges.
  */
 export function previewImport(
   content: string,
@@ -735,6 +972,8 @@ export function previewImport(
   let isOpenDictBackup = false;
   let aiCacheEntries: AiCacheEntry[] | undefined;
   let quizSessions: QuizSessionRecord[] | undefined;
+  let draftWords: AdminDraftWord[] | undefined;
+  let checkPlans: AiCheckPlan[] | undefined;
   let importedSettings: Partial<AppSettings> | undefined;
 
   if (format === 'csv') {
@@ -752,6 +991,8 @@ export function previewImport(
     isOpenDictBackup = res.isOpenDictBackup;
     aiCacheEntries = res.aiCacheEntries;
     quizSessions = res.quizSessions;
+    draftWords = res.draftWords;
+    checkPlans = res.checkPlans;
     importedSettings = res.importedSettings;
   }
 
@@ -832,23 +1073,58 @@ export function previewImport(
       newWordSequence += 1;
     }
 
+    const frequency: WordFrequency =
+      cand.frequency ?? (cand.isHighFreq ? 'high' : 'medium');
+
+    const collocations: WordCollocationItem[] =
+      cand.collocationItems ??
+      posMeanings
+        .flatMap((m) => m.collocations ?? [])
+        .slice(0, 3)
+        .map((phrase) => ({ phrase, meaning: '' }));
+
+    const examples: WordExampleItem[] =
+      cand.examples ??
+      (cand.example
+        ? [{ sentence: cand.example, translation: '' }]
+        : posMeanings
+            .filter((m) => Boolean(m.example))
+            .slice(0, 2)
+            .map((m) => ({ sentence: m.example!, translation: '' })));
+
+    const bookStatus: BookStatus = cand.bookStatus ?? 'new';
+    const learnedInChapter =
+      typeof cand.learnedInChapter === 'boolean'
+        ? cand.learnedInChapter
+        : bookStatus !== 'new';
+
     const rawEntry: WordEntry = {
       id,
       word: cand.word,
       chapter,
       orderInChapter,
-      isHighFreq: Boolean(cand.isHighFreq),
-      topics: cand.topics && cand.topics.length > 0 ? cand.topics : ['general'],
-      pos,
-      posMeanings,
+      letterStructure:
+        cand.letterStructure?.trim() || buildLetterStructureHeuristic(cand.word),
       phonetics: {
         uk: cand.uk,
         us: cand.us,
       },
-      bookStatus: cand.bookStatus ?? 'new',
+      pos,
+      posMeanings,
+      frequency,
+      isHighFreq: frequency === 'high',
+      topics: cand.topics && cand.topics.length > 0 ? cand.topics : ['general'],
+      collocations,
+      examples,
+      derivatives: cand.derivatives ?? [],
+      aiExplanation: cand.aiExplanation,
+      learnedInChapter,
+      bookStatus,
       inWordbook: cand.inWordbook ?? false,
       srs: cand.srs ?? createInitialSrs(today),
       source: cand.source ?? 'import',
+      publishedBy: cand.publishedBy ?? (cand.source === 'builtin' ? 'builtin' : 'import'),
+      verificationSummary: cand.verificationSummary,
       notes: cand.notes,
       createdAt: cand.createdAt ?? nowIso,
       updatedAt: nowIso,
@@ -890,6 +1166,8 @@ export function previewImport(
     issues,
     aiCacheEntries,
     quizSessions,
+    draftWords,
+    checkPlans,
     importedSettings,
   };
 }
@@ -908,11 +1186,13 @@ export interface CommitImportResult {
   totalWritten: number;
   aiCacheImported: number;
   quizSessionsImported: number;
+  draftWordsImported: number;
+  checkPlansImported: number;
 }
 
 /**
  * Persist a previewed import into IndexedDB in 500-word batches.
- * Preserves existing SRS progress on duplicate words unless overwriteProgress is true
+ * Preserves existing learning progress on duplicate words unless `overwriteProgress` is true
  * (which defaults to true for recognized OpenDict JSON backups).
  * Restores non-secret UI preferences from backup without touching local API keys.
  */
@@ -948,7 +1228,11 @@ export async function commitImport(
   }
 
   let aiCacheImported = 0;
-  if (options.importAiCache !== false && preview.aiCacheEntries && preview.aiCacheEntries.length > 0) {
+  if (
+    options.importAiCache !== false &&
+    preview.aiCacheEntries &&
+    preview.aiCacheEntries.length > 0
+  ) {
     for (let i = 0; i < preview.aiCacheEntries.length; i += batchSize) {
       const chunk = preview.aiCacheEntries.slice(i, i + batchSize);
       await database.aiCache.bulkPut(chunk);
@@ -969,17 +1253,47 @@ export async function commitImport(
     }
   }
 
+  let draftWordsImported = 0;
+  if (preview.draftWords && preview.draftWords.length > 0) {
+    await database.draftWords.bulkPut(preview.draftWords);
+    draftWordsImported = preview.draftWords.length;
+  }
+
+  let checkPlansImported = 0;
+  if (preview.checkPlans && preview.checkPlans.length > 0) {
+    await database.checkPlans.bulkPut(preview.checkPlans);
+    checkPlansImported = preview.checkPlans.length;
+  }
+
   if (preview.importedSettings) {
     const s = preview.importedSettings;
     const safePatch: Partial<Omit<AppSettings, 'key'>> = {};
     if (s.accent === 'uk' || s.accent === 'us') safePatch.accent = s.accent;
-    if (s.theme === 'system' || s.theme === 'light' || s.theme === 'dark') safePatch.theme = s.theme;
-    if (s.layoutMode === 'mobile' || s.layoutMode === 'wide') safePatch.layoutMode = s.layoutMode;
-    if (typeof s.dailyNewLimit === 'number' && Number.isFinite(s.dailyNewLimit) && s.dailyNewLimit >= 1) {
+    if (s.theme === 'system' || s.theme === 'light' || s.theme === 'dark') {
+      safePatch.theme = s.theme;
+    }
+    if (s.layoutMode === 'mobile' || s.layoutMode === 'wide') {
+      safePatch.layoutMode = s.layoutMode;
+    }
+    if (
+      typeof s.dailyNewLimit === 'number' &&
+      Number.isFinite(s.dailyNewLimit) &&
+      s.dailyNewLimit >= 1
+    ) {
       safePatch.dailyNewLimit = Math.round(s.dailyNewLimit);
     }
     if (typeof s.autoPlayAudio === 'boolean') safePatch.autoPlayAudio = s.autoPlayAudio;
     if (typeof s.showPhonetics === 'boolean') safePatch.showPhonetics = s.showPhonetics;
+    if (s.adminPipeline && typeof s.adminPipeline === 'object') {
+      safePatch.adminPipeline = {
+        enabled: Boolean(s.adminPipeline.enabled),
+        githubQuery:
+          typeof s.adminPipeline.githubQuery === 'string' && s.adminPipeline.githubQuery.trim()
+            ? s.adminPipeline.githubQuery.trim()
+            : 'ielts vocabulary json OR csv',
+        autoEnrichWithAi: Boolean(s.adminPipeline.autoEnrichWithAi),
+      };
+    }
     if (Object.keys(safePatch).length > 0) {
       await saveSettings(safePatch, database);
     }
@@ -991,5 +1305,7 @@ export async function commitImport(
     totalWritten: toWrite.length,
     aiCacheImported,
     quizSessionsImported,
+    draftWordsImported,
+    checkPlansImported,
   };
 }

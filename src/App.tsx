@@ -11,18 +11,16 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { AlertTriangle, RotateCw } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import { warmUpAudio } from './core/audio';
-import { formatLocalDate } from './core/srs';
+import { buildChapterSummaries } from './core/srs';
 import { db, ensureSeedData } from './db';
 import { useAppSettings } from './hooks/useAppSettings';
+import { AdminPublishPage } from './pages/AdminPublishPage';
 import { ChaptersPage } from './pages/ChaptersPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StudioPage } from './pages/StudioPage';
-import {
-  TodayStudyPage,
-  type WordbookFocusSession,
-} from './pages/TodayStudyPage';
+import { TodayStudyPage } from './pages/TodayStudyPage';
 import { WordbookPage } from './pages/WordbookPage';
-import type { AppTab, WordEntry } from './types';
+import type { AppTab, StoryMode, WordEntry } from './types';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -109,11 +107,11 @@ function OpenDictApp() {
 
   const [activeTab, setActiveTab] = useState<AppTab>('today');
   const [studyChapter, setStudyChapter] = useState<number | null>(null);
-  const [focusSession, setFocusSession] = useState<WordbookFocusSession | null>(null);
   const [studioChapter, setStudioChapter] = useState<number | undefined>(1);
-  const [studioSubTab, setStudioSubTab] = useState<
-    'story' | 'dictation' | 'recall' | undefined
-  >('story');
+  const [studioSubTab, setStudioSubTab] = useState<'story' | 'plan' | undefined>('story');
+  const [studioStoryMode, setStudioStoryMode] = useState<StoryMode | undefined>(
+    'chapter_story',
+  );
 
   const initializeDatabase = useCallback(async () => {
     setBootState('loading');
@@ -143,42 +141,46 @@ function OpenDictApp() {
 
   const words = allWords ?? [];
 
-  const { dueCount, wordbookAlertCount } = useMemo(() => {
-    const today = formatLocalDate();
-    let due = 0;
-    let alert = 0;
+  const { remainingInActiveChapter, wordbookPendingCount } = useMemo(() => {
+    const summaries = buildChapterSummaries(words);
+    const activeSummary =
+      (studyChapter !== null
+        ? summaries.find((c) => c.chapter === studyChapter)
+        : summaries.find((c) => !c.isCompleted)) ?? null;
+    const remaining = activeSummary ? activeSummary.newCount : 0;
+
+    let pendingWordbook = 0;
     for (const w of words) {
-      if (w.bookStatus !== 'new' && w.srs.dueDate <= today) {
-        due += 1;
-      }
-      if (w.inWordbook && (w.bookStatus === 'forgot' || w.bookStatus === 'fuzzy')) {
-        alert += 1;
+      if (
+        w.inWordbook &&
+        (w.bookStatus === 'new' || w.bookStatus === 'forgot' || w.bookStatus === 'fuzzy')
+      ) {
+        pendingWordbook += 1;
       }
     }
-    return { dueCount: due, wordbookAlertCount: alert };
-  }, [words]);
+    return {
+      remainingInActiveChapter: remaining,
+      wordbookPendingCount: pendingWordbook,
+    };
+  }, [words, studyChapter]);
 
-  const handleOpenStudio = useCallback(
-    (chapter: number, subTab: 'story' | 'dictation' | 'recall' = 'story') => {
+  const handleOpenChapterStory = useCallback(
+    (chapter: number, mode: StoryMode = 'chapter_story') => {
       setStudioChapter(chapter);
-      setStudioSubTab(subTab);
+      setStudioStoryMode(mode);
+      setStudioSubTab('story');
       setActiveTab('studio');
     },
     [],
   );
 
-  const handleStartChapterStudy = useCallback((chapter: number) => {
-    setFocusSession(null);
-    setStudyChapter(chapter);
-    setActiveTab('today');
+  const handleOpenCheckPlan = useCallback(() => {
+    setStudioSubTab('plan');
+    setActiveTab('studio');
   }, []);
 
-  const handleStartWordbookSprint = useCallback((wordIds: string[], label: string) => {
-    setFocusSession({
-      key: `${Date.now()}-${wordIds.length}`,
-      label,
-      wordIds,
-    });
+  const handleStartChapterStudy = useCallback((chapter: number) => {
+    setStudyChapter(chapter);
     setActiveTab('today');
   }, []);
 
@@ -219,8 +221,9 @@ function OpenDictApp() {
     <AppShell
       activeTab={activeTab}
       onSelectTab={setActiveTab}
-      dueCount={dueCount}
-      wordbookAlertCount={wordbookAlertCount}
+      onOpenAdmin={() => setActiveTab('admin')}
+      dueCount={remainingInActiveChapter}
+      wordbookAlertCount={wordbookPendingCount}
       accent={settings.accent}
       onToggleAccent={() => void toggleAccent()}
       theme={settings.theme}
@@ -234,9 +237,7 @@ function OpenDictApp() {
           settings={settings}
           selectedChapter={studyChapter}
           onSelectChapter={setStudyChapter}
-          focusSession={focusSession}
-          onExitFocusSession={() => setFocusSession(null)}
-          onOpenStudio={handleOpenStudio}
+          onOpenChapterStory={handleOpenChapterStory}
           onOpenWordbook={() => setActiveTab('wordbook')}
           onNavigateSettings={() => setActiveTab('settings')}
         />
@@ -247,7 +248,7 @@ function OpenDictApp() {
           words={words}
           settings={settings}
           onStartChapterStudy={handleStartChapterStudy}
-          onOpenChapterStory={(ch) => handleOpenStudio(ch, 'story')}
+          onOpenChapterStory={handleOpenChapterStory}
           onNavigateSettings={() => setActiveTab('settings')}
         />
       )}
@@ -256,12 +257,9 @@ function OpenDictApp() {
         <WordbookPage
           words={words}
           settings={settings}
-          onStartWordbookSprint={handleStartWordbookSprint}
-          onGoTodayStudy={() => {
-            setFocusSession(null);
-            setActiveTab('today');
-          }}
-          onOpenChapterStory={(ch) => handleOpenStudio(ch, 'story')}
+          onGoTodayStudy={() => setActiveTab('today')}
+          onNavigateCheckPlan={handleOpenCheckPlan}
+          onOpenChapterStory={handleOpenChapterStory}
           onNavigateSettings={() => setActiveTab('settings')}
         />
       )}
@@ -271,8 +269,10 @@ function OpenDictApp() {
           words={words}
           initialChapter={studioChapter}
           initialSubTab={studioSubTab}
+          initialStoryMode={studioStoryMode}
           defaultAccent={settings.accent}
           onNavigateSettings={() => setActiveTab('settings')}
+          onStartChapterStudy={handleStartChapterStudy}
         />
       )}
 
@@ -280,6 +280,16 @@ function OpenDictApp() {
         <SettingsPage
           settings={settings}
           onUpdateSettings={updateSettings}
+          onOpenAdmin={() => setActiveTab('admin')}
+        />
+      )}
+
+      {activeTab === 'admin' && (
+        <AdminPublishPage
+          settings={settings}
+          words={words}
+          onUpdateSettings={updateSettings}
+          onBack={() => setActiveTab('settings')}
         />
       )}
     </AppShell>

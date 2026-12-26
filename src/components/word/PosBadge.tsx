@@ -1,5 +1,10 @@
 import { AlertCircle, ArrowRight } from 'lucide-react';
-import type { BookStatus, PosTag } from '../../types';
+import {
+  WORD_FREQUENCY_LABELS,
+  type BookStatus,
+  type PosTag,
+  type WordFrequency,
+} from '../../types';
 
 const POS_STYLES: Record<PosTag, string> = {
   'vt.':
@@ -129,17 +134,62 @@ const BOOK_STATUS_META: Record<
 
 export function BookStatusBadge({
   status,
+  inWordbook = false,
   className = '',
 }: {
   status: BookStatus;
+  inWordbook?: boolean;
   className?: string;
 }) {
-  const meta = BOOK_STATUS_META[status];
+  const meta =
+    status === 'new' && inWordbook
+      ? {
+          label: '未打标',
+          className:
+            'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/70',
+        }
+      : BOOK_STATUS_META[status];
   return (
     <span
       className={`inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${meta.className} ${className}`}
     >
       {meta.label}
+    </span>
+  );
+}
+
+const FREQUENCY_STYLES: Record<WordFrequency, string> = {
+  high: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/80 dark:bg-amber-950/60 dark:text-amber-300',
+  medium:
+    'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/70 dark:bg-sky-950/55 dark:text-sky-300',
+  low: 'border-stone-200 bg-stone-100 text-stone-600 dark:border-stone-700 dark:bg-stone-800/80 dark:text-stone-300',
+};
+
+export interface FrequencyBadgeProps {
+  frequency?: WordFrequency;
+  size?: 'xs' | 'sm';
+  className?: string;
+}
+
+export function FrequencyBadge({
+  frequency = 'medium',
+  size = 'sm',
+  className = '',
+}: FrequencyBadgeProps) {
+  const style = FREQUENCY_STYLES[frequency] ?? FREQUENCY_STYLES.medium;
+  const label = WORD_FREQUENCY_LABELS[frequency] ?? WORD_FREQUENCY_LABELS.medium;
+  const sizeClass =
+    size === 'xs'
+      ? 'px-1.5 py-0.5 text-[10px] leading-none'
+      : 'px-2 py-0.5 text-[11px] leading-tight';
+
+  return (
+    <span
+      data-testid="frequency-badge"
+      data-frequency={frequency}
+      className={`inline-flex shrink-0 items-center rounded-md border font-semibold ${style} ${sizeClass} ${className}`}
+    >
+      {label}
     </span>
   );
 }

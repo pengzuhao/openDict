@@ -2,20 +2,22 @@ import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OpenDictDB, ensureSeedData, getSettings, saveSettings } from '../../../src/db';
-import { applyReviewToWord } from '../../../src/core/srs';
+import { OpenDictDB, ensureSeedData, getSettings, saveCheckPlan, saveSettings } from '../../../src/db';
+import { applyReviewToWord, markWordLearnedInChapter } from '../../../src/core/srs';
 import {
   commitImport,
   parseCsvRows,
   previewImport,
 } from '../../../src/core/importer';
 import {
+  BACKUP_SCHEMA_VERSION,
   buildExportBackup,
   exportBackupJson,
   exportFile,
   exportWordsToCsv,
 } from '../../../src/core/exporter';
-import type { WordEntry } from '../../../src/types';
+import { createAdminDraftWord, saveAdminDraft } from '../../../src/core/publishPipeline';
+import type { AiCheckPlan, WordEntry } from '../../../src/types';
 
 let testDb: OpenDictDB;
 
@@ -45,6 +47,8 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
     expect(preview.validWords[0].pos).toEqual(['vt.', 'vi.']);
     expect(preview.validWords[0].posMeanings[0].pattern).toBe('vt. + to');
     expect(preview.validWords[0].topics).toEqual(['environment', 'society']);
+    expect(preview.validWords[0].frequency).toBe('high');
+    expect(preview.validWords[0].letterStructure).toBeTruthy();
   });
 
   it('parses TXT lists (tab, pipe, comments) and splits unassigned words into 20-word chapters', () => {
@@ -61,17 +65,23 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
     expect(preview.validWords[44]).toMatchObject({ chapter: 3, orderInChapter: 5 });
   });
 
-  it('preserves existing SRS progress when merging duplicate words', async () => {
+  it('preserves existing SRS progress and learnedInChapter when merging duplicate words', async () => {
     const existing: WordEntry = {
       id: 'alleviate',
       word: 'alleviate',
       chapter: 1,
       orderInChapter: 1,
+      letterStructure: 'al · le · vi · ate (al- + levis + -ate)',
+      frequency: 'high',
       isHighFreq: true,
       topics: ['environment'],
       pos: ['vt.'],
       posMeanings: [{ pos: 'vt.', meaning: '缓解' }],
       phonetics: { uk: '/əˈliːvieɪt/' },
+      collocations: [{ phrase: 'alleviate poverty', meaning: '缓解贫困' }],
+      examples: [{ sentence: 'Parks alleviate heat.', translation: '公园缓解炎热。' }],
+      derivatives: [{ word: 'alleviation', pos: 'n.', meaning: '缓解' }],
+      learnedInChapter: true,
       bookStatus: 'known',
       inWordbook: true,
       srs: {
@@ -83,6 +93,7 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
         lapses: 1,
       },
       source: 'builtin',
+      publishedBy: 'builtin',
       createdAt: '2025-01-01T00:00:00.000Z',
       updatedAt: '2026-05-18T00:00:00.000Z',
     };
@@ -104,6 +115,7 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
     expect(merged?.srs).toEqual(existing.srs);
     expect(merged?.bookStatus).toBe('known');
     expect(merged?.inWordbook).toBe(true);
+    expect(merged?.learnedInChapter).toBe(true);
     expect(merged?.phonetics.us).toBe('/əˈliːvieɪt/');
   });
 
@@ -118,7 +130,10 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
     expect(csvPreview.validWords).toHaveLength(1);
     expect(csvPreview.issues.some((i) => i.line === 3 && i.severity === 'error')).toBe(true);
 
-    const badJsonRows = JSON.stringify([{ word: 'ok', pos: 'n.', meaning: '好' }, { meaning: 'no word' }]);
+    const badJsonRows = JSON.stringify([
+      { word: 'ok', pos: 'n.', meaning: '好' },
+      { meaning: 'no word' },
+    ]);
     const jsonPreview = previewImport(badJsonRows, { format: 'json' });
     expect(jsonPreview.validWords).toHaveLength(1);
     expect(jsonPreview.issues.some((i) => i.line === 2 && i.severity === 'error')).toBe(true);
@@ -139,7 +154,7 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
   });
 });
 
-describe('Exporter security & round-trip', () => {
+describe('Exporter security & 9-attribute round-trip', () => {
   it('strips apiKey from JSON backups by default and includes it only when explicitly requested', async () => {
     await saveSettings(
       {
@@ -156,6 +171,7 @@ describe('Exporter security & round-trip', () => {
     const defaultJson = await exportBackupJson({ database: testDb });
     expect(defaultJson).not.toContain('sk-super-secret-token-12345');
     const parsedDefault = JSON.parse(defaultJson);
+    expect(parsedDefault.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
     expect(parsedDefault.includesApiKey).toBe(false);
     expect(parsedDefault.settings.ai.apiKey).toBe('');
 
@@ -164,16 +180,39 @@ describe('Exporter security & round-trip', () => {
     expect(optedIn.settings.ai.apiKey).toBe('sk-super-secret-token-12345');
   });
 
-  it('restores backed-up SRS/wordbook progress for built-in words and non-secret settings without overwriting local apiKey', async () => {
+  it('round-trips all 9 word attributes, learnedInChapter, drafts, checkPlans & non-secret settings without overwriting local apiKey', async () => {
     await ensureSeedData(testDb);
 
-    // Mutate two built-in words and user preferences on Device A
+    // Mutate built-in words, save a draft & checkPlan on Device A
     const alleviate = (await testDb.words.get('alleviate'))!;
     const comply = (await testDb.words.get('comply'))!;
     const reviewedKnown = applyReviewToWord(alleviate, 'known', new Date(2025, 5, 10)).updated;
     const reviewedKnownTwice = applyReviewToWord(reviewedKnown, 'known', new Date(2025, 5, 11)).updated;
     const reviewedForgot = applyReviewToWord(comply, 'forgot', new Date(2025, 5, 11)).updated;
     await testDb.words.bulkPut([reviewedKnownTwice, reviewedForgot]);
+    await markWordLearnedInChapter('mitigate', true, testDb);
+
+    const draft = createAdminDraftWord({ word: 'ameliorate', sourceRepo: 'demo/ielts' });
+    await saveAdminDraft(draft, testDb);
+
+    const plan: AiCheckPlan = {
+      id: 'plan-1',
+      title: '第 1 章定向抽查',
+      summary: '聚焦高频易错动词',
+      createdAt: '2025-05-11T08:00:00.000Z',
+      origin: 'local',
+      items: [
+        {
+          id: 'item-1',
+          wordId: 'comply',
+          word: 'comply',
+          type: 'audio_spelling',
+          reason: '生词本忘记标记',
+          priority: 'high',
+        },
+      ],
+    };
+    await saveCheckPlan(plan, testDb);
 
     await saveSettings(
       {
@@ -193,7 +232,7 @@ describe('Exporter security & round-trip', () => {
     const backupJson = await exportBackupJson({ database: testDb });
     expect(backupJson).not.toContain('sk-device-a-secret');
 
-    // Simulate Device B: fresh DB with seeded built-in words + its own local API key
+    // Simulate Device B
     const freshDb = new OpenDictDB(`OpenDictFresh_${Date.now()}_${Math.random().toString(36).slice(2)}`);
     try {
       await ensureSeedData(freshDb);
@@ -219,16 +258,31 @@ describe('Exporter security & round-trip', () => {
 
       expect(preview.isOpenDictBackup).toBe(true);
       expect(preview.validWords).toHaveLength(100);
+      expect(preview.draftWords).toHaveLength(1);
+      expect(preview.checkPlans).toHaveLength(1);
 
-      await commitImport(preview, { database: freshDb });
+      const commitRes = await commitImport(preview, { database: freshDb });
+      expect(commitRes.draftWordsImported).toBe(1);
+      expect(commitRes.checkPlansImported).toBe(1);
 
       const restoredAlleviate = await freshDb.words.get('alleviate');
       const restoredComply = await freshDb.words.get('comply');
+      const restoredMitigate = await freshDb.words.get('mitigate');
       expect(restoredAlleviate?.bookStatus).toBe('known');
       expect(restoredAlleviate?.srs).toEqual(reviewedKnownTwice.srs);
+      expect(restoredAlleviate?.letterStructure).toContain('levis');
+      expect(restoredAlleviate?.collocations.length).toBeGreaterThanOrEqual(2);
+      expect(restoredAlleviate?.examples[0].translation).toBeTruthy();
+      expect(restoredAlleviate?.derivatives.length).toBeGreaterThanOrEqual(1);
+      expect(restoredAlleviate?.aiExplanation).toBeTruthy();
+
       expect(restoredComply?.bookStatus).toBe('forgot');
       expect(restoredComply?.inWordbook).toBe(true);
-      expect(restoredComply?.srs).toEqual(reviewedForgot.srs);
+      expect(restoredMitigate?.learnedInChapter).toBe(true);
+      expect(restoredMitigate?.bookStatus).toBe('new');
+
+      expect(await freshDb.draftWords.get(draft.id)).toBeDefined();
+      expect(await freshDb.checkPlans.get('plan-1')).toBeDefined();
 
       // Non-secret preferences restored, local Device B API key untouched
       const freshSettings = await getSettings(freshDb);
@@ -241,18 +295,28 @@ describe('Exporter security & round-trip', () => {
     }
   });
 
-  it('exports CSV with RFC 4180 escaping that re-imports cleanly', () => {
-    const sample = previewImport(
-      'word,pos,meaning,example\nalleviate,vt.,"缓解，减轻","Parks, trees, and water alleviate heat."',
-      { format: 'csv' },
-    ).validWords;
+  it('exports full 9-attribute CSV with RFC 4180 escaping that re-imports cleanly', async () => {
+    await ensureSeedData(testDb);
+    const alleviate = (await testDb.words.get('alleviate'))!;
+    const scarce = (await testDb.words.get('scarce'))!;
 
-    const csv = exportWordsToCsv(sample);
-    expect(csv).toContain('"Parks, trees, and water alleviate heat."');
+    const csv = exportWordsToCsv([alleviate, scarce]);
+    expect(csv).toContain('letterStructure');
+    expect(csv).toContain('derivatives');
+    expect(csv).toContain('aiExplanation');
 
     const reimported = previewImport(csv, { format: 'csv' });
-    expect(reimported.validWords).toHaveLength(1);
-    expect(reimported.validWords[0].word).toBe('alleviate');
+    expect(reimported.validWords).toHaveLength(2);
+    const rAlleviate = reimported.validWords.find((w) => w.id === 'alleviate')!;
+    const rScarce = reimported.validWords.find((w) => w.id === 'scarce')!;
+    expect(rAlleviate.frequency).toBe('high');
+    expect(rAlleviate.letterStructure).toContain('levis');
+    expect(rAlleviate.collocations.length).toBeGreaterThanOrEqual(2);
+    expect(rAlleviate.examples[0].translation).toBeTruthy();
+    expect(rAlleviate.derivatives[0].word).toBe('alleviation');
+    expect(rAlleviate.aiExplanation).toBeTruthy();
+    expect(rScarce.frequency).toBe('low');
+    expect(rScarce.isHighFreq).toBe(false);
   });
 
   it('falls back to clipboard when share and URL.createObjectURL are unavailable', async () => {
@@ -307,7 +371,6 @@ describe('3,400-word scale batch import & MultiEntry filter benchmark', () => {
     expect(commitRes.inserted).toBe(3400);
     expect(await testDb.words.count()).toBe(3400);
 
-    // MultiEntry index query: vt. includes both 'vt.' and 'vt.&vi.' rows
     const vtWords = await testDb.words.where('pos').equals('vt.').toArray();
     const viWords = await testDb.words.where('pos').equals('vi.').toArray();
     const ch170 = await testDb.words.where('chapter').equals(170).toArray();
@@ -317,8 +380,7 @@ describe('3,400-word scale batch import & MultiEntry filter benchmark', () => {
     expect(vtWords.length).toBeGreaterThan(900);
     expect(viWords.length).toBeGreaterThan(900);
     expect(ch170).toHaveLength(20);
-    expect(envWords).toHaveLength(680);
-    // Sanity bound for fake-indexeddb + 3,400 words
+    expect(envWords.length).toBe(680);
     expect(elapsedMs).toBeLessThan(10000);
   });
 });

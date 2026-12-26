@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { OpenDictDB } from '../../../src/db';
 import {
   addDaysToLocalDate,
   applyReviewToWord,
@@ -7,25 +9,44 @@ import {
   calculateNextSrs,
   createInitialSrs,
   formatLocalDate,
+  getCompletedChapters,
+  getLearnedChapters,
+  markWordLearnedInChapter,
+  recordWordbookReview,
   requeueForgottenWord,
+  toggleWordbookMembership,
 } from '../../../src/core/srs';
 import type { SrsState, WordEntry } from '../../../src/types';
 
 function makeWordFixture(overrides: Partial<WordEntry> = {}): WordEntry {
+  const frequency = overrides.frequency ?? (overrides.isHighFreq === false ? 'medium' : 'high');
   return {
     id: 'alleviate',
     word: 'alleviate',
     chapter: 1,
     orderInChapter: 1,
-    isHighFreq: true,
+    letterStructure: 'al · le · vi · ate (al- + levis + -ate)',
+    frequency,
+    isHighFreq: frequency === 'high',
     topics: ['environment'],
     pos: ['vt.'],
     posMeanings: [{ pos: 'vt.', meaning: '缓解' }],
     phonetics: { uk: '/əˈliːvieɪt/', us: '/əˈliːvieɪt/' },
+    collocations: [{ phrase: 'alleviate poverty', meaning: '缓解贫困' }],
+    examples: [
+      {
+        sentence: 'Green corridors alleviate urban pollution.',
+        translation: '绿色生态廊道缓解城市污染。',
+      },
+    ],
+    derivatives: [{ word: 'alleviation', pos: 'n.', meaning: '缓解' }],
+    aiExplanation: '高频及物动词，直接接宾语。',
+    learnedInChapter: false,
     bookStatus: 'new',
     inWordbook: false,
     srs: createInitialSrs('2025-02-28'),
     source: 'builtin',
+    publishedBy: 'builtin',
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
     ...overrides,
@@ -55,7 +76,7 @@ describe('SM-2 tuned scheduler', () => {
   const fixedNow = new Date(2025, 4, 10, 10, 0, 0); // 2025-05-10
 
   it('progresses intervals 1 -> 4 -> round(interval * EF) and caps at 90 days', () => {
-    let srs: SrsState = createInitialSrs('2025-05-10');
+    const srs: SrsState = createInitialSrs('2025-05-10');
 
     const r1 = calculateNextSrs(srs, 'known', fixedNow);
     expect(r1.srs.reps).toBe(1);
@@ -125,6 +146,87 @@ describe('SM-2 tuned scheduler', () => {
     const { updated } = applyReviewToWord(forgotWord, 'known', fixedNow);
     expect(updated.bookStatus).toBe('known');
     expect(updated.inWordbook).toBe(true);
+    expect(updated.learnedInChapter).toBe(true);
+  });
+});
+
+describe('Two-stage learning & Wordbook secondary tagging', () => {
+  let testDb: OpenDictDB;
+  const fixedNow = new Date(2025, 4, 10, 12, 0, 0);
+
+  beforeEach(() => {
+    testDb = new OpenDictDB(`OpenDictSrs_${Date.now()}_${Math.random().toString(36).slice(2)}`);
+  });
+
+  afterEach(async () => {
+    await testDb.delete();
+  });
+
+  it('marks chapter learning progress without forcing forgot/fuzzy/known rating', async () => {
+    const word = makeWordFixture({ id: 'mitigate', word: 'mitigate' });
+    await testDb.words.put(word);
+
+    const learned = await markWordLearnedInChapter('mitigate', true, testDb, fixedNow);
+    expect(learned?.learnedInChapter).toBe(true);
+    expect(learned?.bookStatus).toBe('new');
+    expect(learned?.inWordbook).toBe(false);
+
+    const stored = await testDb.words.get('mitigate');
+    expect(stored?.learnedInChapter).toBe(true);
+    expect(stored?.bookStatus).toBe('new');
+  });
+
+  it('adds/removes words in Wordbook and applies secondary forgot/fuzzy/known tags', async () => {
+    const word = makeWordFixture({ id: 'comply', word: 'comply', learnedInChapter: true });
+    await testDb.words.put(word);
+
+    const added = await toggleWordbookMembership('comply', true, testDb, fixedNow);
+    expect(added?.inWordbook).toBe(true);
+    expect(added?.bookStatus).toBe('new');
+    expect(added?.srs.dueDate).toBe('2025-05-10');
+
+    const reviewedFuzzy = await recordWordbookReview('comply', 'fuzzy', testDb, fixedNow);
+    expect(reviewedFuzzy?.inWordbook).toBe(true);
+    expect(reviewedFuzzy?.bookStatus).toBe('fuzzy');
+    expect(reviewedFuzzy?.srs.intervalDays).toBe(1);
+
+    const reviewedKnown = await recordWordbookReview('comply', 'known', testDb, fixedNow);
+    expect(reviewedKnown?.inWordbook).toBe(true);
+    expect(reviewedKnown?.bookStatus).toBe('known');
+    expect(reviewedKnown?.srs.intervalDays).toBe(4);
+
+    const removed = await toggleWordbookMembership('comply', false, testDb, fixedNow);
+    expect(removed?.inWordbook).toBe(false);
+  });
+
+  it('counts learnedInChapter toward chapter completion and returns learned chapters', () => {
+    const words: WordEntry[] = [
+      makeWordFixture({ id: 'c1w1', chapter: 1, learnedInChapter: true, bookStatus: 'new' }),
+      makeWordFixture({ id: 'c1w2', chapter: 1, learnedInChapter: true, bookStatus: 'new', inWordbook: true }),
+      makeWordFixture({ id: 'c2w1', chapter: 2, learnedInChapter: true, bookStatus: 'new' }),
+      makeWordFixture({ id: 'c2w2', chapter: 2, learnedInChapter: false, bookStatus: 'new' }),
+      makeWordFixture({ id: 'c3w1', chapter: 3, learnedInChapter: false, bookStatus: 'new' }),
+    ];
+
+    const summaries = buildChapterSummaries(words, '2025-05-10');
+    expect(summaries[0]).toMatchObject({
+      chapter: 1,
+      total: 2,
+      learnedCount: 2,
+      wordbookCount: 1,
+      newCount: 0,
+      isCompleted: true,
+    });
+    expect(summaries[1]).toMatchObject({
+      chapter: 2,
+      total: 2,
+      learnedCount: 1,
+      newCount: 1,
+      isCompleted: false,
+    });
+
+    expect(getLearnedChapters(words)).toEqual([1, 2]);
+    expect(getCompletedChapters(words)).toEqual([1]);
   });
 });
 
@@ -200,8 +302,18 @@ describe('Today queue, tail requeue & chapter summaries', () => {
 
   it('computes accurate chapter summaries', () => {
     const words: WordEntry[] = [
-      makeWordFixture({ id: 'w1', chapter: 1, bookStatus: 'known', srs: { reps: 2, intervalDays: 4, easeFactor: 2.5, dueDate: '2025-06-01', lapses: 0 } }),
-      makeWordFixture({ id: 'w2', chapter: 1, bookStatus: 'forgot', srs: { reps: 0, intervalDays: 0, easeFactor: 2.3, dueDate: '2025-05-10', lapses: 1 } }),
+      makeWordFixture({
+        id: 'w1',
+        chapter: 1,
+        bookStatus: 'known',
+        srs: { reps: 2, intervalDays: 4, easeFactor: 2.5, dueDate: '2025-06-01', lapses: 0 },
+      }),
+      makeWordFixture({
+        id: 'w2',
+        chapter: 1,
+        bookStatus: 'forgot',
+        srs: { reps: 0, intervalDays: 0, easeFactor: 2.3, dueDate: '2025-05-10', lapses: 1 },
+      }),
       makeWordFixture({ id: 'w3', chapter: 2, bookStatus: 'new', isHighFreq: false }),
     ];
 
@@ -210,6 +322,7 @@ describe('Today queue, tail requeue & chapter summaries', () => {
     expect(summaries[0]).toMatchObject({
       chapter: 1,
       total: 2,
+      learnedCount: 2,
       knownCount: 1,
       forgotCount: 1,
       dueCount: 1,
@@ -219,6 +332,7 @@ describe('Today queue, tail requeue & chapter summaries', () => {
     expect(summaries[1]).toMatchObject({
       chapter: 2,
       total: 1,
+      learnedCount: 0,
       newCount: 1,
       isCompleted: false,
     });

@@ -1,10 +1,10 @@
 # OpenDict
 
-**本地优先、开源、Mobile-First（支持 Capacitor 一键打包 iOS & Android）的雅思核心词学习应用**：融合雅思哥式高频分章背词与听写、精细 `vt.`/`vi.` 词性用法警示，以及 BYOK（自带密钥）AI 深度词义拆解、同义替换与情境故事 / 完形填空。
+**本地优先、开源、Mobile-First（支持 Capacitor 7 一键打包 iOS & Android）的雅思核心词学习应用**：围绕 **20 词分章两阶段学习闭环**、**9 项标准单词属性**、**AI 抽查计划**、**章末双故事 / 已学全局故事与完形填空**，以及**后台三源交叉校验词库发布台**打造完整的个人词汇工作流。
 
-- **零账号、零订阅**：所有词库、复习记录与 AI 缓存均存储在本地 IndexedDB（Dexie），无需注册即可离线学习。
-- **开箱即用**：内置 100 个雅思核心高频词（第 1–5 章）与精校离线 AI 示范内容，未配置 API Key 也可完整体验故事、新闻与词义拆解。
-- **支持大词库扩展**：自带 CSV / TXT / JSON 预检（Dry-Run）导入向导，流畅承载 3,400+ 完整雅思核心词表。
+- **零账号、零订阅**：词库、学习进度、生词本与 AI 缓存全部存储在本地 IndexedDB（Dexie），无需注册即可离线学习。
+- **开箱即用**：内置 100 个精校雅思核心词（5 章 × 20 词）与离线 AI 示范内容，未配置 API Key 也可完整体验学习、故事与抽查流程。
+- **可扩展词库体系**：支持 CSV / TXT / JSON 预检（Dry-Run）批量导入 3,400+ 词表，也支持通过后台发布台按 20 词/章持续扩充标准词条。
 
 ---
 
@@ -24,7 +24,61 @@ pnpm install && pnpm dev
 pnpm dev --host
 ```
 
-终端会打印局域网 IP（如 `http://192.168.x.x:5173`），手机与电脑连接同一 Wi-Fi 后直接打开即可体验 Mobile-First 底部导航与触控交互。
+终端会打印局域网地址（如 `http://192.168.x.x:5173`），手机与电脑连接同一 Wi-Fi 后直接打开即可体验 Mobile-First 底部导航与触控交互。
+
+---
+
+## 核心特性（V1）
+
+### 1. 两阶段学习闭环（章节学习 → 生词本二次分级）
+
+- **阶段一 · 20 词章节学习**：词库按 **20 词/章** 组织；学习时逐词完成精学，支持一键点击「**加入生词本**」收拢重点词，并通过「**已学习**」推进章节完成度。
+- **阶段二 · 生词本复习与二次标记**：生词本内置 SM-2 间隔重复调度，复习时进行二次记忆评级——「**忘记 / 模糊 / 认识**」，自动计算下次复习间隔；桌面端支持快捷键（`Space` 展开释义、`1`/`2`/`3` 评级、`a` 朗读发音）。
+
+### 2. 9 项标准单词属性
+
+每张单词卡与词条详情页统一呈现 9 项标准结构化字段：
+
+| # | 属性 | 说明 |
+| --- | --- | --- |
+| 1 | 单词字母组成 | 音节 / 词根词缀拆分展示，辅助拼写记忆 |
+| 2 | 英音 / 美音发音 | UK / US 音标与双口音朗读，离线自动回退至 Web Speech API |
+| 3 | 精细词性 | 覆盖 `vt.` / `vi.` / `n.` / `adj.` / `adv.` / `prep.`，高亮及物/不及物搭配警示 |
+| 4 | 词频分级 | **低（Low）/ 中（Medium）/ 高（High）** 三档词频徽章 |
+| 5 | 释义 | 按词性分组的中文释义与英文释义 |
+| 6 | 高频词组 | 雅思写作与口语常用固定搭配与释义 |
+| 7 | 例句用法 | 语境例句及中文翻译，强化真实用法迁移 |
+| 8 | 词性派生 | 同族派生词列表，支持逐词点按发音 |
+| 9 | AI 释义 | 词源拆解、同义替换与易错辨析，支持多版本切换与版本锁定缓存 |
+
+### 3. AI 抽查计划（3 大主动回忆模式）
+
+在「故事与抽查 → AI 抽查计划」中，系统结合已学章节与生词本自动编排抽查任务，覆盖 3 种模式：
+
+- **听音拼写（Audio-to-Spelling）**：播放英/美音发音，拼写目标单词；
+- **看英释义（English-to-Meaning）**：根据英文单词完成词义辨析与回忆；
+- **看义拼写（Meaning-to-Spelling）**：根据中文释义与语境提示反向拼写英文单词。
+
+抽查中的错词会自动回流至生词本，形成「学习 → 抽查 → 错词巩固」闭环。
+
+### 4. 章末双 AI 故事 + 已学全局故事与完形填空
+
+- **章末双故事**：完成或进入任意 20 词章节后，可生成两类专属语境阅读——**用法串联故事（Usage-Linked Story）**（围绕本章节词组与 `vt.`/`vi.` 用法串联）与**时事新闻故事（Current-Affairs Story）**（贴近雅思阅读与写作语境）。
+- **已学全局故事（Learned-Chapters Global Story）**：聚合所有已学章节核心词生成跨章节连贯故事，持续激活长时记忆。
+- **一键完形填空（Cloze）与版本锁定**：上述故事均支持一键转为完形填空测试，并按版本持久化到 IndexedDB，支持锁定满意版本避免重复消耗 Token。
+
+### 5. 后台词库发布台（Admin Word Publishing Console）
+
+通过顶部栏入口进入「后台词库发布台」，提供端到端词条采集、校验与编章能力：
+
+- **持久化总开关（默认关闭）**：GitHub 开源词库检索功能提供持久化开关且**默认 OFF**，避免未经授权的外网请求；开启后通过本地 Vite 中间件（`server/publishPipelinePlugin.ts`）代理检索候选词。
+- **三源交叉校验**：自动并行查询 **Free Dictionary**、**Wiktionary** 与 **Datamuse** 三个公开词典数据源，比对音标、词性、释义与例句并输出一致性结论。
+- **9 属性可视化编辑器 + 20 词编章发布**：逐项补全与审核 9 项标准单词属性，满编或按组整理后以 **20 词/章** 规格一键发布至本地词库。
+
+### 6. BYOK AI 引擎与隐私优先备份
+
+- **多引擎自带密钥（BYOK）**：支持 **OpenAI 兼容接口**（OpenAI / DeepSeek / OpenRouter / 硅基流动）、**Google Gemini** 与免密钥本地 **Ollama**（`http://127.0.0.1:11434/v1`）。
+- **安全导出备份**：支持 CSV 导出与 JSON 全量备份；导出 JSON 时**默认自动剥离 API Key**（仅在手动勾选时包含）。
 
 ---
 
@@ -38,7 +92,7 @@ OpenDict 使用相对资源路径（`base: './'`）与 `capacitor.config.ts`（`
 pnpm add @capacitor/ios @capacitor/android
 ```
 
-核心 3 步构建并同步到原生工程：
+构建并同步到原生工程：
 
 ```bash
 pnpm build
@@ -46,7 +100,7 @@ pnpm cap:add:ios && pnpm cap:add:android
 pnpm cap:sync
 ```
 
-随后打开对应 IDE 运行真机或模拟器：
+打开原生 IDE 运行真机或模拟器：
 
 ```bash
 pnpm cap:open:ios      # 在 Xcode 中打开 iOS 工程
@@ -57,30 +111,13 @@ pnpm cap:open:android  # 在 Android Studio 中打开 Android 工程
 
 ---
 
-## 核心特性
-
-- **100 精校内置词 + 3,400+ 词库预检导入**：内置 5 个高频雅思主题章节（环境、科技、教育、政府、医疗），支持 CSV / TXT / JSON 拖拽或粘贴导入，导入前执行 Dry-Run 预检，自动识别重复词、章节区间、缺词性条目与行级报错。
-- **精细 `vt.`/`vi.` 词性标签与用法警示**：区分及物动词（`vt.`）、不及物动词（`vi.`）及复合词性（`vt.&vi.`），高亮常考介词搭配与直加宾语陷阱，避免雅思写作与口语误用。
-- **英音 / 美音双发音 + 离线兜底**：支持 UK / US 切换与自动朗读，在线词典音频不可达时无缝回退至浏览器 Web Speech API。
-- **BYOK AI 引擎 + 版本锁定缓存**：
-  - 支持 **OpenAI 兼容接口**（OpenAI / DeepSeek / OpenRouter / 硅基流动）、**Google Gemini**、以及免密钥的本地 **Ollama**（`http://127.0.0.1:11434/v1`）。
-  - 所有 AI 生成结果（词源拆解、Band 7/8 同义替换、章节短篇、双语新闻、跨章连载）按版本持久化至本地缓存，支持「锁定满意版本」与多版本切换，避免重复消耗 Token。
-  - 内置离线精校示范，零配置也可即刻体验完整 AI 学习流。
-- **多模式练习与 SM-2 间隔重复**：
-  - **AI 语境工坊**：章节故事、雅思新闻与跨章连载支持一键转为 **完形填空（Cloze）**。
-  - **听写与反向回忆**：内置音频听写（Dictation）与释义 / 同义替换反向回忆（Reverse Recall），错词自动收拢至生词本。
-  - **今日学习队列**：基于 SM-2 算法自动安排到期复习与新词，桌面端支持快捷键（`Space` 显示释义、`1`/`2`/`3` 分别标记忘记/模糊/认识、`a` 朗读发音）。
-- **本地存储与隐私优先备份**：数据保存在浏览器 IndexedDB；导出 JSON 全量备份时**默认自动剥离 API Key**（仅在手动勾选时包含），并支持一键导出 CSV 词表。
-
----
-
 ## 词库导入格式速查
 
 项目 `examples/` 目录提供可直接导入测试的样本文件：
 
 ### 1. CSV（[`examples/ielts-sample.csv`](examples/ielts-sample.csv)）
 
-标准 RFC 4180 CSV，首行为字段名（`word` 与 `meaning` 为核心字段，其余可选）：
+标准 RFC 4180 CSV，首行为字段名（`word` 与 `meaning` 为必填，其余可选，完整支持 9 属性字段扩展）：
 
 ```csv
 word,pos,meaning,englishDef,pattern,collocations,example,uk,us,chapter,isHighFreq,topics
@@ -102,7 +139,7 @@ endorse | vt. | 公开赞同，背书 | Medical associations endorsed the new sc
 
 ### 3. JSON 全量备份
 
-在应用「设置 → 数据导入与备份」中导出的 `.json` 文件包含词库、SM-2 复习进度、生词本、AI 版本缓存与测验记录，可直接在新设备导入恢复。
+在应用「设置与管理 → 数据导入与备份」中导出的 `.json` 文件包含词库、两阶段学习进度、生词本、AI 版本缓存与抽查记录，可直接在新设备导入恢复。
 
 ---
 
@@ -124,9 +161,9 @@ endorse | vt. | 公开赞同，背书 | Medical associations endorsed the new sc
 
 | 命令 | 说明 |
 | --- | --- |
-| `pnpm dev` | 启动本地开发服务器（`http://localhost:5173`） |
-| `pnpm typecheck` | 运行 `tsc --noEmit` 类型检查 |
-| `pnpm test:unit` | 运行 Vitest 单元测试与大词库性能测试 |
+| `pnpm dev` | 启动本地开发服务器与后台发布台代理插件（`http://localhost:5173`） |
+| `pnpm typecheck` | 运行 `tsc --noEmit` 严格类型检查 |
+| `pnpm test:unit` | 运行 Vitest 单元测试（含抽查引擎、发布管道与大词库性能测试） |
 | `pnpm build` | 构建生产包到 `dist/` |
 | `pnpm test:e2e` | 运行 Playwright 双视口 E2E 测试（需先执行 `pnpm build`） |
 
@@ -136,23 +173,24 @@ endorse | vt. | 公开赞同，背书 | Medical associations endorsed the new sc
 
 ### 1. 浏览器直连 Ollama 或自建 AI 接口报 CORS / 网络错误
 
-浏览器出于安全策略会拦截跨域请求。使用本地 Ollama 时，需允许前端来源（如 `http://localhost:5173`）跨域访问：
+使用本地 Ollama 时，请允许前端来源跨域访问：
 
 ```bash
 OLLAMA_ORIGINS="*" ollama serve
 ```
 
-若使用第三方中转或企业内网接口，请确认目标服务响应头包含 `Access-Control-Allow-Origin`，或使用支持浏览器 CORS 的 OpenAI 兼容网关 / Capacitor 原生打包运行。
+若使用第三方中转或企业内网接口，请确认目标服务返回 `Access-Control-Allow-Origin` 响应头，或通过 Capacitor 打包原生应用运行。
 
-### 2. iOS Safari 清理缓存导致学习进度丢失
+### 2. 后台词库发布台的 GitHub 检索与三源校验未生效
 
-iOS Safari 可能会在设备存储紧张或长期未访问时回收 PWA / 网页的 IndexedDB 数据。建议：
-- 定期在「设置」中点击导出 **JSON 全量备份**（默认不含 API Key，可放心存至 iCloud / 备忘录 / Git 私有仓）；
-- 如长期在 iPhone 上使用，推荐通过上方 Capacitor 步骤打包为原生 iOS App，或使用桌面浏览器定期同步备份文件。
+- 请先确认在「后台词库发布台」中已手动打开 GitHub 检索开关（出于隐私与限流保护，该开关默认持久化为关闭状态）；
+- 检索与三源交叉校验依赖 `pnpm dev` 启动的本地 Vite 中间件插件（`server/publishPipelinePlugin.ts`），纯静态文件托管环境下仅支持本地 9 属性手动编辑与离线词库管理。
 
-### 3. 首次运行 Playwright E2E 提示缺少 Chromium
+### 3. iOS Safari 清理缓存导致学习进度丢失
 
-在本地首次执行 `./scripts/verify.sh` 前，如尚未安装 Playwright 浏览器内核，可执行：
+iOS Safari 在存储紧张时可能回收网页 IndexedDB 数据。建议定期在「设置与管理」导出 **JSON 全量备份**（默认不含 API Key），或通过上方 Capacitor 流程打包为原生 iOS App 使用。
+
+### 4. 首次运行 Playwright E2E 提示缺少 Chromium
 
 ```bash
 pnpm exec playwright install chromium
@@ -164,15 +202,21 @@ pnpm exec playwright install chromium
 
 ```text
 openDict/
+├── server/
+│   └── publishPipelinePlugin.ts   # Vite 本地中间件：GitHub 词库检索与三源交叉校验代理
 ├── src/
-│   ├── core/          # SM-2 复习算法、vt./vi. 词性解析、导入导出、BYOK AI 客户端与完形填空引擎
-│   ├── data/          # 100 个内置雅思高频词与离线精校 AI 示范缓存
-│   ├── db/            # Dexie IndexedDB 数据库定义与初始化种子
-│   ├── components/    # 单词卡、音频朗读、AI 版本控制、导入向导与测验面板
-│   └── pages/         # 今日学习、章节词表、生词本、AI 语境工坊、设置页
-├── examples/          # CSV / TXT 示例词表
-├── scripts/verify.sh  # 四重自动化验收脚本
-├── tests/             # Vitest 单元测试与 Playwright 双视口 E2E 测试
+│   ├── core/                      # 两阶段 SRS 调度、9 属性导入导出、AI 抽查引擎、发布管道、BYOK AI 与完形填空
+│   ├── data/                      # 100 个内置精校词（5 章 × 20 词）与离线 AI 示范缓存
+│   ├── db/                        # Dexie IndexedDB 数据库定义与初始化种子
+│   ├── components/
+│   │   ├── admin/                 # 后台开关控制与 9 属性词条草稿编辑器
+│   │   ├── word/                  # 9 项标准单词属性卡、词性/词频徽章、发音与详情抽屉
+│   │   ├── quiz/                  # AI 抽查计划（3 模式）、章末双故事/全局故事与完形填空面板
+│   │   └── import/                # CSV / TXT / JSON Dry-Run 预检导入向导
+│   └── pages/                     # 今日学习、章节词库、生词本、故事与抽查、设置与管理、后台词库发布台
+├── examples/                      # CSV / TXT 示例词表
+├── scripts/verify.sh              # 四重自动化验收脚本
+├── tests/                         # Vitest 单元测试与 Playwright 双视口 E2E 测试
 └── capacitor.config.ts
 ```
 

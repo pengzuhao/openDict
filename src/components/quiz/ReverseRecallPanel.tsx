@@ -12,7 +12,11 @@ import {
 } from 'lucide-react';
 import { db, saveQuizSession } from '../../db';
 import { playWordAudio } from '../../core/audio';
-import { buildChapterSummaries, recordWordReview } from '../../core/srs';
+import {
+  buildChapterSummaries,
+  recordWordbookReview,
+  toggleWordbookMembership,
+} from '../../core/srs';
 import { diffSpelling, getProgressiveHint, type SpellingCharDiff } from '../../core/clozeEngine';
 import type {
   AccentType,
@@ -90,9 +94,7 @@ export function ReverseRecallPanel({
         .sort((a, b) => a.orderInChapter - b.orderInChapter);
     }
     if (source === 'wordbook') {
-      return words.filter(
-        (w) => w.inWordbook && (w.bookStatus === 'forgot' || w.bookStatus === 'fuzzy'),
-      );
+      return words.filter((w) => w.inWordbook);
     }
     return words.filter((w) => w.isHighFreq);
   }, [words, source, selectedChapter]);
@@ -127,7 +129,12 @@ export function ReverseRecallPanel({
   };
 
   const handleAddWordbook = async (wordId: string) => {
-    await recordWordReview(wordId, 'forgot');
+    await toggleWordbookMembership(wordId, true);
+    setAddedToBookIds((prev) => ({ ...prev, [wordId]: true }));
+  };
+
+  const handleMarkForgot = async (wordId: string) => {
+    await recordWordbookReview(wordId, 'forgot');
     setAddedToBookIds((prev) => ({ ...prev, [wordId]: true }));
   };
 
@@ -307,25 +314,21 @@ export function ReverseRecallPanel({
               )}
             </div>
 
-            {/* English definition prompt */}
-            {englishPrompt ? (
-              <div className="space-y-1">
-                <p className="text-[11px] font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
-                  英文释义反推（Band 7–8+ 目标词）
-                </p>
-                <p className="font-oxford text-[15px] leading-relaxed font-medium text-stone-900 break-words dark:text-slate-100">
-                  {maskTargetInText(englishPrompt, currentWord.word)}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <p className="text-[11px] font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
-                  中文释义反推
-                </p>
-                <p className="text-sm font-semibold text-stone-900 dark:text-slate-100">
-                  {currentWord.posMeanings.map((m) => `${m.pos} ${m.meaning}`).join('；')}
-                </p>
-              </div>
+            {/* Chinese Meaning Primary Prompt (V1 看语义拼写) */}
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+                看语义拼写（根据释义拼出目标词）
+              </p>
+              <p className="text-sm font-semibold text-stone-900 dark:text-slate-100">
+                {currentWord.posMeanings.map((m) => `${m.pos} ${m.meaning}`).join('；')}
+              </p>
+            </div>
+
+            {/* Optional English definition prompt */}
+            {englishPrompt && (
+              <p className="font-oxford text-xs leading-relaxed text-stone-600 break-words dark:text-slate-300">
+                英文释义：{maskTargetInText(englishPrompt, currentWord.word)}
+              </p>
             )}
 
             {/* Basic synonym upgrade prompt if paraphrase cache exists */}
@@ -474,17 +477,49 @@ export function ReverseRecallPanel({
                     {addedToBookIds[currentWord.id] ? (
                       <>
                         <BookmarkCheck className="h-3.5 w-3.5" />
-                        <span>已入单词本</span>
+                        <span>已入生词本</span>
                       </>
                     ) : (
                       <>
                         <BookmarkPlus className="h-3.5 w-3.5" />
-                        <span>加入单词本</span>
+                        <span>加入生词本</span>
                       </>
                     )}
                   </button>
+                  {!checkedResult.isCorrect && (
+                    <button
+                      type="button"
+                      onClick={() => void handleMarkForgot(currentWord.id)}
+                      className="inline-flex min-h-[36px] touch-manipulation items-center rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200"
+                    >
+                      标为忘记
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {/* Letter-by-letter Spelling Diff */}
+              {!checkedResult.isCorrect && (
+                <div
+                  aria-label="逐字母拼写对比"
+                  className="flex flex-wrap items-center gap-1 rounded-lg bg-white px-3 py-2 font-mono text-sm font-bold ring-1 ring-stone-200/80 dark:bg-slate-900 dark:ring-slate-700"
+                >
+                  {checkedResult.chars.map((item, idx) => (
+                    <span
+                      key={idx}
+                      className={
+                        item.status === 'match'
+                          ? 'rounded bg-emerald-100/80 px-1 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
+                          : item.status === 'missing'
+                            ? 'rounded border border-dashed border-amber-500 bg-amber-50 px-1 text-amber-800 dark:border-amber-400 dark:bg-amber-950/60 dark:text-amber-300'
+                            : 'rounded bg-rose-100 px-1 text-rose-800 line-through dark:bg-rose-900/60 dark:text-rose-200'
+                      }
+                    >
+                      {item.char}
+                    </span>
+                  ))}
+                </div>
+              )}
 
               {/* Full POS Meanings */}
               <div className="space-y-1 text-xs text-stone-700 dark:text-slate-300">
