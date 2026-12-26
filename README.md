@@ -1,6 +1,15 @@
 # OpenDict
 
-**本地优先、开源、Mobile-First（支持 Capacitor 7 一键打包 iOS & Android）的雅思核心词学习应用**：围绕 **20 词分章两阶段学习闭环**、**9 项标准单词属性**、**AI 抽查计划**、**章末双故事 / 已学全局故事与完形填空**，以及**后台三源交叉校验词库发布台**打造完整的个人词汇工作流。
+**本地优先、开源、Mobile-First（支持 PWA 离线主屏安装与 Capacitor 7 一键打包 iOS & Android）的雅思核心词学习应用**：围绕 **20 词分章两阶段学习闭环**、**9 项标准单词属性**、**AI 抽查计划**、**章末双故事 / 已学全局故事与完形填空**，以及**后台三源交叉校验词库发布台**打造完整的个人词汇工作流。
+
+> **📱 iPhone / Android 一键离线使用（推荐 PWA 安装）**
+>
+> 直接打开在线版：**<https://pengzuhao.github.io/openDict/>**
+>
+> - **iPhone / iPad（Safari 2 步安装）**：
+>   1. 使用 **Safari** 打开 `https://pengzuhao.github.io/openDict/`，点击底部工具栏的 **「分享」** 按钮（带向上箭头的方框）；
+>   2. 向下滑动点击 **「添加到主屏幕」** → 右上角 **「添加」**，即可像原生 App 一样从桌面全屏启动并离线背词。
+> - **Android（Chrome / Edge）**：打开链接后点击页面顶部的 **「安装到桌面」** 提示，或浏览器菜单中的 **「安装应用」** 即可。
 
 - **零账号、零订阅**：词库、学习进度、生词本与 AI 缓存全部存储在本地 IndexedDB（Dexie），无需注册即可离线学习。
 - **开箱即用**：内置 100 个精校雅思核心词（5 章 × 20 词）与离线 AI 示范内容，未配置 API Key 也可完整体验学习、故事与抽查流程。
@@ -202,6 +211,10 @@ pnpm exec playwright install chromium
 
 ```text
 openDict/
+├── public/
+│   ├── manifest.webmanifest       # PWA Web App Manifest（相对路径适配 GitHub Pages）
+│   ├── sw.js                      # 离线 Service Worker（App Shell + 静态资源缓存）
+│   └── icons/                     # Apple Touch Icon (180) 与 PWA PNG 图标 (192 / 512 / maskable)
 ├── server/
 │   └── publishPipelinePlugin.ts   # Vite 本地中间件：GitHub 词库检索与三源交叉校验代理
 ├── src/

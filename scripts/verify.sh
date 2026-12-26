@@ -96,7 +96,13 @@ if ! grep -Eq '(src|href)="\./assets/' "${REPO_ROOT}/dist/index.html"; then
   echo "${C_RED}dist/index.html does not reference ./assets/ (required for Capacitor WebView)${C_RESET}" >&2
   exit 1
 fi
-pass_note "Production build succeeded and verified ./assets/ relative paths"
+for pwa_file in "dist/manifest.webmanifest" "dist/sw.js" "dist/icons/apple-touch-icon.png"; do
+  if [[ ! -f "${REPO_ROOT}/${pwa_file}" ]]; then
+    echo "${C_RED}Missing required PWA artifact: ${pwa_file}${C_RESET}" >&2
+    exit 1
+  fi
+done
+pass_note "Production build succeeded and verified ./assets/ relative paths + PWA artifacts"
 
 # 4. Playwright dual-viewport E2E tests (default full mode)
 if [[ "$FAST_MODE" == "false" ]]; then

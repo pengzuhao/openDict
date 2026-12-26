@@ -13,6 +13,7 @@ import {
   SunMoon,
 } from 'lucide-react';
 import type { AccentType, AppTab, LayoutMode, ThemeMode } from '../../types';
+import { PwaInstallBanner } from './PwaInstallBanner';
 
 const TAB_META: Array<{
   id: Exclude<AppTab, 'admin'>;
@@ -214,6 +215,7 @@ export function AppShell({
 
         {/* Main Content */}
         <main className="flex min-w-0 flex-1 flex-col px-3.5 pt-3 pb-[calc(72px+env(safe-area-inset-bottom,0px))] sm:px-4">
+          <PwaInstallBanner />
           {children}
         </main>
 
