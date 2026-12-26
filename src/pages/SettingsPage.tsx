@@ -36,6 +36,7 @@ import { pullSyncFromGist, syncWithGist } from '../core/gistSync';
 import { ImportWizard } from '../components/import/ImportWizard';
 import { CloudSyncCard } from '../components/settings/CloudSyncCard';
 import { GenerateInviteModal } from '../components/settings/EncryptedInviteModal';
+import { InviteManagerCard } from '../components/settings/InviteManagerCard';
 import type {
   CloudSyncStatus,
   ManualPullResult,
@@ -50,6 +51,8 @@ import {
   type AiProviderType,
   type AppSettings,
   type CloudSyncConfig,
+  type InviteRevocationSettings,
+  type IssuedInviteRecord,
   type LayoutMode,
   type ThemeMode,
 } from '../types';
@@ -559,6 +562,21 @@ export function SettingsPage({
         setIsTestingFallbackAi(false);
       }
     }
+  };
+
+  const handleInviteCreated = async (
+    record: IssuedInviteRecord,
+    updatedRevocation?: InviteRevocationSettings,
+  ) => {
+    const existing = settings.issuedInvites ?? [];
+    const nextInvites = [
+      record,
+      ...existing.filter((item) => item.inviteId !== record.inviteId),
+    ];
+    await onUpdateSettings({
+      issuedInvites: nextInvites,
+      ...(updatedRevocation ? { inviteRevocation: updatedRevocation } : {}),
+    });
   };
 
   const handleRestoreBuiltin = async () => {
@@ -1291,7 +1309,7 @@ export function SettingsPage({
                 </span>
               </div>
               <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
-                采用浏览器原生 AES-256-GCM 加密，# 井号后的内容绝不发给 GitHub 服务器；发给 iPhone 打开输口令即可免手敲激活。
+                采用 PBKDF2 60万轮 + AES-256-GCM AAD 浏览器本地加密，# 井号后绝不发给服务器；发给 iPhone 或好友打开输口令即可免手敲激活，并支持在下方随时吊销。
               </p>
             </div>
             <button
@@ -1307,13 +1325,24 @@ export function SettingsPage({
         </div>
       </section>
 
-      <GenerateInviteModal
-        open={shareModalOpen}
-        aiConfig={buildCleanedAiConfig()}
-        cloudSync={settings.cloudSync}
-        hasUnsavedChanges={isAiDirty}
-        onClose={() => setShareModalOpen(false)}
+      {/* 3.5 Issued Invites & Remote Revocation Manager Card */}
+      <InviteManagerCard
+        settings={settings}
+        onUpdateSettings={onUpdateSettings}
       />
+
+      {shareModalOpen && (
+        <GenerateInviteModal
+          open={shareModalOpen}
+          aiConfig={buildCleanedAiConfig()}
+          cloudSync={settings.cloudSync}
+          inviteRevocation={settings.inviteRevocation}
+          issuedInvites={settings.issuedInvites}
+          hasUnsavedChanges={isAiDirty}
+          onInviteCreated={handleInviteCreated}
+          onClose={() => setShareModalOpen(false)}
+        />
+      )}
 
       {/* 4. Learning Preferences & Builtin Lexicon Restore */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">

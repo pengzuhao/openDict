@@ -8,10 +8,11 @@ import {
   type ReactNode,
 } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AlertTriangle, RotateCw } from 'lucide-react';
+import { AlertTriangle, RotateCw, ShieldOff, X } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import { UnlockInviteModal } from './components/settings/EncryptedInviteModal';
 import { warmUpAudio } from './core/audio';
+import { checkInviteRevoked, revokeActiveInviteGrant } from './core/inviteRevocation';
 import {
   extractEncryptedHashPayload,
   type EncryptedShareBundle,
@@ -124,6 +125,18 @@ function OpenDictApp() {
     'chapter_story',
   );
   const [pendingInvitePayload, setPendingInvitePayload] = useState<string | null>(null);
+  const [inviteRevokedNotice, setInviteRevokedNotice] = useState<string | null>(null);
+
+  const localRevokedIds = useMemo(
+    () =>
+      (settings.issuedInvites ?? [])
+        .filter((item) => item.status === 'revoked')
+        .map((item) => item.inviteId),
+    [settings.issuedInvites],
+  );
+  const localRevokedIdsKey = useMemo(() => localRevokedIds.join(','), [localRevokedIds]);
+  const activeGrantId = settings.activeInviteGrant?.inviteId ?? '';
+  const activeGrantRevocationUrl = settings.activeInviteGrant?.revocationUrl ?? '';
 
   const cloudSync = useCloudAutoSync({
     settings,
@@ -149,6 +162,34 @@ function OpenDictApp() {
     return () => window.removeEventListener('hashchange', consumeEncryptedHash);
   }, []);
 
+  // Boot-time revocation check for devices activated via a revocable invite grant
+  useEffect(() => {
+    if (bootState !== 'ready' || !activeGrantId) return;
+
+    const controller = new AbortController();
+    const revokedIdsSnapshot = localRevokedIdsKey ? localRevokedIdsKey.split(',') : [];
+
+    void (async () => {
+      const result = await checkInviteRevoked(
+        activeGrantId,
+        activeGrantRevocationUrl || undefined,
+        revokedIdsSnapshot,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (result.revoked) {
+        await revokeActiveInviteGrant();
+        if (!controller.signal.aborted) {
+          setInviteRevokedNotice(
+            '当前设备使用的共享 AI 授权已被签发者吊销，已自动清除共享密钥，可在「设置管理」重新配置。',
+          );
+        }
+      }
+    })();
+
+    return () => controller.abort();
+  }, [bootState, activeGrantId, activeGrantRevocationUrl, localRevokedIdsKey]);
+
   const handleApplyShareBundle = useCallback(
     async (bundle: EncryptedShareBundle) => {
       const patch: Partial<AppSettings> = {
@@ -158,6 +199,14 @@ function OpenDictApp() {
             ? { ...DEFAULT_AI_FALLBACK_CONFIG, ...bundle.ai.fallback }
             : { ...DEFAULT_AI_FALLBACK_CONFIG, enabled: false },
         },
+        activeInviteGrant: bundle.inviteId
+          ? {
+              inviteId: bundle.inviteId,
+              ...(bundle.label ? { label: bundle.label } : {}),
+              activatedAt: new Date().toISOString(),
+              ...(bundle.revocationUrl ? { revocationUrl: bundle.revocationUrl } : {}),
+            }
+          : null,
       };
       if (bundle.cloudSync) {
         patch.cloudSync = {
@@ -166,6 +215,7 @@ function OpenDictApp() {
           lastSyncError: undefined,
         };
       }
+      setInviteRevokedNotice(null);
       await updateSettings(patch);
     },
     [updateSettings],
@@ -296,6 +346,48 @@ function OpenDictApp() {
       cloudSyncStatus={headerCloudSyncStatus}
       onTriggerCloudSync={() => void cloudSync.triggerManualSync()}
     >
+      {inviteRevokedNotice && (
+        <div
+          role="alert"
+          data-testid="invite-revoked-banner"
+          className="mb-3 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 shadow-xs dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200"
+        >
+          <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="leading-relaxed font-medium break-words">{inviteRevokedNotice}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="btn-revoked-goto-settings"
+                onClick={() => {
+                  setActiveTab('settings');
+                  setInviteRevokedNotice(null);
+                }}
+                className="inline-flex min-h-[36px] touch-manipulation items-center justify-center rounded-lg bg-rose-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-rose-700"
+              >
+                前往设置管理
+              </button>
+              <button
+                type="button"
+                data-testid="btn-dismiss-revoked-banner"
+                onClick={() => setInviteRevokedNotice(null)}
+                className="inline-flex min-h-[36px] touch-manipulation items-center justify-center rounded-lg border border-rose-300 bg-[var(--bg-card)] px-3 text-[11px] font-semibold text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-700 dark:text-rose-200 dark:hover:bg-rose-950/70"
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInviteRevokedNotice(null)}
+            aria-label="关闭吊销提示"
+            className="inline-flex h-8 w-8 shrink-0 touch-manipulation items-center justify-center rounded-lg text-rose-600 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-950/70"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {activeTab === 'today' && (
         <TodayStudyPage
           words={words}
@@ -367,6 +459,7 @@ function OpenDictApp() {
 
       <UnlockInviteModal
         payload={pendingInvitePayload}
+        localRevokedIds={localRevokedIds}
         onApplyShareBundle={handleApplyShareBundle}
         onPullCloudBackup={cloudSync.triggerManualPull}
         onDismiss={() => setPendingInvitePayload(null)}

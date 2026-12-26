@@ -5,15 +5,27 @@ import type {
   CloudSyncConfig,
 } from '../types';
 
-const FORMAT_VERSION_V1 = 1;
-const FORMAT_VERSION_V2 = 2;
+export const FORMAT_VERSION_V1 = 1;
+export const FORMAT_VERSION_V2 = 2;
+export const FORMAT_VERSION_V3 = 3;
+
+export const PBKDF2_ITERATIONS_LEGACY = 120_000;
+export const PBKDF2_ITERATIONS_V3 = 600_000;
+export const MIN_PASSPHRASE_LENGTH_V3 = 8;
+
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
+const HEADER_BYTES = 1 + SALT_BYTES + IV_BYTES; // 29 bytes: [version(1B) | salt(16B) | iv(12B)]
 const MIN_CIPHERTEXT_BYTES = 16; // AES-GCM 128-bit authentication tag
-const PBKDF2_ITERATIONS = 120_000;
 
 const DECRYPT_ERROR_MESSAGE = '解锁口令错误或激活链接已损坏，请核对后重试';
+const SHORT_PASSPHRASE_ERROR_MESSAGE =
+  '解锁口令至少需要 8 位字符，建议使用自动生成的随机强口令';
+
 const VALID_PROVIDERS = new Set<AiProviderType>(['openai_compatible', 'gemini', 'ollama']);
+const INVITE_ID_REGEX = /^inv_[a-zA-Z0-9_-]{4,32}$/;
+const INVITE_ID_CHARSET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const STRONG_PASSPHRASE_CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 
 export type ShareableCloudSyncConfig = Pick<
   CloudSyncConfig,
@@ -23,6 +35,10 @@ export type ShareableCloudSyncConfig = Pick<
 export interface EncryptedShareBundle {
   ai: AiProviderConfig;
   cloudSync?: ShareableCloudSyncConfig;
+  inviteId?: string;
+  label?: string;
+  createdAt?: string;
+  revocationUrl?: string;
 }
 
 function getCryptoApi(): Crypto {
@@ -31,6 +47,40 @@ function getCryptoApi(): Crypto {
     throw new Error('当前浏览器环境不支持 Web Crypto 加密（请使用 HTTPS 或 localhost 访问）');
   }
   return cryptoObj;
+}
+
+function pickRandomChars(charset: string, count: number): string {
+  const cryptoObj = getCryptoApi();
+  const len = charset.length;
+  const maxUnbiased = Math.floor(256 / len) * len;
+  const buf = new Uint8Array(Math.max(count * 2, 16));
+  let result = '';
+
+  while (result.length < count) {
+    cryptoObj.getRandomValues(buf);
+    for (let i = 0; i < buf.length && result.length < count; i += 1) {
+      if (buf[i] < maxUnbiased) {
+        result += charset[buf[i] % len];
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Generate an opaque, random revocable invite identifier (`inv_` + 8 lowercase alphanumeric chars).
+ */
+export function generateInviteId(): string {
+  return `inv_${pickRandomChars(INVITE_ID_CHARSET, 8)}`;
+}
+
+/**
+ * Generate a cryptographically strong, human-readable passphrase (`XXXX-XXXX-XXXX`, 12 chars / ~69 bits entropy)
+ * using unambiguous characters via `crypto.getRandomValues`.
+ */
+export function generateStrongPassphrase(): string {
+  const raw = pickRandomChars(STRONG_PASSPHRASE_CHARSET, 12);
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -87,6 +137,27 @@ function isAllowedShareBaseUrl(rawUrl: string): boolean {
     return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
   }
   return false;
+}
+
+/**
+ * Strictly validate an optional invite revocation URL:
+ * requires `https://` (e.g. `https://gist.githubusercontent.com/...` or another HTTPS host)
+ * with no embedded credentials.
+ */
+export function isAllowedRevocationUrl(rawUrl: string): boolean {
+  const trimmed = (rawUrl ?? '').trim();
+  if (!trimmed) return false;
+  if (!trimmed.toLowerCase().startsWith('https://')) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (!parsed.hostname) return false;
+  if (parsed.username || parsed.password) return false;
+  return true;
 }
 
 function validateProviderType(value: unknown): AiProviderType {
@@ -209,9 +280,60 @@ function validateAndNormalizeShareCloudSync(raw: unknown): ShareableCloudSyncCon
   };
 }
 
+function validateOptionalMetadata(obj: Record<string, unknown>): {
+  inviteId?: string;
+  label?: string;
+  createdAt?: string;
+  revocationUrl?: string;
+} {
+  const meta: {
+    inviteId?: string;
+    label?: string;
+    createdAt?: string;
+    revocationUrl?: string;
+  } = {};
+
+  if (obj.inviteId !== undefined && obj.inviteId !== null && obj.inviteId !== '') {
+    if (typeof obj.inviteId !== 'string' || !INVITE_ID_REGEX.test(obj.inviteId.trim())) {
+      throw new Error('激活链接中的邀请 ID 格式无效，已拒绝导入');
+    }
+    meta.inviteId = obj.inviteId.trim();
+  }
+
+  if (obj.label !== undefined && obj.label !== null && obj.label !== '') {
+    if (typeof obj.label !== 'string') {
+      throw new Error('激活链接中的备注名称格式无效，已拒绝导入');
+    }
+    const cleanLabel = obj.label.trim().slice(0, 80);
+    if (cleanLabel) {
+      meta.label = cleanLabel;
+    }
+  }
+
+  if (obj.createdAt !== undefined && obj.createdAt !== null && obj.createdAt !== '') {
+    if (typeof obj.createdAt !== 'string') {
+      throw new Error('激活链接中的创建时间字段格式无效，已拒绝导入');
+    }
+    const cleanCreatedAt = obj.createdAt.trim();
+    if (cleanCreatedAt) {
+      meta.createdAt = cleanCreatedAt;
+    }
+  }
+
+  if (obj.revocationUrl !== undefined && obj.revocationUrl !== null && obj.revocationUrl !== '') {
+    if (typeof obj.revocationUrl !== 'string' || !isAllowedRevocationUrl(obj.revocationUrl)) {
+      throw new Error('激活链接中的吊销列表地址不安全，仅允许 https:// 地址');
+    }
+    meta.revocationUrl = obj.revocationUrl.trim();
+  }
+
+  return meta;
+}
+
 async function deriveAesKey(
   passphrase: string,
   salt: Uint8Array,
+  iterations: number,
   usages: KeyUsage[],
 ): Promise<CryptoKey> {
   const cryptoObj = getCryptoApi();
@@ -228,7 +350,7 @@ async function deriveAesKey(
     {
       name: 'PBKDF2',
       salt: new Uint8Array(salt),
-      iterations: PBKDF2_ITERATIONS,
+      iterations,
       hash: 'SHA-256',
     },
     keyMaterial,
@@ -241,14 +363,10 @@ async function deriveAesKey(
   );
 }
 
-async function encryptJsonPayload(
-  versionByte: number,
-  data: unknown,
-  passphrase: string,
-): Promise<string> {
+async function encryptV3JsonPayload(data: unknown, passphrase: string): Promise<string> {
   const cleanPassphrase = passphrase.trim();
-  if (cleanPassphrase.length < 4) {
-    throw new Error('解锁口令至少需要 4 位字符，请设置更安全的口令');
+  if (cleanPassphrase.length < MIN_PASSPHRASE_LENGTH_V3) {
+    throw new Error(SHORT_PASSPHRASE_ERROR_MESSAGE);
   }
 
   const cryptoObj = getCryptoApi();
@@ -257,50 +375,83 @@ async function encryptJsonPayload(
   cryptoObj.getRandomValues(salt);
   cryptoObj.getRandomValues(iv);
 
-  const key = await deriveAesKey(cleanPassphrase, salt, ['encrypt']);
+  // Bind 29-byte header [version(1B) | salt(16B) | iv(12B)] as GCM AAD
+  const header = new Uint8Array(HEADER_BYTES);
+  header[0] = FORMAT_VERSION_V3;
+  header.set(salt, 1);
+  header.set(iv, 1 + SALT_BYTES);
+
+  const key = await deriveAesKey(cleanPassphrase, salt, PBKDF2_ITERATIONS_V3, ['encrypt']);
   const plaintext = new TextEncoder().encode(JSON.stringify(data));
 
   const cipherBuffer = await cryptoObj.subtle.encrypt(
-    { name: 'AES-GCM', iv: new Uint8Array(iv) },
+    {
+      name: 'AES-GCM',
+      iv: new Uint8Array(iv),
+      additionalData: new Uint8Array(header),
+    },
     key,
     plaintext,
   );
   const ciphertext = new Uint8Array(cipherBuffer);
 
-  const packed = new Uint8Array(1 + SALT_BYTES + IV_BYTES + ciphertext.byteLength);
-  packed[0] = versionByte;
-  packed.set(salt, 1);
-  packed.set(iv, 1 + SALT_BYTES);
-  packed.set(ciphertext, 1 + SALT_BYTES + IV_BYTES);
+  const packed = new Uint8Array(HEADER_BYTES + ciphertext.byteLength);
+  packed.set(header, 0);
+  packed.set(ciphertext, HEADER_BYTES);
 
   return bytesToBase64Url(packed);
 }
 
-async function decryptRawJsonPayload(payload: string, passphrase: string): Promise<unknown> {
+async function decryptRawJsonPayload(
+  payload: string,
+  passphrase: string,
+): Promise<{ version: number; parsed: unknown }> {
   const cleanPassphrase = passphrase.trim();
   if (!cleanPassphrase) {
     throw new Error(DECRYPT_ERROR_MESSAGE);
   }
 
   const packed = base64UrlToBytes(payload);
-  if (packed.length < 1 + SALT_BYTES + IV_BYTES + MIN_CIPHERTEXT_BYTES) {
-    throw new Error(DECRYPT_ERROR_MESSAGE);
-  }
-  if (packed[0] !== FORMAT_VERSION_V1 && packed[0] !== FORMAT_VERSION_V2) {
+  if (packed.length < HEADER_BYTES + MIN_CIPHERTEXT_BYTES) {
     throw new Error(DECRYPT_ERROR_MESSAGE);
   }
 
+  const version = packed[0];
+  if (
+    version !== FORMAT_VERSION_V1 &&
+    version !== FORMAT_VERSION_V2 &&
+    version !== FORMAT_VERSION_V3
+  ) {
+    throw new Error(DECRYPT_ERROR_MESSAGE);
+  }
+
+  const header = packed.slice(0, HEADER_BYTES);
   const salt = packed.slice(1, 1 + SALT_BYTES);
-  const iv = packed.slice(1 + SALT_BYTES, 1 + SALT_BYTES + IV_BYTES);
-  const ciphertext = packed.slice(1 + SALT_BYTES + IV_BYTES);
+  const iv = packed.slice(1 + SALT_BYTES, HEADER_BYTES);
+  const ciphertext = packed.slice(HEADER_BYTES);
+
+  const iterations =
+    version === FORMAT_VERSION_V3 ? PBKDF2_ITERATIONS_V3 : PBKDF2_ITERATIONS_LEGACY;
 
   const cryptoObj = getCryptoApi();
-  const key = await deriveAesKey(cleanPassphrase, salt, ['decrypt']);
+  const key = await deriveAesKey(cleanPassphrase, salt, iterations, ['decrypt']);
+
+  const decryptParams: AesGcmParams =
+    version === FORMAT_VERSION_V3
+      ? {
+          name: 'AES-GCM',
+          iv: new Uint8Array(iv),
+          additionalData: new Uint8Array(header),
+        }
+      : {
+          name: 'AES-GCM',
+          iv: new Uint8Array(iv),
+        };
 
   let decryptedBuffer: ArrayBuffer;
   try {
     decryptedBuffer = await cryptoObj.subtle.decrypt(
-      { name: 'AES-GCM', iv: new Uint8Array(iv) },
+      decryptParams,
       key,
       new Uint8Array(ciphertext),
     );
@@ -310,16 +461,18 @@ async function decryptRawJsonPayload(payload: string, passphrase: string): Promi
 
   try {
     const jsonText = new TextDecoder().decode(new Uint8Array(decryptedBuffer));
-    return JSON.parse(jsonText);
+    return { version, parsed: JSON.parse(jsonText) };
   } catch {
     throw new Error(DECRYPT_ERROR_MESSAGE);
   }
 }
 
 /**
- * Encrypt an `EncryptedShareBundle` (`ai` + optional `cloudSync`) using Web Crypto
- * PBKDF2-SHA256 (120,000 iterations) + AES-256-GCM into a URL-safe Base64url string.
- * Plaintext format: `{ v: 2, ai, cloudSync? }`.
+ * Encrypt an `EncryptedShareBundle` (`ai`, optional `cloudSync`, and optional revocable invite metadata)
+ * using Web Crypto PBKDF2-SHA256 (600,000 iterations) + AES-256-GCM with 29-byte header AAD binding
+ * into a URL-safe Base64url string.
+ * Invites are permanently valid (no forced `exp` expiration).
+ * Plaintext envelope: `{ v: 3, inviteId?, label?, createdAt?, revocationUrl?, ai, cloudSync? }`.
  */
 export async function encryptShareBundleToHashPayload(
   bundle: EncryptedShareBundle,
@@ -333,32 +486,42 @@ export async function encryptShareBundleToHashPayload(
     bundle.cloudSync !== undefined
       ? validateAndNormalizeShareCloudSync(bundle.cloudSync)
       : undefined;
+  const meta = validateOptionalMetadata(bundle as unknown as Record<string, unknown>);
 
   const envelope: {
-    v: 2;
+    v: 3;
+    inviteId?: string;
+    label?: string;
+    createdAt?: string;
+    revocationUrl?: string;
     ai: AiProviderConfig;
     cloudSync?: ShareableCloudSyncConfig;
   } = {
-    v: 2,
+    v: 3,
+    ...(meta.inviteId ? { inviteId: meta.inviteId } : {}),
+    ...(meta.label ? { label: meta.label } : {}),
+    ...(meta.createdAt ? { createdAt: meta.createdAt } : {}),
+    ...(meta.revocationUrl ? { revocationUrl: meta.revocationUrl } : {}),
     ai: sanitizedAi,
     ...(sanitizedCloudSync ? { cloudSync: sanitizedCloudSync } : {}),
   };
 
-  return encryptJsonPayload(FORMAT_VERSION_V2, envelope, passphrase);
+  return encryptV3JsonPayload(envelope, passphrase);
 }
 
 /**
  * Decrypt and validate an `EncryptedShareBundle` from a Base64url `#cfg=` payload.
  * Seamlessly accepts:
- * - v2 envelope: `{ v: 2, ai, cloudSync? }`
- * - v1 envelope: `{ v: 1, ai }`
- * - legacy v1 raw `AiProviderConfig` JSON: `{ provider, baseUrl, apiKey, model, ... }`
+ * - v3 envelope: `{ v: 3, inviteId?, label?, createdAt?, revocationUrl?, ai, cloudSync? }` (600k PBKDF2 + AAD)
+ * - v2 envelope: `{ v: 2, ai, cloudSync? }` (120k PBKDF2)
+ * - v1 envelope: `{ v: 1, ai }` (120k PBKDF2)
+ * - legacy v1 raw `AiProviderConfig` JSON: `{ provider, baseUrl, apiKey, model, ... }` (120k PBKDF2)
  */
 export async function decryptShareBundleFromHashPayload(
   payload: string,
   passphrase: string,
 ): Promise<EncryptedShareBundle> {
-  const parsed = await decryptRawJsonPayload(payload, passphrase);
+  const { parsed } = await decryptRawJsonPayload(payload, passphrase);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(DECRYPT_ERROR_MESSAGE);
   }
@@ -377,6 +540,21 @@ export async function decryptShareBundleFromHashPayload(
       }
       return result;
     }
+    if (obj.v === 3) {
+      const ai = validateAndNormalizeAiConfig(obj.ai);
+      const meta = validateOptionalMetadata(obj);
+      const result: EncryptedShareBundle = {
+        ai,
+        ...(meta.inviteId ? { inviteId: meta.inviteId } : {}),
+        ...(meta.label ? { label: meta.label } : {}),
+        ...(meta.createdAt ? { createdAt: meta.createdAt } : {}),
+        ...(meta.revocationUrl ? { revocationUrl: meta.revocationUrl } : {}),
+      };
+      if (obj.cloudSync !== undefined && obj.cloudSync !== null) {
+        result.cloudSync = validateAndNormalizeShareCloudSync(obj.cloudSync);
+      }
+      return result;
+    }
     throw new Error(DECRYPT_ERROR_MESSAGE);
   }
 
@@ -386,16 +564,15 @@ export async function decryptShareBundleFromHashPayload(
 }
 
 /**
- * Encrypt an `AiProviderConfig` (including optional `fallback`) using Web Crypto
- * PBKDF2-SHA256 (120,000 iterations) + AES-256-GCM into a compact URL-safe Base64url string.
- * Binary format: [version=1 (1B), salt (16B), iv (12B), ciphertext+tag].
+ * Encrypt an `AiProviderConfig` (including optional `fallback`) using v3 Web Crypto
+ * PBKDF2-SHA256 (600,000 iterations) + AES-256-GCM with 29-byte header AAD binding
+ * into a compact URL-safe Base64url string.
  */
 export async function encryptAiConfigToHashPayload(
   ai: AiProviderConfig,
   passphrase: string,
 ): Promise<string> {
-  const sanitized = validateAndNormalizeAiConfig(ai);
-  return encryptJsonPayload(FORMAT_VERSION_V1, sanitized, passphrase);
+  return encryptShareBundleToHashPayload({ ai }, passphrase);
 }
 
 /**
@@ -428,8 +605,8 @@ export function extractEncryptedHashPayload(hash: string): string | null {
 
 /**
  * Decrypt and strictly validate an `AiProviderConfig` from a Base64url `#cfg=` payload.
- * Rejects wrong passphrases, tampered bytes, unsupported versions, and unsafe URLs.
- * Backward-compatible with both v1 and v2 payloads.
+ * Rejects wrong passphrases, tampered bytes/headers, unsupported versions, and unsafe URLs.
+ * Backward-compatible with v1, v2, and v3 payloads.
  */
 export async function decryptAiConfigFromHashPayload(
   payload: string,

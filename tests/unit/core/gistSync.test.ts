@@ -12,6 +12,7 @@ import {
   GIST_SYNC_FILENAME,
   GistSyncError,
   findExistingSyncGist,
+  isAllowedGistRawUrl,
   mergeSyncBackupIntoDb,
   pullSyncFromGist,
   pushSyncToGist,
@@ -586,6 +587,9 @@ describe('pushSyncToGist, pullSyncFromGist & syncWithGist', () => {
         'https://gist.githubusercontent.com/user/discovered-gist-77/raw/opendict-sync.json',
         expect.objectContaining({ method: 'GET' }),
       );
+      // Must NOT send Authorization header to raw_url
+      const rawFetchInit = fetchMock.mock.calls[2]?.[1] as RequestInit | undefined;
+      expect(rawFetchInit?.headers).toBeUndefined();
 
       expect((await testDb.words.get('ubiquitous'))?.bookStatus).toBe('known');
       expect(await testDb.checkPlans.get('plan-truncated')).toBeDefined();
@@ -595,6 +599,53 @@ describe('pushSyncToGist, pullSyncFromGist & syncWithGist', () => {
     } finally {
       await remoteDb.delete();
     }
+  });
+
+  it('strictly enforces gist.githubusercontent.com HTTPS allowlist for truncated raw_url and never fetches untrusted hosts', async () => {
+    expect(
+      isAllowedGistRawUrl(
+        'https://gist.githubusercontent.com/octocat/gist-1/raw/opendict-sync.json',
+      ),
+    ).toBe(true);
+    expect(isAllowedGistRawUrl('http://gist.githubusercontent.com/octocat/gist-1/raw/a.json')).toBe(
+      false,
+    );
+    expect(isAllowedGistRawUrl('https://evil.example.com/opendict-sync.json')).toBe(false);
+    expect(
+      isAllowedGistRawUrl('https://gist.githubusercontent.com.evil.com/raw/opendict-sync.json'),
+    ).toBe(false);
+    expect(
+      isAllowedGistRawUrl('https://user:pass@gist.githubusercontent.com/octocat/raw/a.json'),
+    ).toBe(false);
+    expect(isAllowedGistRawUrl('javascript:alert(1)')).toBe(false);
+    expect(isAllowedGistRawUrl('')).toBe(false);
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      makeJsonResponse({
+        id: 'evil-gist-1',
+        files: {
+          [GIST_SYNC_FILENAME]: {
+            filename: GIST_SYNC_FILENAME,
+            truncated: true,
+            content: '{"truncated":',
+            raw_url: 'https://attacker.example.com/steal-token.json',
+          },
+        },
+      }),
+    );
+
+    await expect(
+      pullSyncFromGist({ ...BASE_SYNC_CONFIG, gistId: 'evil-gist-1' }, testDb),
+    ).rejects.toSatisfy((err: unknown) => {
+      return (
+        err instanceof GistSyncError &&
+        err.code === 'INVALID_BACKUP' &&
+        err.hint.includes('gist.githubusercontent.com')
+      );
+    });
+
+    // Only the initial GET /gists/evil-gist-1 call happened; untrusted raw_url was NEVER fetched!
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('returns foundRemote: false on pull when no sync gist exists, and syncWithGist creates a new private gist', async () => {

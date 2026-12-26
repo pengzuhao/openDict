@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
+  ActiveInviteGrant,
   AdminDraftWord,
   AdminPipelineConfig,
   AiCacheEntry,
@@ -8,6 +9,8 @@ import type {
   AiProviderConfig,
   AppSettings,
   CloudSyncConfig,
+  InviteRevocationSettings,
+  IssuedInviteRecord,
   PosMeaning,
   QuizSessionRecord,
   WordEntry,
@@ -57,6 +60,11 @@ export const DEFAULT_CLOUD_SYNC_CONFIG: CloudSyncConfig = {
   autoSync: true,
 };
 
+export const DEFAULT_INVITE_REVOCATION_SETTINGS: InviteRevocationSettings = {
+  revocationGistId: '',
+  revocationRawUrl: '',
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
   key: 'app',
   accent: 'uk',
@@ -71,6 +79,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   adminPipeline: { ...DEFAULT_ADMIN_PIPELINE_CONFIG },
   cloudSync: { ...DEFAULT_CLOUD_SYNC_CONFIG },
+  issuedInvites: [],
+  activeInviteGrant: null,
+  inviteRevocation: { ...DEFAULT_INVITE_REVOCATION_SETTINGS },
   seedVersion: 0,
 };
 
@@ -174,6 +185,16 @@ export function normalizeWordId(rawWord: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+function cloneIssuedInvites(list?: IssuedInviteRecord[]): IssuedInviteRecord[] {
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => ({ ...item }));
+}
+
+function cloneActiveInviteGrant(grant?: ActiveInviteGrant | null): ActiveInviteGrant | null {
+  if (!grant || typeof grant !== 'object') return null;
+  return { ...grant };
+}
+
 /**
  * Read persisted app settings, merged safely with defaults.
  * Strictly read-only so Dexie `useLiveQuery` never throws ReadOnlyError on cold start.
@@ -190,6 +211,9 @@ export async function getSettings(database: OpenDictDB = db): Promise<AppSetting
       },
       adminPipeline: { ...DEFAULT_ADMIN_PIPELINE_CONFIG },
       cloudSync: { ...DEFAULT_CLOUD_SYNC_CONFIG },
+      issuedInvites: [],
+      activeInviteGrant: null,
+      inviteRevocation: { ...DEFAULT_INVITE_REVOCATION_SETTINGS },
     };
   }
   return {
@@ -215,12 +239,18 @@ export async function getSettings(database: OpenDictDB = db): Promise<AppSetting
       ...DEFAULT_CLOUD_SYNC_CONFIG,
       ...(existing.cloudSync ?? {}),
     },
+    issuedInvites: cloneIssuedInvites(existing.issuedInvites),
+    activeInviteGrant: cloneActiveInviteGrant(existing.activeInviteGrant),
+    inviteRevocation: {
+      ...DEFAULT_INVITE_REVOCATION_SETTINGS,
+      ...(existing.inviteRevocation ?? {}),
+    },
   };
 }
 
 /**
  * Persist partial settings updates cleanly with deep merge for nested `ai` (including `ai.fallback`),
- * `adminPipeline`, and `cloudSync`.
+ * `adminPipeline`, `cloudSync`, and invite revocation fields.
  */
 export async function saveSettings(
   patch: Partial<Omit<AppSettings, 'key'>>,
@@ -245,10 +275,10 @@ export async function saveSettings(
                 ...DEFAULT_AI_FALLBACK_CONFIG,
                 ...(current.ai.fallback ?? {}),
               },
-          providerKeys: {
-            ...(current.ai.providerKeys ?? {}),
-            ...(patch.ai.providerKeys ?? {}),
-          },
+          providerKeys:
+            patch.ai.providerKeys !== undefined
+              ? { ...patch.ai.providerKeys }
+              : { ...(current.ai.providerKeys ?? {}) },
         }
       : {
           ...current.ai,
@@ -275,6 +305,24 @@ export async function saveSettings(
       : {
           ...DEFAULT_CLOUD_SYNC_CONFIG,
           ...current.cloudSync,
+        },
+    issuedInvites:
+      patch.issuedInvites !== undefined
+        ? cloneIssuedInvites(patch.issuedInvites)
+        : cloneIssuedInvites(current.issuedInvites),
+    activeInviteGrant:
+      'activeInviteGrant' in patch
+        ? cloneActiveInviteGrant(patch.activeInviteGrant)
+        : cloneActiveInviteGrant(current.activeInviteGrant),
+    inviteRevocation: patch.inviteRevocation
+      ? {
+          ...DEFAULT_INVITE_REVOCATION_SETTINGS,
+          ...(current.inviteRevocation ?? {}),
+          ...patch.inviteRevocation,
+        }
+      : {
+          ...DEFAULT_INVITE_REVOCATION_SETTINGS,
+          ...(current.inviteRevocation ?? {}),
         },
   };
   await database.settings.put(next);
@@ -422,6 +470,12 @@ export async function ensureSeedData(
         cloudSync: {
           ...DEFAULT_CLOUD_SYNC_CONFIG,
           ...(existingSettings?.cloudSync ?? {}),
+        },
+        issuedInvites: cloneIssuedInvites(existingSettings?.issuedInvites),
+        activeInviteGrant: cloneActiveInviteGrant(existingSettings?.activeInviteGrant),
+        inviteRevocation: {
+          ...DEFAULT_INVITE_REVOCATION_SETTINGS,
+          ...(existingSettings?.inviteRevocation ?? {}),
         },
         seedVersion: CURRENT_SEED_VERSION,
       };

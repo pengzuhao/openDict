@@ -299,6 +299,31 @@ export interface CloudSyncConfig {
   lastSyncError?: string;
 }
 
+export interface IssuedInviteRecord {
+  inviteId: string;
+  label: string;
+  createdAt: string;
+  primaryHost: string;
+  primaryModel: string;
+  fallbackHost?: string;
+  includesCloudSync: boolean;
+  status: 'active' | 'revoked';
+  revokedAt?: string;
+  revocationUrl?: string;
+}
+
+export interface ActiveInviteGrant {
+  inviteId: string;
+  label?: string;
+  activatedAt: string;
+  revocationUrl?: string;
+}
+
+export interface InviteRevocationSettings {
+  revocationGistId: string;
+  revocationRawUrl: string;
+}
+
 export type AdminDraftStatus = 'candidate' | 'verified' | 'ready' | 'published';
 
 export type AdminDraftWordAttributes = Omit<
@@ -445,6 +470,9 @@ export interface AppSettings {
   ai: AiProviderConfig;
   adminPipeline: AdminPipelineConfig;
   cloudSync: CloudSyncConfig;
+  issuedInvites?: IssuedInviteRecord[];
+  activeInviteGrant?: ActiveInviteGrant | null;
+  inviteRevocation?: InviteRevocationSettings;
   lastBackupAt?: string;
   seedVersion?: number;
 }

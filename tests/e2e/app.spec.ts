@@ -903,13 +903,31 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     expect(parsedBackup.settings.ai.fallback?.enabled).toBe(true);
     expect(parsedBackup.settings.ai.fallback?.apiKey).toBe('');
 
-    // 3. Generate AES-256-GCM encrypted #cfg= invite link
+    // 3. Generate v3 AES-256-GCM (PBKDF2 600k + AAD) encrypted #cfg= invite link
     await page.getByTestId('btn-open-share-link').click();
     const generateModal = page.getByTestId('invite-generate-modal');
     await expect(generateModal).toBeVisible();
+    await expect(generateModal.getByTestId('invite-security-badge')).toContainText('PBKDF2 60万轮');
     await assertNoHorizontalOverflow(page, 'invite-generate-modal');
 
-    await generateModal.getByTestId('input-generate-passphrase').fill('ielts2026');
+    // Default strong 12-char passphrase is auto-filled; regenerate produces another strong passphrase
+    const passInput = generateModal.getByTestId('input-generate-passphrase');
+    const initialPass = await passInput.inputValue();
+    expect(initialPass).toMatch(/^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/);
+    await generateModal.getByTestId('btn-regen-passphrase').click();
+    const regenPass = await passInput.inputValue();
+    expect(regenPass).toMatch(/^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/);
+    expect(regenPass).not.toBe(initialPass);
+
+    // Passphrases shorter than 8 characters must be rejected
+    await passInput.fill('short77');
+    await generateModal.getByTestId('btn-generate-invite-url').click();
+    await expect(generateModal.getByTestId('invite-generate-error')).toBeVisible();
+    await expect(generateModal.getByTestId('invite-generate-error')).toContainText('8 位');
+
+    // Fill optional label + valid >= 8 char passphrase and generate
+    await generateModal.getByTestId('input-invite-label').fill('我的 iPhone 16');
+    await passInput.fill('ielts2026');
     await generateModal.getByTestId('btn-generate-invite-url').click();
 
     const urlLocator = generateModal.getByTestId('generated-invite-url');
@@ -919,6 +937,15 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     expect(inviteUrl).not.toContain(dummyPrimaryKey);
     expect(inviteUrl).not.toContain(dummyFallbackKey);
     await assertNoHorizontalOverflow(page, 'invite-generate-modal-with-url');
+
+    // Close modal and verify issued invite is recorded in Invite Manager Card
+    await generateModal.getByTestId('btn-close-generate-modal').click();
+    await expect(generateModal).toBeHidden();
+    const managerCard = page.getByTestId('invite-manager-card');
+    await expect(managerCard).toBeVisible();
+    await expect(managerCard).toContainText('我的 iPhone 16');
+    await expect(managerCard).toContainText('生效中');
+    await assertNoHorizontalOverflow(page, 'settings-invite-manager-card');
 
     // 4. Open generated #cfg= invite link in a completely fresh browser context
     const viewport = page.viewportSize() ?? (testInfo.project.name === 'desktop'
@@ -1208,7 +1235,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       await assertNoHorizontalOverflow(page, `header-cloud-sync-${tabId}`);
     }
 
-    // 3. Generate v2 encrypted #cfg= invite link with checkbox-include-cloud-sync checked
+    // 3. Generate v3 encrypted #cfg= invite link: checkbox-include-cloud-sync MUST safely default UNCHECKED
     await page.getByTestId('nav-tab-settings').click();
     await page.getByTestId('btn-open-share-link').click();
     const generateModal = page.getByTestId('invite-generate-modal');
@@ -1216,7 +1243,15 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     const includeCloudCheckbox = generateModal.getByTestId('checkbox-include-cloud-sync');
     await expect(includeCloudCheckbox).toBeVisible();
+    await expect(includeCloudCheckbox).not.toBeChecked();
+    await includeCloudCheckbox.check();
     await expect(includeCloudCheckbox).toBeChecked();
+
+    // Uncheck auto-init revocation in this test since Test 9 strictly asserts private Secret Gist sync
+    const autoInitRevCheckbox = generateModal.getByTestId('checkbox-auto-init-revocation');
+    if (await autoInitRevCheckbox.isVisible()) {
+      await autoInitRevCheckbox.uncheck();
+    }
 
     await generateModal.getByTestId('input-generate-passphrase').fill('cloud2026');
     await generateModal.getByTestId('btn-generate-invite-url').click();
@@ -1295,6 +1330,251 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       assertZeroErrors(freshTracker);
     } finally {
       await freshContext.close();
+    }
+  });
+
+  test('10. revocable permanent invite: secret-free revocation Gist, instant unlock block, and boot-time active grant purge', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    const dummyAiKey = 'ms-e2e-revoke-secret-55aa';
+    const dummyGistToken = 'ghp_mock_revoke_token_7788';
+    const mockRevGistId = 'rev-gist-999';
+    const mockOwner = 'mockuser';
+    const mockRawUrl = `https://gist.githubusercontent.com/${mockOwner}/${mockRevGistId}/raw/opendict-revocations.json`;
+
+    let storedRevocationJson = JSON.stringify({
+      schemaVersion: 1,
+      updatedAt: new Date().toISOString(),
+      revokedIds: [],
+    });
+    let patchCount = 0;
+
+    const attachRevocationMocks = async (targetPage: Page) => {
+      await targetPage.route('https://api.github.com/gists**', async (route) => {
+        const req = route.request();
+        const method = req.method();
+        const url = req.url();
+        const authHeader = req.headers()['authorization'] ?? '';
+        expect(authHeader).toBe(`Bearer ${dummyGistToken}`);
+
+        if (method === 'POST') {
+          const body = req.postDataJSON() as {
+            public?: boolean;
+            files?: Record<string, { content?: string }>;
+          };
+          const revContent = body.files?.['opendict-revocations.json']?.content ?? '';
+          expect(revContent.length).toBeGreaterThan(10);
+          expect(revContent, 'Revocation Gist must contain ZERO AI keys').not.toContain(dummyAiKey);
+          expect(revContent, 'Revocation Gist must contain ZERO GitHub tokens').not.toContain(
+            dummyGistToken,
+          );
+          storedRevocationJson = revContent;
+
+          await route.fulfill({
+            status: 201,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: mockRevGistId,
+              public: true,
+              owner: { login: mockOwner },
+              files: {
+                'opendict-revocations.json': {
+                  filename: 'opendict-revocations.json',
+                  raw_url: mockRawUrl,
+                  content: storedRevocationJson,
+                },
+              },
+            }),
+          });
+          return;
+        }
+
+        if (method === 'PATCH' && url.includes(`/${mockRevGistId}`)) {
+          patchCount += 1;
+          const body = req.postDataJSON() as {
+            files?: Record<string, { content?: string }>;
+          };
+          const revContent = body.files?.['opendict-revocations.json']?.content ?? '';
+          expect(revContent, 'Patched revocation Gist must contain ZERO AI keys').not.toContain(
+            dummyAiKey,
+          );
+          expect(
+            revContent,
+            'Patched revocation Gist must contain ZERO GitHub tokens',
+          ).not.toContain(dummyGistToken);
+          storedRevocationJson = revContent;
+
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: mockRevGistId,
+              public: true,
+              owner: { login: mockOwner },
+              files: {
+                'opendict-revocations.json': {
+                  filename: 'opendict-revocations.json',
+                  raw_url: mockRawUrl,
+                  content: storedRevocationJson,
+                },
+              },
+            }),
+          });
+          return;
+        }
+
+        await route.fulfill({ status: 404, body: JSON.stringify({ message: 'Not Found' }) });
+      });
+
+      await targetPage.route('https://gist.githubusercontent.com/**', async (route) => {
+        const headers = route.request().headers();
+        expect(
+          headers['authorization'],
+          'Revocation list fetch must NEVER send Authorization header',
+        ).toBeUndefined();
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: storedRevocationJson,
+        });
+      });
+    };
+
+    await attachRevocationMocks(page);
+    await bootApp(page);
+
+    // 1. Configure AI key and GitHub Token (without enabling auto cloud sync)
+    await page.getByTestId('nav-tab-settings').click();
+    await page.getByTestId('preset-primary-modelscope').click();
+    await page.getByTestId('input-ai-apikey').fill(dummyAiKey);
+    await page.getByTestId('btn-save-ai').click();
+    await expect(page.getByText('AI 配置已保存至本地 IndexedDB')).toBeVisible();
+
+    await page.getByTestId('input-gist-token').fill(dummyGistToken);
+    await page.getByTestId('btn-save-cloud-sync').click();
+    await expect(page.getByText('云同步配置已保存至本机 IndexedDB')).toBeVisible();
+
+    // 2. Generate a labeled revocable invite using auto-filled 12-char strong passphrase
+    await page.getByTestId('btn-open-share-link').click();
+    const generateModal = page.getByTestId('invite-generate-modal');
+    await expect(generateModal).toBeVisible();
+
+    const autoInitRevCheckbox = generateModal.getByTestId('checkbox-auto-init-revocation');
+    await expect(autoInitRevCheckbox).toBeVisible();
+    await expect(autoInitRevCheckbox).toBeChecked();
+
+    await generateModal.getByTestId('input-invite-label').fill('朋友小王');
+    const strongPassphrase = await generateModal
+      .getByTestId('input-generate-passphrase')
+      .inputValue();
+    expect(strongPassphrase).toMatch(/^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/);
+
+    await generateModal.getByTestId('btn-generate-invite-url').click();
+    await expect(generateModal.getByTestId('generated-invite-url')).toBeVisible();
+
+    const inviteUrl = (await generateModal.getByTestId('generated-invite-url').innerText()).trim();
+    const inviteId = (await generateModal.getByTestId('generated-invite-id').innerText()).trim();
+    expect(inviteId).toMatch(/^inv_[a-z0-9]{8}$/);
+    expect(inviteUrl).toContain('#cfg=');
+
+    await generateModal.getByTestId('btn-close-generate-modal').click();
+    await expect(generateModal).toBeHidden();
+
+    // Verify Invite Manager Card shows the active invite & remote revocation list enabled
+    const managerCard = page.getByTestId('invite-manager-card');
+    await expect(managerCard).toContainText('已启用在线吊销清单');
+    await expect(managerCard.getByTestId(`invite-row-${inviteId}`)).toContainText('朋友小王');
+    await expect(managerCard.getByTestId(`invite-status-${inviteId}`)).toHaveText('生效中');
+    await assertNoHorizontalOverflow(page, 'invite-manager-active');
+
+    const viewport =
+      page.viewportSize() ??
+      (testInfo.project.name === 'desktop'
+        ? { width: 1280, height: 800 }
+        : { width: 390, height: 844 });
+
+    // 3. Activate invite on Friend's device BEFORE revocation
+    const activeFriendCtx = await browser.newContext({ viewport });
+    const activeFriendPage = await activeFriendCtx.newPage();
+    const activeFriendTracker = attachErrorTracker(activeFriendPage);
+    await activeFriendPage.route('https://dict.youdao.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'audio/mpeg', body: Buffer.alloc(0) }),
+    );
+    await attachRevocationMocks(activeFriendPage);
+
+    try {
+      await activeFriendPage.goto(inviteUrl);
+      await expect(activeFriendPage.getByTestId('invite-unlock-modal')).toBeVisible();
+      await activeFriendPage.getByTestId('input-invite-passphrase').fill(strongPassphrase);
+      await activeFriendPage.getByTestId('btn-unlock-invite').click();
+      await expect(activeFriendPage.getByTestId('invite-unlock-success')).toBeVisible();
+      await activeFriendPage.getByTestId('btn-invite-start-using').click();
+
+      await activeFriendPage.getByTestId('nav-tab-settings').click();
+      await expect(activeFriendPage.getByTestId('input-ai-apikey')).toHaveValue(dummyAiKey);
+
+      // 4. Issuer clicks "吊销失效" -> updates mocked opendict-revocations.json with ONLY inviteId
+      await managerCard.getByTestId(`btn-revoke-invite-${inviteId}`).click();
+      await expect(managerCard.getByTestId(`invite-status-${inviteId}`)).toHaveText('已吊销');
+      await expect(managerCard.getByTestId('invite-manager-status')).toContainText('已吊销');
+      expect(patchCount).toBeGreaterThanOrEqual(1);
+
+      const parsedRevPayload = JSON.parse(storedRevocationJson) as {
+        schemaVersion: number;
+        revokedIds: string[];
+      };
+      expect(parsedRevPayload.schemaVersion).toBe(1);
+      expect(parsedRevPayload.revokedIds).toEqual([inviteId]);
+      expect(storedRevocationJson).not.toContain(dummyAiKey);
+      expect(storedRevocationJson).not.toContain(dummyGistToken);
+      await assertNoHorizontalOverflow(page, 'invite-manager-revoked');
+
+      // 5. Fresh browser opening the revoked #cfg= URL MUST be blocked before saving
+      const blockedCtx = await browser.newContext({ viewport });
+      const blockedPage = await blockedCtx.newPage();
+      const blockedTracker = attachErrorTracker(blockedPage);
+      await blockedPage.route('https://dict.youdao.com/**', (route) =>
+        route.fulfill({ status: 200, contentType: 'audio/mpeg', body: Buffer.alloc(0) }),
+      );
+      await attachRevocationMocks(blockedPage);
+
+      try {
+        await blockedPage.goto(inviteUrl);
+        const unlockModal = blockedPage.getByTestId('invite-unlock-modal');
+        await expect(unlockModal).toBeVisible();
+        await unlockModal.getByTestId('input-invite-passphrase').fill(strongPassphrase);
+        await unlockModal.getByTestId('btn-unlock-invite').click();
+
+        const unlockError = unlockModal.getByTestId('invite-unlock-error');
+        await expect(unlockError).toBeVisible();
+        await expect(unlockError).toContainText('已被签发者吊销失效');
+        await assertNoHorizontalOverflow(blockedPage, 'revoked-invite-unlock-blocked');
+
+        await unlockModal.getByTestId('btn-dismiss-invite').click();
+        await blockedPage.getByTestId('nav-tab-settings').click();
+        await expect(blockedPage.getByTestId('input-ai-apikey')).toHaveValue('');
+
+        assertZeroErrors(blockedTracker);
+      } finally {
+        await blockedCtx.close();
+      }
+
+      // 6. Previously activated friend device reloads -> boot check auto-purges shared AI key & shows banner
+      await activeFriendPage.reload();
+      await expect(activeFriendPage.getByTestId('bottom-nav')).toBeVisible();
+      const revokedBanner = activeFriendPage.getByTestId('invite-revoked-banner');
+      await expect(revokedBanner).toBeVisible();
+      await expect(revokedBanner).toContainText('已被签发者吊销');
+      await assertNoHorizontalOverflow(activeFriendPage, 'active-friend-revoked-banner');
+
+      await activeFriendPage.getByTestId('btn-revoked-goto-settings').click();
+      await expect(revokedBanner).toBeHidden();
+      await expect(activeFriendPage.getByTestId('input-ai-apikey')).toHaveValue('');
+
+      assertZeroErrors(activeFriendTracker);
+    } finally {
+      await activeFriendCtx.close();
     }
   });
 });

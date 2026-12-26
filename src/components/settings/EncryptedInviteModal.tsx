@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   Check,
@@ -18,15 +18,24 @@ import {
   X,
 } from 'lucide-react';
 import { pullSyncFromGist, GistSyncError } from '../../core/gistSync';
+import { checkInviteRevoked, syncRevocationListToGist } from '../../core/inviteRevocation';
 import {
   buildEncryptedInviteUrl,
   decryptShareBundleFromHashPayload,
   encryptShareBundleToHashPayload,
+  generateInviteId,
+  generateStrongPassphrase,
   maskApiKey,
+  MIN_PASSPHRASE_LENGTH_V3,
   type EncryptedShareBundle,
 } from '../../core/shareConfigCrypto';
 import type { ManualPullResult } from '../../hooks/useCloudAutoSync';
-import type { AiProviderConfig, CloudSyncConfig } from '../../types';
+import type {
+  AiProviderConfig,
+  CloudSyncConfig,
+  InviteRevocationSettings,
+  IssuedInviteRecord,
+} from '../../types';
 
 function formatHost(rawUrl: string): string {
   const trimmed = rawUrl.trim();
@@ -97,7 +106,13 @@ export interface GenerateInviteModalProps {
   open: boolean;
   aiConfig: AiProviderConfig;
   cloudSync?: CloudSyncConfig;
+  inviteRevocation?: InviteRevocationSettings;
+  issuedInvites?: IssuedInviteRecord[];
   hasUnsavedChanges?: boolean;
+  onInviteCreated?: (
+    record: IssuedInviteRecord,
+    updatedRevocation?: InviteRevocationSettings,
+  ) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -105,25 +120,48 @@ export function GenerateInviteModal({
   open,
   aiConfig,
   cloudSync,
+  inviteRevocation,
+  issuedInvites = [],
   hasUnsavedChanges = false,
+  onInviteCreated,
   onClose,
 }: GenerateInviteModalProps) {
-  const [passphrase, setPassphrase] = useState('');
-  const [showPassphrase, setShowPassphrase] = useState(false);
-  const [includeCloudSync, setIncludeCloudSync] = useState(true);
+  const hasGitHubToken = Boolean(cloudSync?.token?.trim());
+  const existingRevocationUrl = inviteRevocation?.revocationRawUrl?.trim() ?? '';
+
+  const [label, setLabel] = useState('');
+  const [passphrase, setPassphrase] = useState(() => generateStrongPassphrase());
+  const [showPassphrase, setShowPassphrase] = useState(true);
+  // Safety guard: NEVER bundle private cloudSync token by default (safer when sharing with friends)
+  const [includeCloudSync, setIncludeCloudSync] = useState(false);
+  const [autoInitRevocation, setAutoInitRevocation] = useState(
+    () => Boolean(cloudSync?.token?.trim() && !inviteRevocation?.revocationRawUrl?.trim()),
+  );
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [generatedInviteId, setGeneratedInviteId] = useState<string | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedPassphrase, setCopiedPassphrase] = useState(false);
+
+  const prevOpenRef = useRef(open);
+  const initialAutoInitRef = useRef(hasGitHubToken && !existingRevocationUrl);
+  initialAutoInitRef.current = hasGitHubToken && !existingRevocationUrl;
 
   useEffect(() => {
-    if (!open) return;
-    setPassphrase('');
-    setShowPassphrase(false);
-    setIncludeCloudSync(true);
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || wasOpen) return;
+    setLabel('');
+    setPassphrase(generateStrongPassphrase());
+    setShowPassphrase(true);
+    setIncludeCloudSync(false);
+    setAutoInitRevocation(initialAutoInitRef.current);
     setErrorMsg(null);
     setGeneratedUrl(null);
-    setCopied(false);
+    setGeneratedInviteId(null);
+    setCopiedUrl(false);
+    setCopiedPassphrase(false);
   }, [open]);
 
   useEffect(() => {
@@ -142,23 +180,72 @@ export function GenerateInviteModal({
   const fallbackEnabled = Boolean(aiConfig.fallback?.enabled);
   const hasShareableCloudSync = Boolean(cloudSync?.enabled && cloudSync.token.trim());
 
+  const handleRegenPassphrase = () => {
+    setPassphrase(generateStrongPassphrase());
+    setErrorMsg(null);
+    setGeneratedUrl(null);
+    setGeneratedInviteId(null);
+    setCopiedPassphrase(false);
+  };
+
+  const handleCopyPassphrase = async () => {
+    const value = passphrase.trim();
+    if (!value) return;
+    const ok = await copyTextToClipboard(value);
+    if (ok) {
+      setCopiedPassphrase(true);
+      window.setTimeout(() => setCopiedPassphrase(false), 2500);
+    } else {
+      setErrorMsg('当前浏览器不允许自动复制，请长按或手动选中口令复制');
+    }
+  };
+
   const handleGenerate = async (e?: FormEvent) => {
     e?.preventDefault();
     setErrorMsg(null);
-    setCopied(false);
+    setCopiedUrl(false);
 
     const trimmedPass = passphrase.trim();
-    if (trimmedPass.length < 4) {
-      setErrorMsg('解锁口令至少需要 4 位字符，请设置更安全的口令');
+    if (trimmedPass.length < MIN_PASSPHRASE_LENGTH_V3) {
+      setErrorMsg('解锁口令至少需要 8 位字符，建议使用自动生成的随机强口令');
       return;
     }
 
     setIsGenerating(true);
     try {
       const sanitizedAi = buildEncryptableAiConfig(aiConfig);
+      const inviteId = generateInviteId();
+      const createdAt = new Date().toISOString();
+      const cleanLabel = label.trim().slice(0, 80);
+
+      let revocationUrl = existingRevocationUrl;
+      let updatedRevocation: InviteRevocationSettings | undefined;
+
+      if (!revocationUrl && autoInitRevocation && cloudSync?.token?.trim()) {
+        const existingRevokedIds = issuedInvites
+          .filter((item) => item.status === 'revoked')
+          .map((item) => item.inviteId);
+        const synced = await syncRevocationListToGist(
+          cloudSync.token.trim(),
+          existingRevokedIds,
+          inviteRevocation?.revocationGistId?.trim() || undefined,
+        );
+        revocationUrl = synced.rawUrl;
+        updatedRevocation = {
+          revocationGistId: synced.gistId,
+          revocationRawUrl: synced.rawUrl,
+        };
+      }
+
+      const willIncludeCloudSync = Boolean(hasShareableCloudSync && includeCloudSync && cloudSync);
+
       const bundle: EncryptedShareBundle = {
         ai: sanitizedAi,
-        ...(hasShareableCloudSync && includeCloudSync && cloudSync
+        inviteId,
+        ...(cleanLabel ? { label: cleanLabel } : {}),
+        createdAt,
+        ...(revocationUrl ? { revocationUrl } : {}),
+        ...(willIncludeCloudSync && cloudSync
           ? {
               cloudSync: {
                 enabled: true,
@@ -170,23 +257,42 @@ export function GenerateInviteModal({
             }
           : {}),
       };
+
       const payload = await encryptShareBundleToHashPayload(bundle, trimmedPass);
       const url = buildEncryptedInviteUrl(window.location.href, payload);
+
+      const record: IssuedInviteRecord = {
+        inviteId,
+        label: cleanLabel || '未命名链接',
+        createdAt,
+        primaryHost: formatHost(sanitizedAi.baseUrl),
+        primaryModel: sanitizedAi.model,
+        ...(sanitizedAi.fallback?.enabled
+          ? { fallbackHost: formatHost(sanitizedAi.fallback.baseUrl) }
+          : {}),
+        includesCloudSync: willIncludeCloudSync,
+        status: 'active',
+        ...(revocationUrl ? { revocationUrl } : {}),
+      };
+
+      await onInviteCreated?.(record, updatedRevocation);
       setGeneratedUrl(url);
+      setGeneratedInviteId(inviteId);
     } catch (err) {
       setGeneratedUrl(null);
+      setGeneratedInviteId(null);
       setErrorMsg(err instanceof Error ? err.message : '生成加密激活链接失败，请检查配置');
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const handleCopy = async () => {
+  const handleCopyUrl = async () => {
     if (!generatedUrl) return;
     const ok = await copyTextToClipboard(generatedUrl);
     if (ok) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2500);
     } else {
       setErrorMsg('当前浏览器不允许自动复制，请长按或手动选中上方链接复制');
     }
@@ -218,12 +324,13 @@ export function GenerateInviteModal({
                 生成私密激活链接
               </h3>
               <p className="text-[11px] text-[var(--ink-muted)]">
-                AES-256-GCM 浏览器端加密 · 零服务器中转
+                端到端浏览器本地加密 · 零服务器中转
               </p>
             </div>
           </div>
           <button
             type="button"
+            data-testid="btn-close-generate-modal"
             onClick={onClose}
             aria-label="关闭弹窗"
             className="inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
@@ -232,10 +339,21 @@ export function GenerateInviteModal({
           </button>
         </div>
 
+        {/* Crisp v3 Security Badge */}
+        <div
+          data-testid="invite-security-badge"
+          className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-medium leading-relaxed text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+        >
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span>
+            永久有效 · PBKDF2 60万轮 + AES-256-GCM AAD 加密 · 支持随时在下方管理列表吊销
+          </span>
+        </div>
+
         {/* Summary of channels being packed */}
-        <div className="mt-3.5 space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 text-xs">
+        <div className="mt-3 space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-[var(--ink-secondary)]">主通道</span>
+            <span className="shrink-0 font-semibold text-[var(--ink-secondary)]">主通道</span>
             <span className="truncate font-mono text-[11px] text-[var(--ink-primary)]">
               {formatHost(aiConfig.baseUrl)} · {aiConfig.model.trim() || '未填模型'}
             </span>
@@ -248,7 +366,7 @@ export function GenerateInviteModal({
           {fallbackEnabled && aiConfig.fallback && (
             <div className="border-t border-[var(--border-hairline)] pt-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[var(--brand-ink)]">备用容灾通道</span>
+                <span className="shrink-0 font-semibold text-[var(--brand-ink)]">备用容灾通道</span>
                 <span className="truncate font-mono text-[11px] text-[var(--ink-primary)]">
                   {formatHost(aiConfig.fallback.baseUrl)} ·{' '}
                   {aiConfig.fallback.model.trim() || '未填模型'}
@@ -264,7 +382,7 @@ export function GenerateInviteModal({
           {hasShareableCloudSync && includeCloudSync && cloudSync && (
             <div className="border-t border-[var(--border-hairline)] pt-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
                   <Cloud className="h-3.5 w-3.5 shrink-0" />
                   <span>GitHub 私有云同步</span>
                 </span>
@@ -279,6 +397,12 @@ export function GenerateInviteModal({
             </div>
           )}
 
+          {existingRevocationUrl && (
+            <div className="border-t border-[var(--border-hairline)] pt-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+              已自动绑定在线吊销清单（可随时远程一键失效）
+            </div>
+          )}
+
           {hasUnsavedChanges && (
             <p className="border-t border-[var(--border-hairline)] pt-2 text-[11px] text-amber-800 dark:text-amber-300">
               提示：当前将按表单中的最新草稿加密，关闭后别忘了点击「保存 AI 配置」保留在本机。
@@ -286,9 +410,28 @@ export function GenerateInviteModal({
           )}
         </div>
 
-        {/* Optional Cloud Sync inclusion checkbox */}
+        {/* Optional Auto-Init Online Revocation List checkbox (when token exists & not initialized yet) */}
+        {hasGitHubToken && !existingRevocationUrl && (
+          <label className="mt-3 flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2.5 text-xs text-[var(--ink-primary)]">
+            <input
+              type="checkbox"
+              data-testid="checkbox-auto-init-revocation"
+              checked={autoInitRevocation}
+              onChange={(e) => {
+                setAutoInitRevocation(e.target.checked);
+                setGeneratedUrl(null);
+              }}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--border-strong)] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
+            />
+            <span className="leading-snug font-medium">
+              自动启用在线吊销清单（支持远程一键失效，仅存随机邀请 ID，零密钥）
+            </span>
+          </label>
+        )}
+
+        {/* Optional Cloud Sync inclusion checkbox — UNCHECKED by default for friend-sharing safety */}
         {hasShareableCloudSync && (
-          <label className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-primary)]">
+          <label className="mt-2.5 flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2.5 text-xs text-[var(--ink-primary)]">
             <input
               type="checkbox"
               data-testid="checkbox-include-cloud-sync"
@@ -297,26 +440,81 @@ export function GenerateInviteModal({
                 setIncludeCloudSync(e.target.checked);
                 setGeneratedUrl(null);
               }}
-              className="h-4 w-4 shrink-0 rounded border-[var(--border-strong)] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--border-strong)] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
             />
             <span className="leading-snug font-medium">
-              同时打包 GitHub 私有云同步（新 iPhone 解锁后一键拉回全部进度）
+              同时打包我的 GitHub 私有云同步（仅同步给自己的设备时勾选，发给朋友请勿勾选）
             </span>
           </label>
         )}
 
-        {/* Passphrase form */}
+        {/* Form: Label + Strong Passphrase */}
         <form onSubmit={handleGenerate} className="mt-3.5 space-y-3">
+          {/* Optional Invite Label */}
           <div>
             <label
-              htmlFor="invite-generate-passphrase"
+              htmlFor="invite-generate-label"
               className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-secondary)]"
             >
-              <span>设置解锁口令（至少 4 位）</span>
+              <span>备注名（可选）</span>
               <span className="font-normal text-[11px] text-[var(--ink-muted)]">
-                用于 PBKDF2 派生密钥
+                便于在管理列表识别与吊销
               </span>
             </label>
+            <input
+              id="invite-generate-label"
+              data-testid="input-invite-label"
+              type="text"
+              maxLength={80}
+              value={label}
+              onChange={(e) => {
+                setLabel(e.target.value);
+                setGeneratedUrl(null);
+              }}
+              placeholder="例如：朋友小王 / 我的 iPhone 16"
+              className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
+            />
+          </div>
+
+          {/* High-Entropy Passphrase */}
+          <div>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+              <label
+                htmlFor="invite-generate-passphrase"
+                className="text-xs font-semibold text-[var(--ink-secondary)]"
+              >
+                解锁口令（至少 8 位）
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="btn-regen-passphrase"
+                  onClick={handleRegenPassphrase}
+                  className="inline-flex min-h-[32px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+                >
+                  <RefreshCw className="h-3 w-3 shrink-0" />
+                  <span>重新随机</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-copy-passphrase"
+                  onClick={() => void handleCopyPassphrase()}
+                  className="inline-flex min-h-[32px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+                >
+                  {copiedPassphrase ? (
+                    <>
+                      <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span>已复制</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3 shrink-0" />
+                      <span>复制口令</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
             <div className="relative flex items-center">
               <input
                 id="invite-generate-passphrase"
@@ -326,10 +524,11 @@ export function GenerateInviteModal({
                 onChange={(e) => {
                   setPassphrase(e.target.value);
                   setErrorMsg(null);
+                  setGeneratedUrl(null);
                 }}
                 autoComplete="new-password"
-                placeholder="例如：ielts2026"
-                className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] py-2 pr-11 pl-3 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
+                placeholder="至少 8 位，推荐使用自动随机强口令"
+                className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] py-2 pr-11 pl-3 font-mono text-base text-[var(--ink-primary)] placeholder:font-sans placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
               />
               <button
                 type="button"
@@ -367,9 +566,19 @@ export function GenerateInviteModal({
         {/* Generated URL result */}
         {generatedUrl && (
           <div className="mt-3.5 space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-800/60 dark:bg-emerald-950/30">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>加密激活链接已就绪（# 井号后仅本机可见）</span>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>加密激活链接已就绪（# 井号后仅本机可见）</span>
+              </span>
+              {generatedInviteId && (
+                <span
+                  data-testid="generated-invite-id"
+                  className="rounded bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)]"
+                >
+                  {generatedInviteId}
+                </span>
+              )}
             </div>
 
             <div
@@ -382,10 +591,10 @@ export function GenerateInviteModal({
             <button
               type="button"
               data-testid="btn-copy-invite-url"
-              onClick={handleCopy}
+              onClick={() => void handleCopyUrl()}
               className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
             >
-              {copied ? (
+              {copiedUrl ? (
                 <>
                   <Check className="h-4 w-4 shrink-0" />
                   <span>已复制加密激活链接</span>
@@ -399,7 +608,7 @@ export function GenerateInviteModal({
             </button>
 
             <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
-              安全提醒：<strong>请把链接和解锁口令分开发送</strong>（例如聊天发链接，口头或另一渠道告知口令）；接收方打开后网址栏密文会自动清除。
+              安全提醒：<strong>请把链接和解锁口令分开发送</strong>（例如聊天发链接，口头或另一渠道告知口令）；接收方打开后网址栏密文会自动清除，且你随时可在管理列表中一键吊销。
             </p>
           </div>
         )}
@@ -410,6 +619,7 @@ export function GenerateInviteModal({
 
 export interface UnlockInviteModalProps {
   payload: string | null;
+  localRevokedIds?: string[];
   onApplyShareBundle: (bundle: EncryptedShareBundle) => Promise<void>;
   onPullCloudBackup?: (cloudSync: CloudSyncConfig) => Promise<ManualPullResult>;
   onDismiss: () => void;
@@ -417,6 +627,7 @@ export interface UnlockInviteModalProps {
 
 export function UnlockInviteModal({
   payload,
+  localRevokedIds = [],
   onApplyShareBundle,
   onPullCloudBackup,
   onDismiss,
@@ -458,6 +669,19 @@ export function UnlockInviteModal({
     setIsUnlocking(true);
     try {
       const decrypted = await decryptShareBundleFromHashPayload(payload, passphrase);
+
+      if (decrypted.inviteId) {
+        const revStatus = await checkInviteRevoked(
+          decrypted.inviteId,
+          decrypted.revocationUrl,
+          localRevokedIds,
+        );
+        if (revStatus.revoked) {
+          setErrorMsg('该激活链接已被签发者吊销失效，无法导入配置。');
+          return;
+        }
+      }
+
       await onApplyShareBundle(decrypted);
       setUnlockedBundle(decrypted);
     } catch (err) {
@@ -559,6 +783,19 @@ export function UnlockInviteModal({
             </div>
 
             <div className="space-y-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 text-xs">
+              {(unlockedBundle?.label || unlockedBundle?.inviteId) && (
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2 text-[11px] text-[var(--ink-secondary)]">
+                  <span className="truncate font-semibold text-[var(--ink-primary)]">
+                    {unlockedBundle.label || '私密授权通道'}
+                  </span>
+                  {unlockedBundle.inviteId && (
+                    <span className="shrink-0 font-mono text-[var(--ink-muted)]">
+                      {unlockedBundle.inviteId}
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[var(--ink-primary)]">主通道</span>
@@ -713,7 +950,7 @@ export function UnlockInviteModal({
                     autoComplete="off"
                     autoFocus
                     placeholder="输入分享者告知的解锁口令"
-                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] py-2 pr-11 pl-3 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
+                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] py-2 pr-11 pl-3 font-mono text-base text-[var(--ink-primary)] placeholder:font-sans placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
                   />
                   <button
                     type="button"
@@ -749,7 +986,7 @@ export function UnlockInviteModal({
                   className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-50 sm:order-2"
                 >
                   <Unlock className="h-4 w-4 shrink-0" />
-                  <span>{isUnlocking ? '正在解密...' : '解密并启用 AI 通道'}</span>
+                  <span>{isUnlocking ? '正在解密与校验...' : '解密并启用 AI 通道'}</span>
                 </button>
 
                 <button

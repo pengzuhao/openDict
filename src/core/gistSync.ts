@@ -15,6 +15,25 @@ export const GIST_SYNC_DESCRIPTION = 'openDict Private Sync Backup (auto-managed
 
 const GITHUB_API_BASE = 'https://api.github.com';
 
+/**
+ * Strictly validate that a GitHub Gist raw file URL uses `https://` and resolves
+ * exclusively to `gist.githubusercontent.com` (with no embedded credentials).
+ */
+export function isAllowedGistRawUrl(rawUrl: string): boolean {
+  const trimmed = (rawUrl ?? '').trim();
+  if (!trimmed) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.hostname.toLowerCase() !== 'gist.githubusercontent.com') return false;
+  if (parsed.username || parsed.password) return false;
+  return true;
+}
+
 export type GistSyncErrorCode =
   | 'MISSING_TOKEN'
   | 'AUTH_ERROR'
@@ -770,11 +789,40 @@ export async function pullSyncFromGist(
     }
 
     let rawContent = '';
-    if (syncFile.truncated === true && typeof syncFile.raw_url === 'string' && syncFile.raw_url.trim()) {
-      const rawResponse = await fetchGitHub(syncFile.raw_url.trim(), {
-        method: 'GET',
-        signal,
-      });
+    if (syncFile.truncated === true) {
+      const rawUrl = typeof syncFile.raw_url === 'string' ? syncFile.raw_url.trim() : '';
+      if (!isAllowedGistRawUrl(rawUrl)) {
+        throw new GistSyncError(
+          'INVALID_BACKUP',
+          `Rejected untrusted Gist raw_url: ${rawUrl || '(empty)'}`,
+          {
+            hint: '云端同步文件的 raw_url 不在安全白名单（仅允许 https://gist.githubusercontent.com），已拒绝下载',
+          },
+        );
+      }
+      // Plain fetch WITHOUT Authorization header so GitHub Token is never sent outside api.github.com
+      let rawResponse: Response;
+      try {
+        rawResponse = await fetch(rawUrl, {
+          method: 'GET',
+          signal,
+        });
+      } catch (err) {
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        throw new GistSyncError(
+          'NETWORK_ERROR',
+          err instanceof Error ? err.message : 'Network error fetching truncated Gist raw_url',
+          {
+            cause: err,
+            hint: isAbort
+              ? '同步请求已取消'
+              : '无法下载大型云端同步文件，请检查网络连接后重试',
+          },
+        );
+      }
+      if (!rawResponse.ok) {
+        throw await mapHttpError(rawResponse);
+      }
       rawContent = await rawResponse.text();
     } else if (typeof syncFile.content === 'string') {
       rawContent = syncFile.content;

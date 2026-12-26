@@ -1,8 +1,9 @@
-const CACHE_NAME = 'opendict-pwa-v1';
+const CACHE_NAME = 'opendict-pwa-v2';
 
 const CORE_ASSETS = [
   './',
   './index.html',
+  './theme-init.js',
   './manifest.webmanifest',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
@@ -86,7 +87,8 @@ self.addEventListener('fetch', (event) => {
   const isHashedAsset = url.pathname.startsWith(`${scopePath}assets/`);
   const isStaticPwaFile =
     url.pathname.startsWith(`${scopePath}icons/`) ||
-    url.pathname === `${scopePath}manifest.webmanifest`;
+    url.pathname === `${scopePath}manifest.webmanifest` ||
+    url.pathname === `${scopePath}theme-init.js`;
 
   if (isHashedAsset || isStaticPwaFile) {
     event.respondWith(
