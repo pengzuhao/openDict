@@ -11,5 +11,6 @@ release-artifacts/
 *.keystore
 *.jks
 coverage/
+.run/
 .env
 .env.local

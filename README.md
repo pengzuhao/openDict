@@ -26,7 +26,12 @@
 pnpm install && pnpm dev
 ```
 
-启动后在浏览器访问 `http://localhost:5173`。
+启动后在浏览器访问 `http://localhost:5173`。如需一键后台启停（支持手机局域网直连，日志自动写入 `.run/vite.log`）：
+
+```bash
+./scripts/start.sh   # 启动本地服务（默认 0.0.0.0:5173，可通过 PORT=5174 覆盖）
+./scripts/stop.sh    # 优雅停止本地服务
+```
 
 ### 在手机上通过局域网 Wi-Fi 直接体验
 
