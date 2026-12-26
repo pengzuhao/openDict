@@ -23,7 +23,7 @@ export const DEFAULT_AI_FALLBACK_CONFIG: AiFallbackConfig = {
   provider: 'openai_compatible',
   baseUrl: 'https://qianfan.baidubce.com/v2',
   apiKey: '',
-  model: 'ernie-speed-128k',
+  model: 'ernie-5.5-flash-preview',
 };
 
 export const DEFAULT_AI_CONFIG: AiProviderConfig = {
@@ -35,6 +35,7 @@ export const DEFAULT_AI_CONFIG: AiProviderConfig = {
   temperature: 0.4,
   timeoutMs: 30000,
   fallback: { ...DEFAULT_AI_FALLBACK_CONFIG },
+  providerKeys: {},
 };
 
 /**
@@ -185,6 +186,7 @@ export async function getSettings(database: OpenDictDB = db): Promise<AppSetting
       ai: {
         ...DEFAULT_AI_CONFIG,
         fallback: { ...DEFAULT_AI_FALLBACK_CONFIG },
+        providerKeys: {},
       },
       adminPipeline: { ...DEFAULT_ADMIN_PIPELINE_CONFIG },
       cloudSync: { ...DEFAULT_CLOUD_SYNC_CONFIG },
@@ -200,6 +202,9 @@ export async function getSettings(database: OpenDictDB = db): Promise<AppSetting
       fallback: {
         ...DEFAULT_AI_FALLBACK_CONFIG,
         ...(existing.ai?.fallback ?? {}),
+      },
+      providerKeys: {
+        ...(existing.ai?.providerKeys ?? {}),
       },
     },
     adminPipeline: {
@@ -240,12 +245,19 @@ export async function saveSettings(
                 ...DEFAULT_AI_FALLBACK_CONFIG,
                 ...(current.ai.fallback ?? {}),
               },
+          providerKeys: {
+            ...(current.ai.providerKeys ?? {}),
+            ...(patch.ai.providerKeys ?? {}),
+          },
         }
       : {
           ...current.ai,
           fallback: {
             ...DEFAULT_AI_FALLBACK_CONFIG,
             ...(current.ai.fallback ?? {}),
+          },
+          providerKeys: {
+            ...(current.ai.providerKeys ?? {}),
           },
         },
     adminPipeline: patch.adminPipeline

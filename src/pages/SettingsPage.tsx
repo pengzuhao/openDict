@@ -41,16 +41,17 @@ import type {
   ManualPullResult,
   ManualSyncResult,
 } from '../hooks/useCloudAutoSync';
-import type {
-  AccentType,
-  AiFallbackConfig,
-  AiProviderConfig,
-  AiProviderPresetKey,
-  AiProviderType,
-  AppSettings,
-  CloudSyncConfig,
-  LayoutMode,
-  ThemeMode,
+import {
+  resolveProviderKeySlot,
+  type AccentType,
+  type AiFallbackConfig,
+  type AiProviderConfig,
+  type AiProviderPresetKey,
+  type AiProviderType,
+  type AppSettings,
+  type CloudSyncConfig,
+  type LayoutMode,
+  type ThemeMode,
 } from '../types';
 
 const PROVIDER_PRESETS: Record<
@@ -95,7 +96,7 @@ const QUICK_PRIMARY_PRESETS: Array<{
   label: string;
 }> = [
   { key: 'modelscope', label: '魔搭 ModelScope（每日2000次）' },
-  { key: 'qianfan', label: '百度千帆（永久免费）' },
+  { key: 'qianfan', label: '百度千帆（ERNIE-5.5）' },
   { key: 'deepseek', label: 'DeepSeek' },
   { key: 'gemini', label: 'Gemini' },
   { key: 'ollama', label: 'Ollama 本地' },
@@ -106,18 +107,38 @@ const QUICK_FALLBACK_PRESETS: Array<{
   label: string;
 }> = [
   { key: 'modelscope_backup', label: '魔搭备选（DeepSeek）' },
-  { key: 'qianfan', label: '百度千帆（免费 ERNIE）' },
+  { key: 'qianfan', label: '百度千帆（ERNIE-5.5）' },
   { key: 'gemini', label: 'Gemini' },
   { key: 'ollama', label: 'Ollama' },
 ];
 
+function buildProviderKeysVault(ai: AiProviderConfig): Record<string, string> {
+  const vault: Record<string, string> = {};
+  for (const [k, v] of Object.entries(ai.providerKeys ?? {})) {
+    if (typeof v === 'string' && v.trim()) {
+      vault[k] = v.trim();
+    }
+  }
+  if (ai.apiKey.trim()) {
+    const primarySlot = resolveProviderKeySlot(ai.provider, ai.baseUrl);
+    vault[primarySlot] = ai.apiKey.trim();
+  }
+  if (ai.fallback?.apiKey?.trim()) {
+    const fallbackSlot = resolveProviderKeySlot(ai.fallback.provider, ai.fallback.baseUrl);
+    vault[fallbackSlot] = ai.fallback.apiKey.trim();
+  }
+  return vault;
+}
+
 function normalizeDraftAi(ai: AiProviderConfig): AiProviderConfig {
+  const fallback: AiFallbackConfig = {
+    ...DEFAULT_AI_FALLBACK_CONFIG,
+    ...(ai.fallback ?? {}),
+  };
   return {
     ...ai,
-    fallback: {
-      ...DEFAULT_AI_FALLBACK_CONFIG,
-      ...(ai.fallback ?? {}),
-    },
+    fallback,
+    providerKeys: buildProviderKeysVault({ ...ai, fallback }),
   };
 }
 
@@ -352,13 +373,19 @@ export function SettingsPage({
     setIsTestingAi(false);
 
     const preset = PROVIDER_PRESETS[provider];
-    updateDraftAi((prev) => ({
-      ...prev,
-      provider,
-      baseUrl: preset.baseUrl,
-      model: preset.model,
-      label: preset.label,
-    }));
+    updateDraftAi((prev) => {
+      const vault = buildProviderKeysVault(prev);
+      const nextSlot = resolveProviderKeySlot(provider, preset.baseUrl);
+      return {
+        ...prev,
+        provider,
+        baseUrl: preset.baseUrl,
+        model: preset.model,
+        label: preset.label,
+        apiKey: vault[nextSlot] ?? '',
+        providerKeys: vault,
+      };
+    });
     setAiTestResult(null);
   };
 
@@ -368,13 +395,19 @@ export function SettingsPage({
     setIsTestingAi(false);
 
     const preset = AI_PROVIDER_PRESETS[presetKey];
-    updateDraftAi((prev) => ({
-      ...prev,
-      provider: preset.provider,
-      baseUrl: preset.baseUrl,
-      model: preset.model,
-      label: preset.label,
-    }));
+    updateDraftAi((prev) => {
+      const vault = buildProviderKeysVault(prev);
+      const nextSlot = resolveProviderKeySlot(preset.provider, preset.baseUrl);
+      return {
+        ...prev,
+        provider: preset.provider,
+        baseUrl: preset.baseUrl,
+        model: preset.model,
+        label: preset.label,
+        apiKey: vault[nextSlot] ?? '',
+        providerKeys: vault,
+      };
+    });
     setAiTestResult(null);
   };
 
@@ -386,18 +419,17 @@ export function SettingsPage({
     const preset = AI_PROVIDER_PRESETS[presetKey];
     updateDraftAi((prev) => {
       const prevFallback = prev.fallback ?? DEFAULT_AI_FALLBACK_CONFIG;
-      const shouldReusePrimaryKey =
-        !prevFallback.apiKey.trim() &&
-        prev.apiKey.trim().length > 0 &&
-        prev.baseUrl.trim() === preset.baseUrl;
+      const vault = buildProviderKeysVault(prev);
+      const nextSlot = resolveProviderKeySlot(preset.provider, preset.baseUrl);
       return {
         ...prev,
+        providerKeys: vault,
         fallback: {
           ...prevFallback,
           provider: preset.provider,
           baseUrl: preset.baseUrl,
           model: preset.model,
-          apiKey: shouldReusePrimaryKey ? prev.apiKey.trim() : prevFallback.apiKey,
+          apiKey: vault[nextSlot] ?? '',
         },
       };
     });
@@ -409,19 +441,24 @@ export function SettingsPage({
       ...DEFAULT_AI_FALLBACK_CONFIG,
       ...(draftAi.fallback ?? {}),
     };
-    return {
+    const cleanedFallback: AiFallbackConfig = {
+      enabled: Boolean(fb.enabled),
+      provider: fb.provider,
+      baseUrl: fb.baseUrl.trim(),
+      model: fb.model.trim(),
+      apiKey: fb.apiKey.trim(),
+    };
+    const cleanedBase: AiProviderConfig = {
       ...draftAi,
       baseUrl: draftAi.baseUrl.trim(),
       model: draftAi.model.trim(),
       apiKey: draftAi.apiKey.trim(),
       label: draftAi.label?.trim() || PROVIDER_PRESETS[draftAi.provider].label,
-      fallback: {
-        enabled: Boolean(fb.enabled),
-        provider: fb.provider,
-        baseUrl: fb.baseUrl.trim(),
-        model: fb.model.trim(),
-        apiKey: fb.apiKey.trim(),
-      },
+      fallback: cleanedFallback,
+    };
+    return {
+      ...cleanedBase,
+      providerKeys: buildProviderKeysVault(cleanedBase),
     };
   };
 
@@ -816,19 +853,27 @@ export function SettingsPage({
                 draftAi.provider === preset.provider &&
                 draftAi.baseUrl.trim() === preset.baseUrl &&
                 draftAi.model.trim() === preset.model;
+              const slot = resolveProviderKeySlot(preset.provider, preset.baseUrl);
+              const hasSavedKey = Boolean(draftAi.providerKeys?.[slot]?.trim());
               return (
                 <button
                   key={item.key}
                   type="button"
                   data-testid={`preset-primary-${item.key}`}
                   onClick={() => handleSelectPrimaryQuickPreset(item.key)}
-                  className={`min-h-[36px] touch-manipulation rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  className={`inline-flex min-h-[36px] touch-manipulation items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                     isSelected
                       ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]'
                   }`}
                 >
-                  {item.label}
+                  {hasSavedKey && (
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
+                      title="已保存该厂商 API Key"
+                    />
+                  )}
+                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -916,7 +961,9 @@ export function SettingsPage({
                   <span className="font-normal text-[var(--ink-muted)]">（Ollama 可留空）</span>
                 )}
               </label>
-              <span className="text-[11px] text-[var(--ink-muted)]">仅保存在本机</span>
+              <span className="text-[11px] text-[var(--ink-muted)]">
+                按厂商独立保存（已存 {Object.keys(draftAi.providerKeys ?? {}).length} 家）
+              </span>
             </div>
             <div className="relative flex items-center">
               <input
@@ -926,7 +973,16 @@ export function SettingsPage({
                 value={draftAi.apiKey}
                 onChange={(e) => {
                   const value = e.target.value;
-                  updateDraftAi((prev) => ({ ...prev, apiKey: value }));
+                  updateDraftAi((prev) => {
+                    const slot = resolveProviderKeySlot(prev.provider, prev.baseUrl);
+                    const nextVault = { ...(prev.providerKeys ?? {}) };
+                    if (value.trim()) {
+                      nextVault[slot] = value.trim();
+                    } else {
+                      delete nextVault[slot];
+                    }
+                    return { ...prev, apiKey: value, providerKeys: nextVault };
+                  });
                 }}
                 autoComplete="off"
                 placeholder={requiresKey ? 'sk-...' : '本地 Ollama 无需填写'}
@@ -999,19 +1055,27 @@ export function SettingsPage({
                       draftFallback.provider === preset.provider &&
                       draftFallback.baseUrl.trim() === preset.baseUrl &&
                       draftFallback.model.trim() === preset.model;
+                    const slot = resolveProviderKeySlot(preset.provider, preset.baseUrl);
+                    const hasSavedKey = Boolean(draftAi.providerKeys?.[slot]?.trim());
                     return (
                       <button
                         key={item.key}
                         type="button"
                         data-testid={`preset-fallback-${item.key}`}
                         onClick={() => handleSelectFallbackPreset(item.key)}
-                        className={`min-h-[36px] touch-manipulation rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                        className={`inline-flex min-h-[36px] touch-manipulation items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                           isSelected
                             ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                             : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
                         }`}
                       >
-                        {item.label}
+                        {hasSavedKey && (
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
+                            title="已保存该厂商 API Key"
+                          />
+                        )}
+                        <span>{item.label}</span>
                       </button>
                     );
                   })}
@@ -1081,7 +1145,24 @@ export function SettingsPage({
                     value={draftFallback.apiKey}
                     onChange={(e) => {
                       const value = e.target.value;
-                      updateDraftFallback((prev) => ({ ...prev, apiKey: value }));
+                      updateDraftAi((prev) => {
+                        const prevFallback = prev.fallback ?? DEFAULT_AI_FALLBACK_CONFIG;
+                        const slot = resolveProviderKeySlot(
+                          prevFallback.provider,
+                          prevFallback.baseUrl,
+                        );
+                        const nextVault = { ...(prev.providerKeys ?? {}) };
+                        if (value.trim()) {
+                          nextVault[slot] = value.trim();
+                        } else {
+                          delete nextVault[slot];
+                        }
+                        return {
+                          ...prev,
+                          providerKeys: nextVault,
+                          fallback: { ...prevFallback, apiKey: value },
+                        };
+                      });
                     }}
                     autoComplete="off"
                     placeholder={fallbackRequiresKey ? 'sk-...' : '本地 Ollama 无需填写'}

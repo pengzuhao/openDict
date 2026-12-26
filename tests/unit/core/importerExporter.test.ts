@@ -314,7 +314,7 @@ describe('Exporter security & 9-attribute round-trip', () => {
       provider: 'openai_compatible',
       baseUrl: 'https://qianfan.baidubce.com/v2',
       apiKey: '',
-      model: 'ernie-speed-128k',
+      model: 'ernie-5.5-flash-preview',
     });
 
     // Backup that intentionally includes API keys (e.g., includeApiKey: true export)

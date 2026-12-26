@@ -840,7 +840,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     const dummyPrimaryKey = 'ms-e2e-primary-secret-8f2a';
     const dummyFallbackKey = 'qf-e2e-fallback-secret-9c4d';
 
-    // 1. Configure ModelScope primary + Baidu Qianfan fallback via Quick Free Presets
+    // 1. Verify per-provider API key isolation (ModelScope vs Baidu Qianfan) & fallback auto-fill
     await page.getByTestId('preset-primary-modelscope').click();
     await expect(page.getByTestId('input-ai-baseurl')).toHaveValue(
       'https://api-inference.modelscope.cn/v1',
@@ -848,17 +848,28 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('input-ai-model')).toHaveValue('Qwen/Qwen3.8-Flash-Next');
     await page.getByTestId('input-ai-apikey').fill(dummyPrimaryKey);
 
+    // Switch primary to Baidu Qianfan -> Key clears cleanly, fill Qianfan Key
+    await page.getByTestId('preset-primary-qianfan').click();
+    await expect(page.getByTestId('input-ai-model')).toHaveValue('ernie-5.5-flash-preview');
+    await expect(page.getByTestId('input-ai-apikey')).toHaveValue('');
+    await page.getByTestId('input-ai-apikey').fill(dummyFallbackKey);
+
+    // Switch back to ModelScope -> ModelScope Key is automatically restored without overwrite!
+    await page.getByTestId('preset-primary-modelscope').click();
+    await expect(page.getByTestId('input-ai-apikey')).toHaveValue(dummyPrimaryKey);
+
     const fallbackSwitch = page.getByTestId('toggle-ai-fallback');
     await expect(fallbackSwitch).toHaveAttribute('aria-checked', 'false');
     await fallbackSwitch.click();
     await expect(fallbackSwitch).toHaveAttribute('aria-checked', 'true');
 
+    // Selecting Baidu Qianfan in fallback automatically recalls its saved independent Key!
     await page.getByTestId('preset-fallback-qianfan').click();
     await expect(page.getByTestId('input-fallback-baseurl')).toHaveValue(
       'https://qianfan.baidubce.com/v2',
     );
-    await expect(page.getByTestId('input-fallback-model')).toHaveValue('ernie-speed-128k');
-    await page.getByTestId('input-fallback-apikey').fill(dummyFallbackKey);
+    await expect(page.getByTestId('input-fallback-model')).toHaveValue('ernie-5.5-flash-preview');
+    await expect(page.getByTestId('input-fallback-apikey')).toHaveValue(dummyFallbackKey);
     await expect(page.getByTestId('btn-test-fallback-ai')).toBeVisible();
 
     await page.getByTestId('btn-save-ai').click();
@@ -950,7 +961,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       await expect(unlockSuccess).toContainText('Qwen/Qwen3.8-Flash-Next');
       await expect(unlockSuccess).toContainText('ms-****8f2a');
       await expect(unlockSuccess).toContainText('qianfan.baidubce.com');
-      await expect(unlockSuccess).toContainText('ernie-speed-128k');
+      await expect(unlockSuccess).toContainText('ernie-5.5-flash-preview');
       await expect(unlockSuccess).toContainText('qf-****9c4d');
       await assertNoHorizontalOverflow(freshPage, 'invite-unlock-success');
 
@@ -971,7 +982,9 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       await expect(freshPage.getByTestId('input-fallback-baseurl')).toHaveValue(
         'https://qianfan.baidubce.com/v2',
       );
-      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue('ernie-speed-128k');
+      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue(
+        'ernie-5.5-flash-preview',
+      );
       await expect(freshPage.getByTestId('input-fallback-apikey')).toHaveValue(dummyFallbackKey);
 
       // Reload fresh page and verify persistence in IndexedDB across reload
@@ -990,7 +1003,9 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       await expect(freshPage.getByTestId('input-fallback-baseurl')).toHaveValue(
         'https://qianfan.baidubce.com/v2',
       );
-      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue('ernie-speed-128k');
+      await expect(freshPage.getByTestId('input-fallback-model')).toHaveValue(
+        'ernie-5.5-flash-preview',
+      );
       await expect(freshPage.getByTestId('input-fallback-apikey')).toHaveValue(dummyFallbackKey);
 
       assertZeroErrors(freshTracker);

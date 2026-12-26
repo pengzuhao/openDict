@@ -62,7 +62,7 @@ openDict 采用离线 PWA（渐进式 Web 应用）架构，安装到桌面后�
    - 打开 openDict → 底部 **「设置管理」** → 点预设 **`魔搭 ModelScope（每日免费）`** → 粘贴 Token → 点「保存 AI 配置」。
 2. **备用容灾推荐：魔搭备选（DeepSeek）或 百度千帆（永久免费 ERNIE）**
    - **免多注册**：开启「启用限额/故障自动切换备用通道」→ 点预设 **`魔搭备选（DeepSeek）`**，会自动复用主通道魔搭 Token，防单模型限速；
-   - **跨云双保险**：在 [百度智能云千帆](https://console.bce.baidu.com/qianfan/) 实名后创建 API Key → 点预设 **`百度千帆（免费 ERNIE）`**（`ernie-speed-128k` 列表价 0 元永久免费）→ 粘贴 Key → 保存。
+   - **跨云双保险**：在 [百度智能云千帆](https://console.bce.baidu.com/qianfan/) 实名后创建 API Key → 点预设 **`百度千帆（ERNIE-5.5）`**（`ernie-5.5-flash-preview`）→ 粘贴 Key → 保存。每个厂商的 Key 均按厂商独立保存，切换互不覆盖。
 
 > **AI 缓存防浪费机制**：每个词的 AI 解析、平替和每章故事只需生成一次就会**永久缓存在本地**，并可点 **「锁定版本」** 防止误刷新，不会重复消耗额度。
 

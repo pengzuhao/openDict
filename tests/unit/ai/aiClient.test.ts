@@ -383,7 +383,7 @@ describe('AI_PROVIDER_PRESETS & Primary -> Fallback automatic routing', () => {
     expect(AI_PROVIDER_PRESETS.qianfan).toMatchObject({
       provider: 'openai_compatible',
       baseUrl: 'https://qianfan.baidubce.com/v2',
-      model: 'ernie-speed-128k',
+      model: 'ernie-5.5-flash-preview',
     });
     expect(AI_PROVIDER_PRESETS.deepseek.baseUrl).toBe('https://api.deepseek.com/v1');
     expect(AI_PROVIDER_PRESETS.gemini.provider).toBe('gemini');
@@ -452,8 +452,8 @@ describe('AI_PROVIDER_PRESETS & Primary -> Fallback automatic routing', () => {
     expect(data).toEqual({ ok: true, via: 'qianfan' });
     expect(meta).toMatchObject({
       route: 'fallback',
-      model: 'ernie-speed-128k',
-      providerLabel: 'ernie-speed-128k（备用容灾）',
+      model: 'ernie-5.5-flash-preview',
+      providerLabel: 'ernie-5.5-flash-preview（备用容灾）',
     });
     expect(meta.fallbackReason).toContain('429');
     expect(fetchSpy).toHaveBeenCalledTimes(2);
@@ -632,7 +632,7 @@ describe('AI_PROVIDER_PRESETS & Primary -> Fallback automatic routing', () => {
       const entry = await generateWordAnalysis(sampleWord, MODELSCOPE_WITH_SILICONFLOW_FALLBACK, {
         database: testDb,
       });
-      expect(entry.providerLabel).toBe('ernie-speed-128k（备用容灾）');
+      expect(entry.providerLabel).toBe('ernie-5.5-flash-preview（备用容灾）');
       expect(entry.payload.word).toBe('mitigate');
     } finally {
       await testDb.delete();

@@ -349,6 +349,8 @@ export interface AiProviderConfig {
   temperature?: number;
   timeoutMs?: number;
   fallback?: AiFallbackConfig;
+  /** Per-provider API key vault stored strictly locally in IndexedDB (stripped on backup export). */
+  providerKeys?: Record<string, string>;
 }
 
 export type AiProviderPresetKey =
@@ -380,10 +382,10 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderPresetKey, AiProviderPreset> 
     model: 'deepseek-ai/DeepSeek-V4.1-Flash',
   },
   qianfan: {
-    label: '百度千帆（永久免费 ERNIE）',
+    label: '百度千帆（ERNIE-5.5-Flash）',
     provider: 'openai_compatible',
     baseUrl: 'https://qianfan.baidubce.com/v2',
-    model: 'ernie-speed-128k',
+    model: 'ernie-5.5-flash-preview',
   },
   deepseek: {
     label: 'DeepSeek',
@@ -404,6 +406,28 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderPresetKey, AiProviderPreset> 
     model: 'qwen2.5:7b',
   },
 };
+
+/**
+ * Resolve a stable storage slot key for per-provider API key memory.
+ */
+export function resolveProviderKeySlot(provider: AiProviderType, baseUrl: string): string {
+  if (provider === 'ollama') return 'ollama';
+  if (provider === 'gemini') return 'gemini';
+  const normalized = baseUrl.trim().toLowerCase();
+  if (normalized.includes('modelscope.cn')) return 'modelscope';
+  if (normalized.includes('qianfan.baidubce.com')) return 'qianfan';
+  if (normalized.includes('deepseek.com')) return 'deepseek';
+  if (normalized.includes('generativelanguage.googleapis.com')) return 'gemini';
+  if (normalized.includes('api.openai.com')) return 'openai';
+  if (normalized.includes('openrouter.ai')) return 'openrouter';
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.hostname) return parsed.hostname;
+  } catch {
+    // Fallback to provider type
+  }
+  return provider;
+}
 
 export type AccentType = 'uk' | 'us';
 export type ThemeMode = 'system' | 'light' | 'dark';

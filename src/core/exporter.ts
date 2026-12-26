@@ -34,6 +34,7 @@ export async function buildExportBackup(
     ai: {
       ...settings.ai,
       apiKey: includeApiKey ? settings.ai.apiKey : '',
+      providerKeys: includeApiKey ? { ...(settings.ai.providerKeys ?? {}) } : {},
       ...(settings.ai.fallback
         ? {
             fallback: {
