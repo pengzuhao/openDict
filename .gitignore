@@ -7,6 +7,9 @@ playwright-report/
 test-results/
 ios/
 android/
+release-artifacts/
+*.keystore
+*.jks
 coverage/
 .env
 .env.local

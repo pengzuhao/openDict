@@ -1,0 +1,298 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+OUT_DIR="${REPO_ROOT}/release-artifacts"
+
+BUILD_ANDROID=true
+BUILD_IOS=true
+APP_VERSION="${APP_VERSION:-$(node -p "require('${REPO_ROOT}/package.json').version")}"
+ANDROID_COMPILE_SDK="${ANDROID_COMPILE_SDK:-36}"
+IOS_DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET:-15.0}"
+
+for arg in "$@"; do
+  case "$arg" in
+    --android)
+      BUILD_ANDROID=true
+      BUILD_IOS=false
+      ;;
+    --ios)
+      BUILD_ANDROID=false
+      BUILD_IOS=true
+      ;;
+    --all)
+      BUILD_ANDROID=true
+      BUILD_IOS=true
+      ;;
+    -h|--help)
+      cat <<'EOF'
+Usage: ./scripts/build-mobile.sh [--all | --android | --ios]
+
+Builds installable native mobile packages for openDict using Capacitor:
+  - Android Release APK (zipaligned & signed): release-artifacts/openDict-v<version>-android.apk
+  - iOS Release arm64 unsigned IPA (for AltStore/Sideloadly/TrollStore): release-artifacts/openDict-v<version>-ios-unsigned.ipa
+  - SHA-256 checksums: release-artifacts/SHA256SUMS.txt
+
+Environment overrides:
+  ANDROID_HOME             Path to Android SDK (default: $HOME/Library/Android/sdk or $HOME/Android/Sdk)
+  JAVA_HOME                JDK 21+ home required by Capacitor 7 Android builds
+  DEVELOPER_DIR            Xcode developer directory (default: /Applications/Xcode.app/Contents/Developer)
+  ANDROID_KEYSTORE_PATH    Optional existing PKCS12/JKS keystore (otherwise an ephemeral temp keystore in /tmp is used)
+  ANDROID_KEYSTORE_PASS    Keystore password when ANDROID_KEYSTORE_PATH is set
+  ANDROID_KEY_ALIAS        Key alias (default: opendict-release)
+  ANDROID_KEY_PASS         Key password (defaults to ANDROID_KEYSTORE_PASS)
+  ANDROID_COMPILE_SDK      Android compileSdk/targetSdk version (default: 36)
+  IOS_DEPLOYMENT_TARGET    Minimum iOS deployment target passed to xcodebuild (default: 15.0)
+EOF
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg (use --all, --android, --ios, or --help)" >&2
+      exit 2
+      ;;
+  esac
+done
+
+log() {
+  printf "\n==> %s\n" "$1"
+}
+
+detect_android_home() {
+  if [[ -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}" ]]; then
+    echo "${ANDROID_HOME}"
+  elif [[ -n "${ANDROID_SDK_ROOT:-}" && -d "${ANDROID_SDK_ROOT}" ]]; then
+    echo "${ANDROID_SDK_ROOT}"
+  elif [[ -d "${HOME}/Library/Android/sdk" ]]; then
+    echo "${HOME}/Library/Android/sdk"
+  elif [[ -d "${HOME}/Android/Sdk" ]]; then
+    echo "${HOME}/Android/Sdk"
+  else
+    echo ""
+  fi
+}
+
+detect_java21_home() {
+  local candidates=()
+  if [[ -n "${JAVA_HOME:-}" ]]; then
+    candidates+=("${JAVA_HOME}")
+  fi
+  if [[ -d "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home" ]]; then
+    candidates+=("/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home")
+  fi
+  if [[ -d "/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home" ]]; then
+    candidates+=("/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home")
+  fi
+  if command -v /usr/libexec/java_home >/dev/null 2>&1; then
+    local mac_java
+    mac_java="$(/usr/libexec/java_home -v 21+ 2>/dev/null || true)"
+    [[ -n "$mac_java" ]] && candidates+=("$mac_java")
+  fi
+
+  for home in "${candidates[@]}"; do
+    if [[ -x "${home}/bin/java" ]]; then
+      local major
+      major="$("${home}/bin/java" -version 2>&1 | awk -F'[".]' '/version/{print $2; exit}')"
+      if [[ "${major:-0}" -ge 21 ]]; then
+        echo "${home}"
+        return 0
+      fi
+    fi
+  done
+  echo ""
+}
+
+ensure_ios_spm_project() {
+  if [[ -d "${REPO_ROOT}/ios" ]]; then
+    return 0
+  fi
+  if pnpm exec cap add ios --packagemanager SPM; then
+    return 0
+  fi
+  # Workaround for Capacitor 7.x CLI casing issue when passing --packagemanager SPM without CocoaPods
+  node -e '
+const path = require("path");
+const { loadConfig } = require("./node_modules/@capacitor/cli/dist/config");
+const { addCommand } = require("./node_modules/@capacitor/cli/dist/tasks/add");
+(async () => {
+  const config = await loadConfig();
+  config.ios.packageManager = Promise.resolve("SPM");
+  config.cli.assets.ios.platformTemplateArchive = "ios-spm-template.tar.gz";
+  config.cli.assets.ios.platformTemplateArchiveAbs = path.resolve(
+    config.cli.assetsDirAbs,
+    "ios-spm-template.tar.gz"
+  );
+  await addCommand(config, "ios");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+'
+}
+
+cd "${REPO_ROOT}"
+mkdir -p "${OUT_DIR}"
+
+log "Building web bundle (dist/)"
+pnpm build
+
+if [[ "${BUILD_ANDROID}" == "true" ]]; then
+  log "Preparing Android Capacitor project"
+  ANDROID_HOME="$(detect_android_home)"
+  if [[ -z "${ANDROID_HOME}" ]]; then
+    echo "Android SDK not found. Set ANDROID_HOME and retry." >&2
+    exit 1
+  fi
+  export ANDROID_HOME
+
+  JAVA21_HOME="$(detect_java21_home)"
+  if [[ -z "${JAVA21_HOME}" ]]; then
+    echo "JDK 21+ not found (required by Capacitor 7 Android). Set JAVA_HOME to JDK 21+ and retry." >&2
+    exit 1
+  fi
+  export JAVA_HOME="${JAVA21_HOME}"
+
+  if [[ ! -d "${REPO_ROOT}/android" ]]; then
+    pnpm exec cap add android
+  fi
+  pnpm exec cap sync android
+
+  if [[ -f "${REPO_ROOT}/android/variables.gradle" ]]; then
+    node -e '
+const fs = require("fs");
+const p = process.argv[1];
+const sdk = process.argv[2];
+let s = fs.readFileSync(p, "utf8");
+s = s.replace(/compileSdkVersion\s*=\s*\d+/, `compileSdkVersion = ${sdk}`);
+s = s.replace(/targetSdkVersion\s*=\s*\d+/, `targetSdkVersion = ${sdk}`);
+fs.writeFileSync(p, s);
+' "${REPO_ROOT}/android/variables.gradle" "${ANDROID_COMPILE_SDK}"
+  fi
+
+  log "Compiling Android Release APK"
+  (
+    cd "${REPO_ROOT}/android"
+    ./gradlew assembleRelease --no-daemon "-Pandroid.suppressUnsupportedCompileSdk=${ANDROID_COMPILE_SDK}"
+  )
+
+  BUILD_TOOLS_DIR="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+  if [[ -z "${BUILD_TOOLS_DIR}" || ! -x "${BUILD_TOOLS_DIR}/apksigner" ]]; then
+    echo "Android build-tools with apksigner not found under ${ANDROID_HOME}/build-tools" >&2
+    exit 1
+  fi
+
+  UNSIGNED_APK="${REPO_ROOT}/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+  ALIGNED_APK="$(mktemp -t opendict-aligned).apk"
+  FINAL_APK="${OUT_DIR}/openDict-v${APP_VERSION}-android.apk"
+  TEMP_KS=""
+
+  cleanup_android() {
+    rm -f "${ALIGNED_APK}" "${FINAL_APK}.idsig"
+    if [[ -n "${TEMP_KS}" ]]; then
+      rm -f "${TEMP_KS}"
+    fi
+  }
+  trap cleanup_android EXIT
+
+  KEY_ALIAS="${ANDROID_KEY_ALIAS:-opendict-release}"
+  if [[ -n "${ANDROID_KEYSTORE_PATH:-}" ]]; then
+    KS_PATH="${ANDROID_KEYSTORE_PATH}"
+    KS_PASS="${ANDROID_KEYSTORE_PASS:?ANDROID_KEYSTORE_PASS is required when ANDROID_KEYSTORE_PATH is set}"
+    KEY_PASS="${ANDROID_KEY_PASS:-${KS_PASS}}"
+  else
+    TEMP_KS="$(mktemp -t opendict-release).keystore"
+    rm -f "${TEMP_KS}"
+    KS_PATH="${TEMP_KS}"
+    KS_PASS="opendict-ephemeral-$(date +%s)"
+    KEY_PASS="${KS_PASS}"
+    "${JAVA_HOME}/bin/keytool" -genkeypair -v \
+      -keystore "${KS_PATH}" \
+      -storetype PKCS12 \
+      -alias "${KEY_ALIAS}" \
+      -keyalg RSA \
+      -keysize 2048 \
+      -validity 10000 \
+      -storepass "${KS_PASS}" \
+      -keypass "${KEY_PASS}" \
+      -dname "CN=openDict, OU=Mobile, O=openDict, L=Local, S=Local, C=US" >/dev/null 2>&1
+  fi
+
+  log "Zipaligning and signing Android APK"
+  "${BUILD_TOOLS_DIR}/zipalign" -f -p 4 "${UNSIGNED_APK}" "${ALIGNED_APK}"
+  "${BUILD_TOOLS_DIR}/apksigner" sign \
+    --ks "${KS_PATH}" \
+    --ks-key-alias "${KEY_ALIAS}" \
+    --ks-pass "pass:${KS_PASS}" \
+    --key-pass "pass:${KEY_PASS}" \
+    --out "${FINAL_APK}" \
+    "${ALIGNED_APK}"
+
+  "${BUILD_TOOLS_DIR}/apksigner" verify --verbose "${FINAL_APK}"
+  cleanup_android
+  trap - EXIT
+fi
+
+if [[ "${BUILD_IOS}" == "true" ]]; then
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "Skipping iOS build (requires macOS with Xcode)." >&2
+    exit 1
+  fi
+
+  export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+  if [[ ! -x "${DEVELOPER_DIR}/usr/bin/xcodebuild" ]]; then
+    echo "Xcode not found at DEVELOPER_DIR=${DEVELOPER_DIR}" >&2
+    exit 1
+  fi
+
+  log "Preparing iOS Capacitor SPM project"
+  ensure_ios_spm_project
+  pnpm exec cap sync ios
+
+  IOS_DD="$(mktemp -d -t opendict-ios-dd)"
+  IPA_STAGE="$(mktemp -d -t opendict-ipa-stage)"
+  cleanup_ios() {
+    rm -rf "${IOS_DD}" "${IPA_STAGE}"
+  }
+  trap cleanup_ios EXIT
+
+  log "Compiling iOS Release arm64 app (unsigned)"
+  xcodebuild \
+    -project "${REPO_ROOT}/ios/App/App.xcodeproj" \
+    -scheme App \
+    -configuration Release \
+    -sdk iphoneos \
+    -destination 'generic/platform=iOS' \
+    -derivedDataPath "${IOS_DD}" \
+    "IPHONEOS_DEPLOYMENT_TARGET=${IOS_DEPLOYMENT_TARGET}" \
+    CODE_SIGNING_ALLOWED=NO \
+    CODE_SIGNING_REQUIRED=NO \
+    CODE_SIGN_IDENTITY="" \
+    DEVELOPMENT_TEAM="" \
+    build
+
+  APP_BUNDLE="${IOS_DD}/Build/Products/Release-iphoneos/App.app"
+  FINAL_IPA="${OUT_DIR}/openDict-v${APP_VERSION}-ios-unsigned.ipa"
+  mkdir -p "${IPA_STAGE}/Payload"
+  cp -R "${APP_BUNDLE}" "${IPA_STAGE}/Payload/App.app"
+  rm -f "${FINAL_IPA}"
+  (cd "${IPA_STAGE}" && zip -qry "${FINAL_IPA}" Payload)
+
+  file "${IPA_STAGE}/Payload/App.app/App"
+  cleanup_ios
+  trap - EXIT
+fi
+
+log "Generating SHA256SUMS.txt"
+(
+  cd "${OUT_DIR}"
+  ARTIFACTS=()
+  [[ -f "openDict-v${APP_VERSION}-android.apk" ]] && ARTIFACTS+=("openDict-v${APP_VERSION}-android.apk")
+  [[ -f "openDict-v${APP_VERSION}-ios-unsigned.ipa" ]] && ARTIFACTS+=("openDict-v${APP_VERSION}-ios-unsigned.ipa")
+  if [[ "${#ARTIFACTS[@]}" -gt 0 ]]; then
+    shasum -a 256 "${ARTIFACTS[@]}" > SHA256SUMS.txt
+    cat SHA256SUMS.txt
+  fi
+)
+
+log "Mobile build artifacts ready in release-artifacts/"
+ls -lh "${OUT_DIR}"

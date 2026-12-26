@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.opendict.app',
-  appName: 'OpenDict',
+  appName: 'openDict',
   webDir: 'dist',
   ios: {
     contentInset: 'never',
