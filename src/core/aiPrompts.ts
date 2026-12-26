@@ -324,6 +324,8 @@ export function validateWordParaphrasePayload(
   };
 }
 
+export const DEFAULT_GLOBAL_STORY_MAX_WORDS = 24;
+
 function deduplicateWords(words: WordEntry[]): WordEntry[] {
   const seen = new Set<string>();
   const out: WordEntry[] = [];
@@ -337,6 +339,169 @@ function deduplicateWords(words: WordEntry[]): WordEntry[] {
   return out;
 }
 
+function getGlobalStoryPriorityRank(word: WordEntry): number {
+  if (word.inWordbook) {
+    if (word.bookStatus === 'forgot') return 0;
+    if (word.bookStatus === 'fuzzy') return 1;
+    return 2;
+  }
+  return 3;
+}
+
+function compareGlobalStoryPriority(a: WordEntry, b: WordEntry): number {
+  const rankDiff = getGlobalStoryPriorityRank(a) - getGlobalStoryPriorityRank(b);
+  if (rankDiff !== 0) return rankDiff;
+
+  const lapsesDiff = (b.srs?.lapses ?? 0) - (a.srs?.lapses ?? 0);
+  if (lapsesDiff !== 0) return lapsesDiff;
+
+  const freqRank = (w: WordEntry): number =>
+    w.frequency === 'high' || w.isHighFreq ? 2 : w.frequency === 'medium' ? 1 : 0;
+  const freqDiff = freqRank(b) - freqRank(a);
+  if (freqDiff !== 0) return freqDiff;
+
+  const orderDiff = (a.orderInChapter ?? 0) - (b.orderInChapter ?? 0);
+  if (orderDiff !== 0) return orderDiff;
+
+  return (a.id || a.word).localeCompare(b.id || b.word);
+}
+
+function compareChapterOrder(a: WordEntry, b: WordEntry): number {
+  const chDiff = a.chapter - b.chapter;
+  if (chDiff !== 0) return chDiff;
+  const orderDiff = (a.orderInChapter ?? 0) - (b.orderInChapter ?? 0);
+  if (orderDiff !== 0) return orderDiff;
+  return (a.id || a.word).localeCompare(b.id || b.word);
+}
+
+/**
+ * Deterministically select words for a cross-chapter Global Story prompt:
+ * 1. Strictly considers ONLY truly learned words (`w.learnedInChapter === true`),
+ *    falling back to `words` only when 0 words are learned (e.g. curated demo preview).
+ * 2. Caps selection to `maxWords` (default 24) to prevent prompt token blow-up across
+ *    5+ chapters / 100+ words, ensuring every learned chapter is represented while
+ *    prioritizing Wordbook `forgot` and `fuzzy` words first.
+ */
+export function selectGlobalStoryWords(
+  words: WordEntry[],
+  maxWords: number = DEFAULT_GLOBAL_STORY_MAX_WORDS,
+): WordEntry[] {
+  const limit = Math.trunc(maxWords);
+  if (!Array.isArray(words) || words.length === 0 || limit <= 0) {
+    return [];
+  }
+
+  const unique = deduplicateWords(words);
+  const learnedOnly = unique.filter((w) => w.learnedInChapter === true);
+  const pool = learnedOnly.length > 0 ? learnedOnly : unique;
+
+  if (pool.length <= limit) {
+    return [...pool].sort(compareChapterOrder);
+  }
+
+  const buckets = new Map<number, WordEntry[]>();
+  for (const w of pool) {
+    const ch = Number.isFinite(w.chapter) ? Math.trunc(w.chapter) : 0;
+    const list = buckets.get(ch) ?? [];
+    list.push(w);
+    buckets.set(ch, list);
+  }
+
+  const chapters = Array.from(buckets.keys()).sort((a, b) => a - b);
+  for (const ch of chapters) {
+    buckets.get(ch)!.sort(compareGlobalStoryPriority);
+  }
+
+  const selected: WordEntry[] = [];
+  const cursors = new Map<number, number>(chapters.map((ch) => [ch, 0]));
+  const pickedPerChapter = new Map<number, number>(chapters.map((ch) => [ch, 0]));
+
+  const takeNextFrom = (ch: number): WordEntry | undefined => {
+    const list = buckets.get(ch)!;
+    const idx = cursors.get(ch) ?? 0;
+    if (idx >= list.length) return undefined;
+    const word = list[idx]!;
+    cursors.set(ch, idx + 1);
+    pickedPerChapter.set(ch, (pickedPerChapter.get(ch) ?? 0) + 1);
+    selected.push(word);
+    return word;
+  };
+
+  // Phase 1: Guarantee representation across every learned chapter (or evenly sampled chapters when chapters > limit)
+  if (chapters.length <= limit) {
+    for (const ch of chapters) {
+      takeNextFrom(ch);
+    }
+  } else {
+    const weakChapters = chapters
+      .filter((ch) =>
+        buckets.get(ch)!.some((w) => w.inWordbook && (w.bookStatus === 'forgot' || w.bookStatus === 'fuzzy')),
+      )
+      .sort((a, b) => {
+        const weakCount = (ch: number): number =>
+          buckets
+            .get(ch)!
+            .filter((w) => w.inWordbook && (w.bookStatus === 'forgot' || w.bookStatus === 'fuzzy'))
+            .length;
+        return weakCount(b) - weakCount(a) || a - b;
+      });
+
+    const chosenChapters: number[] = weakChapters.slice(0, limit);
+    const chosenSet = new Set(chosenChapters);
+    const remaining = chapters.filter((ch) => !chosenSet.has(ch));
+    const slotsLeft = limit - chosenChapters.length;
+
+    if (slotsLeft > 0 && remaining.length > 0) {
+      for (let i = 0; i < slotsLeft; i++) {
+        const idx = Math.floor((i * remaining.length) / slotsLeft);
+        chosenChapters.push(remaining[idx]!);
+      }
+    }
+
+    chosenChapters.sort((a, b) => a - b);
+    for (const ch of chosenChapters) {
+      takeNextFrom(ch);
+    }
+  }
+
+  // Phase 2: Prioritize remaining Wordbook `forgot` then `fuzzy` words across chapters
+  for (const targetStatus of ['forgot', 'fuzzy'] as const) {
+    let progressed = true;
+    while (selected.length < limit && progressed) {
+      progressed = false;
+      for (const ch of chapters) {
+        if (selected.length >= limit) break;
+        const list = buckets.get(ch)!;
+        const idx = cursors.get(ch) ?? 0;
+        const nextWord = list[idx];
+        if (nextWord && nextWord.inWordbook && nextWord.bookStatus === targetStatus) {
+          takeNextFrom(ch);
+          progressed = true;
+        }
+      }
+    }
+  }
+
+  // Phase 3: Evenly distribute remaining quota across chapters (least-represented chapters first)
+  while (selected.length < limit) {
+    const available = chapters.filter((ch) => (cursors.get(ch) ?? 0) < buckets.get(ch)!.length);
+    if (available.length === 0) break;
+
+    available.sort(
+      (a, b) => (pickedPerChapter.get(a) ?? 0) - (pickedPerChapter.get(b) ?? 0) || a - b,
+    );
+
+    const minPicked = pickedPerChapter.get(available[0]!) ?? 0;
+    for (const ch of available) {
+      if (selected.length >= limit) break;
+      if ((pickedPerChapter.get(ch) ?? 0) > minPicked) break;
+      takeNextFrom(ch);
+    }
+  }
+
+  return selected.sort(compareChapterOrder);
+}
+
 export function buildStoryPassagePrompt(
   chapter: number,
   words: WordEntry[],
@@ -347,21 +512,29 @@ export function buildStoryPassagePrompt(
     previousWords?: WordEntry[];
     previousTitle?: string;
     topicHint?: string;
+    maxGlobalWords?: number;
   },
 ): PromptPair {
+  // Normalize legacy `serial_story` alias onto the unified `global_story` prompt path
+  const effectiveMode: StoryMode = mode === 'serial_story' ? 'global_story' : mode;
   const chapterTitle = BUILTIN_CHAPTER_TITLES[chapter] ?? `第 ${chapter} 章`;
   const previousWords = options?.previousWords ?? [];
   const learnedWords = options?.learnedWords ?? [];
 
+  const rawGlobalCandidates =
+    effectiveMode === 'global_story'
+      ? learnedWords.length > 0
+        ? learnedWords
+        : [...previousWords, ...words]
+      : [];
+
   const globalPool =
-    mode === 'global_story'
-      ? deduplicateWords(
-          learnedWords.length > 0 ? learnedWords : [...previousWords, ...words],
-        )
+    effectiveMode === 'global_story'
+      ? selectGlobalStoryWords(rawGlobalCandidates, options?.maxGlobalWords)
       : [];
 
   const allChapters =
-    mode === 'global_story'
+    effectiveMode === 'global_story'
       ? (() => {
           const explicit = (options?.learnedChapters ?? [])
             .map((c) => Math.trunc(c))
@@ -387,23 +560,22 @@ export function buildStoryPassagePrompt(
           .sort((a, b) => a - b);
 
   let modeInstruction: string;
-  if (mode === 'chapter_story') {
+  if (effectiveMode === 'chapter_story') {
     modeInstruction = `请创作一篇连贯、自然的 B2-C1 雅思「本章单词用法串联故事」（2-4 段，约 200-300 词），围绕第 ${chapter} 章主题「${chapterTitle}」。务必准确体现每个词的真实雅思用法与固定搭配（严格区分 vt. 及物动词直接接宾语与 vi. 不及物动词搭配介词），将下列全部 ${words.length} 个目标词有机串联进同一剧情脉络中（可使用合理屈折形态，如过去式/复数/动名词）。`;
-  } else if (mode === 'chapter_news') {
+  } else if (effectiveMode === 'chapter_news') {
     modeInstruction = `请创作一篇雅思阅读/时事评论风格的 B2-C1「本章单词当下热点关联故事」（2-4 段，约 200-300 词），${
       options?.topicHint?.trim()
         ? `结合当下热点议题「${options.topicHint.trim()}」`
         : `结合与「${chapterTitle}」紧密相关的当下全球公共热点议题`
     }，自然融入下列全部 ${words.length} 个目标词与高频搭配，呈现客观学术分析视角与严密逻辑连接。`;
-  } else if (mode === 'global_story') {
+  } else {
     const chapterLabels = allChapters
       .map((ch) => `第 ${ch} 章「${BUILTIN_CHAPTER_TITLES[ch] ?? `第 ${ch} 章`}」`)
       .join('、');
-    modeInstruction = `请创作一篇跨章节联动的 B2-C1 雅思「全局故事」（3-5 段，约 240-360 词），整合学习者已学的全部章节（${chapterLabels}）。请把来自不同已学章节的核心词汇与高频搭配自然编织进同一个完整、连贯的叙事主线中，帮助考生实现跨主题综合复习与长时提取记忆。`;
-  } else {
-    modeInstruction = `请创作一篇跨章联动连载故事的第 ${chapter} 集（2-4 段，约 220-320 词，B2-C1 难度）。${
-      options?.previousTitle ? `承接上一集标题「${options.previousTitle}」的叙事脉络。` : ''
-    }要求把当前第 ${chapter} 章的新词与先前章节已学复现词自然编织进同一段连贯故事中，帮助考生完成跨章提取记忆。`;
+    const continuityHint = options?.previousTitle?.trim()
+      ? `可自然承接前作「${options.previousTitle.trim()}」的叙事脉络。`
+      : '';
+    modeInstruction = `请创作一篇跨章节联动的 B2-C1 雅思「全局故事」（3-5 段，约 240-360 词），整合学习者已学的全部章节（${chapterLabels}）。${continuityHint}请把来自不同已学章节的精选核心词汇与高频搭配自然编织进同一个完整、连贯的叙事主线中，帮助考生实现跨主题综合复习与长时提取记忆。`;
   }
 
   const schemaLines = [
@@ -418,14 +590,13 @@ export function buildStoryPassagePrompt(
     '  "paragraphs": ["英文段落1（纯文本，不要添加 ** 加粗标记）", "英文段落2..."],',
     '  "translation": ["第1段中文参考译文", "第2段中文参考译文"],',
     '  "summary": "1-2 句中文导读摘要"',
-    ...(mode === 'serial_story' ? [`,  "episodeNumber": ${chapter}`] : []),
     '}',
     '重要约束：paragraphs 中严禁使用 Markdown 加粗（**word**）或方括号包裹目标词，保持纯净自然英文文本以便程序精准高亮与挖空；尽量覆盖全部提供的目标词。',
   ];
 
   const userLines: string[] = [modeInstruction, ''];
 
-  if (mode === 'global_story') {
+  if (effectiveMode === 'global_story') {
     const wordsByChapter = new Map<number, WordEntry[]>();
     for (const w of globalPool) {
       const list = wordsByChapter.get(w.chapter) ?? [];
@@ -434,7 +605,7 @@ export function buildStoryPassagePrompt(
     }
 
     userLines.push(
-      `已学章节跨章词汇清单（共 ${allChapters.length} 个章节，${globalPool.length} 词，请尽量广泛覆盖各章核心词）：`,
+      `已学章节跨章词汇清单（共 ${allChapters.length} 个章节，精选 ${globalPool.length} 词，请尽量广泛覆盖各章核心词）：`,
     );
     for (const ch of allChapters) {
       const chWords = wordsByChapter.get(ch) ?? [];
@@ -448,17 +619,9 @@ export function buildStoryPassagePrompt(
   } else {
     const currentWordLines = words.map(formatStoryWordLine).join('\n');
     userLines.push(`当前第 ${chapter} 章目标词（共 ${words.length} 词）：`, currentWordLines);
-
-    const previousWordList = previousWords.map((w) => w.word);
-    if (mode === 'serial_story' && previousWordList.length > 0) {
-      userLines.push(
-        '',
-        `需要穿插复现的先前章节旧词（至少自然融入 5-10 个）：${previousWordList.join(', ')}`,
-      );
-    }
   }
 
-  if (options?.topicHint?.trim() && mode !== 'chapter_news') {
+  if (options?.topicHint?.trim() && effectiveMode !== 'chapter_news') {
     userLines.push('', `补充题材方向：${options.topicHint.trim()}`);
   }
 

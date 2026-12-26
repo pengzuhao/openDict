@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { AudioButton } from '../components/word/AudioButton';
@@ -52,10 +53,10 @@ const PRIMARY_POS_FILTERS: Array<{ value: PosTag | 'all'; label: string }> = [
 ];
 
 const FREQUENCY_FILTERS: Array<{ value: WordFrequency | 'all'; label: string }> = [
-  { value: 'all', label: '全部词频' },
-  { value: 'high', label: '高频' },
-  { value: 'medium', label: '中频' },
-  { value: 'low', label: '低频' },
+  { value: 'all', label: '全部' },
+  { value: 'high', label: '高' },
+  { value: 'medium', label: '中' },
+  { value: 'low', label: '低' },
 ];
 
 const PAGE_BATCH_SIZE = 60;
@@ -72,7 +73,10 @@ export function ChaptersPage({
   const [posFilter, setPosFilter] = useState<PosTag | 'all'>('all');
   const [freqFilter, setFreqFilter] = useState<WordFrequency | 'all'>('all');
   const [topicFilter, setTopicFilter] = useState<IeltsTopic | 'all'>('all');
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_BATCH_SIZE);
+
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const [detailWordId, setDetailWordId] = useState<string | null>(null);
   const [editorState, setEditorState] = useState<{
@@ -88,7 +92,7 @@ export function ChaptersPage({
   );
 
   const filteredWords = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = deferredSearchQuery.trim().toLowerCase();
     return words
       .filter((w) => {
         if (selectedChapter !== 'all' && w.chapter !== selectedChapter) return false;
@@ -115,10 +119,13 @@ export function ChaptersPage({
         }
         return a.word.localeCompare(b.word);
       });
-  }, [words, selectedChapter, posFilter, freqFilter, topicFilter, searchQuery]);
+  }, [words, selectedChapter, posFilter, freqFilter, topicFilter, deferredSearchQuery]);
 
   const displayedWords = filteredWords.slice(0, visibleLimit);
   const hasMore = filteredWords.length > visibleLimit;
+
+  const activeAdvancedFilterCount =
+    (posFilter !== 'all' ? 1 : 0) + (topicFilter !== 'all' ? 1 : 0);
 
   const hasActiveFilters =
     selectedChapter !== 'all' ||
@@ -261,7 +268,7 @@ export function ChaptersPage({
                 </div>
 
                 {/* Quick Actions: 开始学习 + 用法故事 + 热点故事 */}
-                <div className="mt-2.5 grid grid-cols-3 gap-1">
+                <div className="mt-2.5 grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -269,7 +276,7 @@ export function ChaptersPage({
                       onStartChapterStudy(ch.chapter);
                     }}
                     data-testid={`btn-start-chapter-${ch.chapter}`}
-                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg bg-[var(--brand-primary)] px-1.5 text-[11px] font-semibold text-white hover:bg-[var(--brand-hover)]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-[var(--brand-primary)] px-1.5 text-[11px] font-semibold text-white hover:bg-[var(--brand-hover)]"
                   >
                     <Play className="h-3 w-3 shrink-0" />
                     <span>开始学习</span>
@@ -281,7 +288,7 @@ export function ChaptersPage({
                       onOpenChapterStory(ch.chapter, 'chapter_story');
                     }}
                     data-testid={`btn-story-chapter-${ch.chapter}`}
-                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
                   >
                     <BookOpen className="h-3 w-3 shrink-0" />
                     <span>用法故事</span>
@@ -293,7 +300,7 @@ export function ChaptersPage({
                       onOpenChapterStory(ch.chapter, 'chapter_news');
                     }}
                     data-testid={`btn-news-chapter-${ch.chapter}`}
-                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
                   >
                     <Newspaper className="h-3 w-3 shrink-0" />
                     <span>热点故事</span>
@@ -305,9 +312,9 @@ export function ChaptersPage({
         </div>
       </section>
 
-      {/* Compact Filter Bar */}
-      <section className="space-y-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-xs">
-        {/* Search + Manual Add */}
+      {/* Slim Mobile Filter Bar + Expandable POS/Topic Drawer */}
+      <section className="space-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-xs">
+        {/* Row 1: Search + Manual Add */}
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
@@ -320,14 +327,14 @@ export function ChaptersPage({
               }}
               placeholder="搜索单词、中文释义或 vt./vi. 搭配..."
               data-testid="chapters-search-input"
-              className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] pr-9 pl-9 text-base sm:text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] pr-9 pl-9 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="清空搜索"
-                className="absolute top-1/2 right-1.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+                className="absolute top-1/2 right-1 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -338,45 +345,22 @@ export function ChaptersPage({
             type="button"
             onClick={() => setEditorState({ open: true, word: null })}
             data-testid="btn-add-word"
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl bg-[var(--brand-primary)] px-3 text-xs font-semibold text-white hover:bg-[var(--brand-hover)]"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl bg-[var(--brand-primary)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--brand-hover)]"
           >
             <Plus className="h-4 w-4" />
             <span>新增</span>
           </button>
         </div>
 
-        {/* Horizontal POS Filter Pills */}
-        <div
-          className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5"
-          data-testid="pos-filter-bar"
-        >
-          {PRIMARY_POS_FILTERS.map((item) => {
-            const active = posFilter === item.value;
-            return (
-              <button
-                key={item.value}
-                type="button"
-                onClick={() => {
-                  setPosFilter(item.value);
-                  setVisibleLimit(PAGE_BATCH_SIZE);
-                }}
-                aria-pressed={active}
-                data-testid={`pos-filter-${item.value.replace('.', '')}`}
-                className={`min-h-[44px] shrink-0 rounded-xl border px-3 font-mono text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Frequency 4-Level Pills (全部词频 / 高频 / 中频 / 低频) + Topic + Result Count */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" data-testid="freq-filter-bar">
+        {/* Row 2: Compact Frequency Bar + Collapsible POS/Topic Drawer Toggle */}
+        <div className="flex items-center justify-between gap-2">
+          <div
+            className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto"
+            data-testid="freq-filter-bar"
+          >
+            <span className="mr-0.5 shrink-0 text-[11px] font-medium text-[var(--ink-muted)]">
+              词频
+            </span>
             {FREQUENCY_FILTERS.map((item) => {
               const active = freqFilter === item.value;
               return (
@@ -389,7 +373,7 @@ export function ChaptersPage({
                   }}
                   aria-pressed={active}
                   data-testid={`filter-freq-${item.value}`}
-                  className={`min-h-[40px] rounded-xl border px-2.5 text-xs font-semibold transition-colors ${
+                  className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition-colors ${
                     active
                       ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
@@ -399,38 +383,135 @@ export function ChaptersPage({
                 </button>
               );
             })}
-
-            <select
-              aria-label="按雅思场景筛选"
-              value={topicFilter}
-              onChange={(e) => {
-                setTopicFilter(e.target.value as IeltsTopic | 'all');
-                setVisibleLimit(PAGE_BATCH_SIZE);
-              }}
-              data-testid="filter-topic"
-              className="min-h-[40px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-base sm:text-xs font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
-            >
-              <option value="all">全部场景</option>
-              {ALL_IELTS_TOPICS.map((topic) => (
-                <option key={topic} value={topic}>
-                  {TOPIC_LABELS[topic]}
-                </option>
-              ))}
-            </select>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+          <button
+            type="button"
+            onClick={() => setFiltersExpanded((prev) => !prev)}
+            aria-expanded={filtersExpanded}
+            data-testid="btn-toggle-filters"
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-colors ${
+              filtersExpanded || activeAdvancedFilterCount > 0
+                ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+            <span>筛选</span>
+            {activeAdvancedFilterCount > 0 && (
+              <span
+                data-testid="active-filter-count"
+                className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--brand-primary)] px-1 font-mono text-[10px] font-bold text-white"
+              >
+                {activeAdvancedFilterCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Expandable POS + Topic Filter Drawer */}
+        {filtersExpanded && (
+          <div
+            className="space-y-2.5 border-t border-[var(--border-hairline)] pt-2.5"
+            data-testid="chapters-filter-drawer"
+          >
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-semibold text-[var(--ink-muted)]">
+                词性筛选
+              </span>
+              <div
+                className="no-scrollbar flex flex-wrap gap-1.5"
+                data-testid="pos-filter-bar"
+              >
+                {PRIMARY_POS_FILTERS.map((item) => {
+                  const active = posFilter === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => {
+                        setPosFilter(item.value);
+                        setVisibleLimit(PAGE_BATCH_SIZE);
+                      }}
+                      aria-pressed={active}
+                      data-testid={`pos-filter-${item.value.replace('.', '')}`}
+                      className={`min-h-[40px] shrink-0 rounded-xl border px-3 font-mono text-xs font-semibold transition-colors ${
+                        active
+                          ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="chapters-topic-select"
+                className="shrink-0 text-[11px] font-semibold text-[var(--ink-muted)]"
+              >
+                雅思场景
+              </label>
+              <select
+                id="chapters-topic-select"
+                aria-label="按雅思场景筛选"
+                value={topicFilter}
+                onChange={(e) => {
+                  setTopicFilter(e.target.value as IeltsTopic | 'all');
+                  setVisibleLimit(PAGE_BATCH_SIZE);
+                }}
+                data-testid="filter-topic"
+                className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 text-[13px] font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none sm:max-w-[200px]"
+              >
+                <option value="all">全部场景</option>
+                {ALL_IELTS_TOPICS.map((topic) => (
+                  <option key={topic} value={topic}>
+                    {TOPIC_LABELS[topic]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        {/* Compact Active Summary + Result Count */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span data-testid="chapters-result-count">共 {filteredWords.length} 词</span>
-            {hasActiveFilters && (
+            {!filtersExpanded && posFilter !== 'all' && (
               <button
                 type="button"
-                onClick={resetFilters}
-                className="font-semibold text-[var(--brand-ink)] hover:underline"
+                onClick={() => setPosFilter('all')}
+                className="inline-flex items-center gap-1 rounded-md bg-[var(--brand-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--brand-ink)]"
               >
-                重置
+                {posFilter}
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {!filtersExpanded && topicFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setTopicFilter('all')}
+                className="inline-flex items-center gap-1 rounded-md bg-[var(--brand-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--brand-ink)]"
+              >
+                {TOPIC_LABELS[topicFilter]}
+                <X className="h-3 w-3" />
               </button>
             )}
           </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="font-semibold text-[var(--brand-ink)] hover:underline"
+            >
+              重置筛选
+            </button>
+          )}
         </div>
       </section>
 
@@ -460,7 +541,8 @@ export function ChaptersPage({
             const highlightedPattern = word.posMeanings.find(
               (m) => (m.pos === 'vi.' || m.pos === 'vt.') && m.pattern,
             );
-            const learned = Boolean(word.learnedInChapter) || word.bookStatus !== 'new';
+            const learned =
+              Boolean(word.learnedInChapter) || (word.inWordbook && word.bookStatus !== 'new');
 
             return (
               <div
@@ -573,7 +655,8 @@ export function ChaptersPage({
       <WordEditorModal
         isOpen={editorState.open}
         initialWord={editorState.word}
-        defaultChapter={typeof selectedChapter === 'number' ? selectedChapter : 1}
+        words={words}
+        defaultChapter={typeof selectedChapter === 'number' ? selectedChapter : undefined}
         onClose={() => setEditorState({ open: false, word: null })}
       />
     </div>

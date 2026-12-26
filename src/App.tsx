@@ -235,6 +235,7 @@ function OpenDictApp() {
         <TodayStudyPage
           words={words}
           settings={settings}
+          layoutMode={settings.layoutMode}
           selectedChapter={studyChapter}
           onSelectChapter={setStudyChapter}
           onOpenChapterStory={handleOpenChapterStory}
@@ -257,6 +258,7 @@ function OpenDictApp() {
         <WordbookPage
           words={words}
           settings={settings}
+          layoutMode={settings.layoutMode}
           onGoTodayStudy={() => setActiveTab('today')}
           onNavigateCheckPlan={handleOpenCheckPlan}
           onOpenChapterStory={handleOpenChapterStory}
@@ -267,6 +269,7 @@ function OpenDictApp() {
       {activeTab === 'studio' && (
         <StudioPage
           words={words}
+          layoutMode={settings.layoutMode}
           initialChapter={studioChapter}
           initialSubTab={studioSubTab}
           initialStoryMode={studioStoryMode}

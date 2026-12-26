@@ -127,19 +127,19 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
   return (
     <div className="min-w-0 space-y-3">
       {/* File Upload Drop Area */}
-      <div className="rounded-xl border border-dashed border-stone-300 bg-[#F7F5F0]/70 p-3.5 dark:border-slate-600 dark:bg-slate-800/40">
+      <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3.5">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-stone-900 dark:text-slate-100">
+            <p className="text-sm font-semibold text-[var(--ink-primary)]">
               选择词表或备份文件（支持 3,400+ 词）
             </p>
-            <p className="mt-0.5 text-xs text-stone-500 dark:text-slate-400">
+            <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
               支持 <code className="font-mono">.csv</code> / <code className="font-mono">.txt</code> /{' '}
               <code className="font-mono">.json</code>，自动识别 <code className="font-mono">vt.</code>/
               <code className="font-mono">vi.</code> 并按每 20 词自动分章。
             </p>
           </div>
-          <label className="inline-flex min-h-[44px] shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600">
+          <label className="inline-flex min-h-[44px] shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]">
             <Upload className="h-4 w-4 shrink-0" />
             <span>选择文件</span>
             <input
@@ -154,15 +154,15 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
         </div>
 
         {filename && (
-          <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs text-stone-700 ring-1 ring-stone-200 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700">
+          <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-card)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] ring-1 ring-[var(--border-hairline)]">
             <span className="flex min-w-0 items-center gap-1.5 truncate">
-              <FileSpreadsheet className="h-4 w-4 shrink-0 text-[#1E3A5F] dark:text-blue-400" />
+              <FileSpreadsheet className="h-4 w-4 shrink-0 text-[var(--brand-ink)]" />
               <span className="truncate font-medium">{filename}</span>
             </span>
             <button
               type="button"
               onClick={handleReset}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-stone-400 hover:bg-stone-100 hover:text-rose-600 dark:hover:bg-slate-800"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-rose-600"
               aria-label="清除当前导入内容"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -176,7 +176,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label
             htmlFor="import-paste-input"
-            className="text-xs font-semibold text-stone-700 dark:text-slate-300"
+            className="text-xs font-semibold text-[var(--ink-secondary)]"
           >
             或直接粘贴文本（CSV / Tab / 竖线 / JSON）
           </label>
@@ -187,7 +187,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
               setRawText(SAMPLE_SNIPPET);
               void runDryPreview(SAMPLE_SNIPPET, 'sample.csv');
             }}
-            className="text-xs font-medium text-[#1E3A5F] underline-offset-2 hover:underline dark:text-blue-400"
+            className="text-xs font-medium text-[var(--brand-ink)] underline-offset-2 hover:underline"
           >
             填入示例测试
           </button>
@@ -198,14 +198,13 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
           value={rawText}
           onChange={(e) => {
             setRawText(e.target.value);
-            // Clear stale uploaded filename on manual edit/paste so format detection follows pasted content
             if (filename !== undefined) {
               setFilename(undefined);
             }
           }}
           rows={4}
           placeholder="例如：alleviate,vt.,缓解；减轻,vt. + sth.,true,environment"
-          className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 font-mono text-base text-stone-800 placeholder:text-stone-400 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:placeholder:text-slate-500"
+          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 py-2.5 font-mono text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
         />
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -213,7 +212,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
             data-testid="btn-preview-import"
             onClick={() => void runDryPreview(rawText, filename)}
             disabled={isParsing || !rawText.trim()}
-            className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 text-xs font-semibold text-stone-800 transition-colors hover:bg-stone-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
           >
             <FileText className="h-4 w-4 shrink-0" />
             <span>{isParsing ? '正在预检...' : '预检解析（Dry-Run）'}</span>
@@ -222,7 +221,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
             <button
               type="button"
               onClick={handleReset}
-              className="inline-flex min-h-[44px] touch-manipulation items-center gap-1 rounded-xl px-3 text-xs font-medium text-stone-500 hover:bg-stone-100 hover:text-stone-800 dark:text-slate-400 dark:hover:bg-slate-800"
+              className="inline-flex min-h-[44px] touch-manipulation items-center gap-1 rounded-xl px-3 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
             >
               清空
             </button>
@@ -245,68 +244,68 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
       {preview && (
         <div
           data-testid="import-preview-panel"
-          className="space-y-3 rounded-xl border border-stone-200 bg-stone-50/80 p-3.5 dark:border-slate-700 dark:bg-slate-800/50"
+          className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-xs font-bold tracking-wide text-stone-800 uppercase dark:text-slate-100">
+            <h4 className="text-xs font-bold tracking-wide text-[var(--ink-primary)] uppercase">
               导入预检结果（{preview.format.toUpperCase()}
               {preview.isOpenDictBackup ? ' · OpenDict 完整备份' : ''}）
             </h4>
-            <span className="text-[11px] text-stone-500 dark:text-slate-400">
+            <span className="text-[11px] text-[var(--ink-muted)]">
               {overwriteProgress
-                ? '将恢复备份中的 SRS 进度与单词本状态'
+                ? '将恢复备份中的 SRS 进度与生词本状态'
                 : '重复词默认合并且保留原有 SRS 记忆进度'}
             </span>
           </div>
 
           {/* OpenDict Backup SRS Restore Checkbox */}
           {preview.isOpenDictBackup && (
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-[#1E3A5F] dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-200">
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--brand-soft)] px-3 py-2 text-xs text-[var(--brand-ink)]">
               <input
                 type="checkbox"
                 data-testid="checkbox-restore-progress"
                 checked={overwriteProgress}
                 onChange={(e) => void handleToggleOverwrite(e.target.checked)}
-                className="h-4 w-4 shrink-0 rounded border-blue-300 text-[#1E3A5F] focus:ring-[#1E3A5F]"
+                className="h-4 w-4 shrink-0 rounded border-[var(--border-strong)] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
               />
               <span className="font-medium leading-snug">
-                恢复备份中的学习进度与单词本（SRS 状态、遗忘次数、到期日；绝不覆盖本地 API Key）
+                恢复备份中的学习进度与生词本（SRS 状态、遗忘次数、到期日；绝不覆盖本地 API Key）
               </span>
             </label>
           )}
 
           {/* 4-stat grid */}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-lg bg-white p-2.5 ring-1 ring-stone-200/80 dark:bg-slate-900 dark:ring-slate-700">
-              <div className="text-[11px] text-stone-500 dark:text-slate-400">有效词条</div>
-              <div className="mt-0.5 text-lg font-bold text-stone-900 dark:text-slate-100">
+            <div className="rounded-lg bg-[var(--bg-card)] p-2.5 ring-1 ring-[var(--border-hairline)]">
+              <div className="text-[11px] text-[var(--ink-muted)]">有效词条</div>
+              <div className="mt-0.5 text-lg font-bold text-[var(--ink-primary)]">
                 {preview.validWords.length}
               </div>
             </div>
-            <div className="rounded-lg bg-white p-2.5 ring-1 ring-stone-200/80 dark:bg-slate-900 dark:ring-slate-700">
-              <div className="text-[11px] text-stone-500 dark:text-slate-400">新增 / 合并去重</div>
+            <div className="rounded-lg bg-[var(--bg-card)] p-2.5 ring-1 ring-[var(--border-hairline)]">
+              <div className="text-[11px] text-[var(--ink-muted)]">新增 / 合并去重</div>
               <div className="mt-0.5 text-sm font-bold text-emerald-700 dark:text-emerald-400">
                 +{preview.newCount}{' '}
-                <span className="font-normal text-stone-500 dark:text-slate-400">
+                <span className="font-normal text-[var(--ink-muted)]">
                   / {preview.duplicateCount} 合并
                 </span>
               </div>
             </div>
-            <div className="rounded-lg bg-white p-2.5 ring-1 ring-stone-200/80 dark:bg-slate-900 dark:ring-slate-700">
-              <div className="text-[11px] text-stone-500 dark:text-slate-400">自动切分章节</div>
-              <div className="mt-0.5 text-sm font-bold text-[#1E3A5F] dark:text-blue-300">
+            <div className="rounded-lg bg-[var(--bg-card)] p-2.5 ring-1 ring-[var(--border-hairline)]">
+              <div className="text-[11px] text-[var(--ink-muted)]">自动切分章节</div>
+              <div className="mt-0.5 text-sm font-bold text-[var(--brand-ink)]">
                 {preview.chapterRange
                   ? `Ch.${preview.chapterRange[0]}–${preview.chapterRange[1]} (${chapterCount}章)`
                   : '—'}
               </div>
             </div>
-            <div className="rounded-lg bg-white p-2.5 ring-1 ring-stone-200/80 dark:bg-slate-900 dark:ring-slate-700">
-              <div className="text-[11px] text-stone-500 dark:text-slate-400">词性待补全</div>
+            <div className="rounded-lg bg-[var(--bg-card)] p-2.5 ring-1 ring-[var(--border-hairline)]">
+              <div className="text-[11px] text-[var(--ink-muted)]">词性待补全</div>
               <div
                 className={`mt-0.5 text-lg font-bold ${
                   preview.missingPosCount > 0
                     ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-stone-700 dark:text-slate-300'
+                    : 'text-[var(--ink-secondary)]'
                 }`}
               >
                 {preview.missingPosCount}
@@ -319,7 +318,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
             (preview.quizSessions?.length ?? 0) > 0 ||
             (preview.draftWords?.length ?? 0) > 0 ||
             (preview.checkPlans?.length ?? 0) > 0) && (
-            <div className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-[#1E3A5F] dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300">
+            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--brand-soft)] px-3 py-2 text-xs text-[var(--brand-ink)]">
               检测到完整备份附带数据：AI 缓存 {preview.aiCacheEntries?.length ?? 0} 条，测验记录{' '}
               {preview.quizSessions?.length ?? 0} 条
               {(preview.draftWords?.length ?? 0) > 0 && `，后台草稿 ${preview.draftWords?.length} 条`}
@@ -331,17 +330,17 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
           {/* Sample normalized POS preview */}
           {preview.validWords.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-[11px] font-semibold text-stone-600 dark:text-slate-300">
+              <p className="text-[11px] font-semibold text-[var(--ink-secondary)]">
                 词性归一化抽样预览（前 {Math.min(6, preview.validWords.length)} 条）：
               </p>
               <div className="space-y-1">
                 {preview.validWords.slice(0, 6).map((w) => (
                   <div
                     key={w.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-stone-200/70 dark:bg-slate-900 dark:ring-slate-700/80"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-card)] px-2.5 py-1.5 text-xs ring-1 ring-[var(--border-hairline)]"
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-stone-900 dark:text-slate-100">
+                      <span className="font-semibold text-[var(--ink-primary)]">
                         {w.word}
                       </span>
                       {w.pos.length > 0 ? (
@@ -351,11 +350,11 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
                           待补全词性
                         </span>
                       )}
-                      <span className="truncate text-stone-600 dark:text-slate-400">
+                      <span className="truncate text-[var(--ink-secondary)]">
                         {w.posMeanings[0]?.meaning || '—'}
                       </span>
                     </div>
-                    <span className="shrink-0 font-mono text-[11px] text-stone-400 dark:text-slate-500">
+                    <span className="shrink-0 font-mono text-[11px] text-[var(--ink-muted)]">
                       Ch.{w.chapter}
                     </span>
                   </div>
@@ -387,7 +386,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
                   </li>
                 ))}
                 {preview.issues.length > 15 && (
-                  <li className="text-stone-500 dark:text-slate-400">
+                  <li className="text-[var(--ink-muted)]">
                     ... 另有 {preview.issues.length - 15} 条提示未展开
                   </li>
                 )}
@@ -402,7 +401,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
               data-testid="btn-confirm-import"
               onClick={handleConfirmImport}
               disabled={isCommitting || preview.validWords.length === 0}
-              className="inline-flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-blue-700 dark:hover:bg-blue-600"
+              className="inline-flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>

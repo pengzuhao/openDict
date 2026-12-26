@@ -231,6 +231,7 @@ export async function toggleWordbookMembership(
   const updated: WordEntry = {
     ...existing,
     inWordbook: nextInWordbook,
+    bookStatus: nextInWordbook ? existing.bookStatus : 'new',
     srs: nextSrs,
     updatedAt: now.toISOString(),
   };
@@ -290,7 +291,7 @@ const DUE_STATUS_PRIORITY: Record<BookStatus, number> = {
   known: 3,
 };
 
-function isWordLearned(word: WordEntry): boolean {
+export function isWordLearned(word: WordEntry): boolean {
   return Boolean(word.learnedInChapter) || word.bookStatus !== 'new';
 }
 

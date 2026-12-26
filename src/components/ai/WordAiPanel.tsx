@@ -43,7 +43,7 @@ function renderPosChip(rawPos: string, size: 'xs' | 'sm' = 'xs') {
     return <PosBadge pos={normalized} size={size} />;
   }
   return (
-    <span className="inline-flex shrink-0 items-center rounded-md border border-stone-200 bg-stone-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-stone-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+    <span className="inline-flex shrink-0 items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--ink-secondary)]">
       {rawPos}
     </span>
   );
@@ -212,18 +212,18 @@ export function WordAiPanel({
   return (
     <section
       aria-label="AI 词根解析与高分平替"
-      className="min-w-0 space-y-3 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]"
+      className="min-w-0 space-y-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5 shadow-xs"
     >
       {/* Segmented sub-tabs */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-stone-100 p-1 dark:bg-slate-800/80">
+      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[var(--bg-subtle)] p-1">
         <button
           type="button"
           data-testid="tab-word-analysis"
           onClick={() => setActiveTab('analysis')}
           className={`inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-all ${
             activeTab === 'analysis'
-              ? 'bg-white text-[#1E3A5F] shadow-xs dark:bg-slate-900 dark:text-blue-300'
-              : 'text-stone-600 hover:text-stone-900 dark:text-slate-400 dark:hover:text-slate-200'
+              ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
+              : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
           }`}
         >
           <BookOpen className="h-4 w-4 shrink-0" />
@@ -236,8 +236,8 @@ export function WordAiPanel({
           onClick={() => setActiveTab('paraphrase')}
           className={`inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-all ${
             activeTab === 'paraphrase'
-              ? 'bg-white text-[#1E3A5F] shadow-xs dark:bg-slate-900 dark:text-blue-300'
-              : 'text-stone-600 hover:text-stone-900 dark:text-slate-400 dark:hover:text-slate-200'
+              ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
+              : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
           }`}
         >
           <ArrowRightLeft className="h-4 w-4 shrink-0" />
@@ -275,7 +275,7 @@ export function WordAiPanel({
                 <button
                   type="button"
                   onClick={onNavigateSettings}
-                  className="mt-1.5 inline-flex min-h-[36px] touch-manipulation items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-50 dark:border-rose-700 dark:bg-slate-900 dark:text-rose-200"
+                  className="mt-1.5 inline-flex min-h-[36px] touch-manipulation items-center gap-1.5 rounded-lg border border-rose-300 bg-[var(--bg-card)] px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-50 dark:border-rose-700 dark:text-rose-200 dark:hover:bg-rose-950/60"
                 >
                   <Settings className="h-3.5 w-3.5 shrink-0" />
                   <span>前往设置配置 AI</span>
@@ -289,11 +289,11 @@ export function WordAiPanel({
       {/* Content body */}
       {activeTab === 'analysis' ? (
         activeAnalysis ? (
-          <div className="space-y-3 text-sm text-stone-800 dark:text-slate-200">
+          <div className="space-y-3 text-sm text-[var(--ink-primary)]">
             {/* Etymology / Roots & Affixes */}
             {activeAnalysis.payload.etymology && (
-              <div className="rounded-xl border border-stone-200/80 bg-[#F7F5F0]/80 p-3 dark:border-slate-700/70 dark:bg-slate-800/50">
-                <h4 className="mb-1 text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3">
+                <h4 className="mb-1 text-xs font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
                   词根词缀拆解
                 </h4>
                 <p className="leading-relaxed break-words">{activeAnalysis.payload.etymology}</p>
@@ -314,21 +314,21 @@ export function WordAiPanel({
             {/* POS-aligned reference summary */}
             {word.posMeanings.length > 0 && (
               <div className="space-y-1.5">
-                <h4 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+                <h4 className="text-xs font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
                   按词性核心对齐
                 </h4>
                 <div className="space-y-1.5">
                   {word.posMeanings.map((pm, idx) => (
                     <div
                       key={`${pm.pos}-${idx}`}
-                      className="flex flex-wrap items-baseline gap-2 rounded-lg border border-stone-200/70 bg-stone-50/70 px-2.5 py-2 text-xs dark:border-slate-700/60 dark:bg-slate-800/40"
+                      className="flex flex-wrap items-baseline gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs"
                     >
                       <PosBadge pos={pm.pos} size="xs" />
-                      <span className="font-medium text-stone-800 dark:text-slate-200">
+                      <span className="font-medium text-[var(--ink-primary)]">
                         {pm.meaning}
                       </span>
                       {pm.pattern && (
-                        <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-[#1E3A5F] break-words ring-1 ring-stone-200 dark:bg-slate-900 dark:text-blue-300 dark:ring-slate-700">
+                        <span className="rounded bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--brand-ink)] break-words ring-1 ring-[var(--border-hairline)]">
                           {pm.pattern}
                         </span>
                       )}
@@ -340,13 +340,13 @@ export function WordAiPanel({
 
             {/* Memory tip */}
             {activeAnalysis.payload.memoryTip && (
-              <div className="flex items-start gap-2 rounded-xl border border-stone-200/80 bg-white p-3 text-xs leading-relaxed dark:border-slate-700/70 dark:bg-slate-900/60">
-                <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[#1E3A5F] dark:text-blue-400" />
+              <div className="flex items-start gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-xs leading-relaxed">
+                <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-ink)]" />
                 <div className="min-w-0 flex-1">
-                  <span className="font-semibold text-stone-900 dark:text-slate-100">
+                  <span className="font-semibold text-[var(--ink-primary)]">
                     记忆锚点：
                   </span>
-                  <span className="text-stone-700 break-words dark:text-slate-300">
+                  <span className="text-[var(--ink-secondary)] break-words">
                     {activeAnalysis.payload.memoryTip}
                   </span>
                 </div>
@@ -356,23 +356,23 @@ export function WordAiPanel({
             {/* Word family derivatives */}
             {activeAnalysis.payload.derivatives.length > 0 && (
               <div className="space-y-1.5">
-                <h4 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+                <h4 className="text-xs font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
                   词形派生家族
                 </h4>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {activeAnalysis.payload.derivatives.map((item, idx) => (
                     <div
                       key={`${item.word}-${idx}`}
-                      className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-stone-200/80 bg-stone-50/70 px-2.5 py-2 dark:border-slate-700/70 dark:bg-slate-800/40"
+                      className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-2"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-stone-900 break-words dark:text-slate-100">
+                          <span className="font-semibold text-[var(--ink-primary)] break-words">
                             {item.word}
                           </span>
                           {renderPosChip(String(item.pos), 'xs')}
                         </div>
-                        <p className="mt-0.5 text-xs text-stone-600 break-words dark:text-slate-400">
+                        <p className="mt-0.5 text-xs text-[var(--ink-secondary)] break-words">
                           {item.meaning}
                         </p>
                       </div>
@@ -380,10 +380,10 @@ export function WordAiPanel({
                         type="button"
                         onClick={() => handlePlayTerm(item.word)}
                         aria-label={`播放 ${item.word} 发音`}
-                        className="inline-flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-lg text-stone-500 hover:bg-stone-200/70 hover:text-[#1E3A5F] dark:text-slate-400 dark:hover:bg-slate-700"
+                        className="inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-ink)]"
                       >
                         <Volume2
-                          className={`h-4 w-4 ${playingTerm === item.word ? 'text-[#1D4ED8]' : ''}`}
+                          className={`h-4 w-4 ${playingTerm === item.word ? 'text-[var(--brand-ink)]' : ''}`}
                         />
                       </button>
                     </div>
@@ -395,23 +395,23 @@ export function WordAiPanel({
             {/* Collocations */}
             {activeAnalysis.payload.collocations.length > 0 && (
               <div className="space-y-1.5">
-                <h4 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+                <h4 className="text-xs font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
                   雅思高频搭配
                 </h4>
                 <div className="space-y-1.5">
                   {activeAnalysis.payload.collocations.map((col, idx) => (
                     <div
                       key={`${col.phrase}-${idx}`}
-                      className="rounded-lg border border-stone-200/80 bg-stone-50/60 px-3 py-2 text-xs dark:border-slate-700/70 dark:bg-slate-800/40"
+                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
                     >
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                        <span className="font-semibold text-[#1E3A5F] break-words dark:text-blue-300">
+                        <span className="font-semibold text-[var(--brand-ink)] break-words">
                           {col.phrase}
                         </span>
-                        <span className="text-stone-600 dark:text-slate-300">{col.meaning}</span>
+                        <span className="text-[var(--ink-secondary)]">{col.meaning}</span>
                       </div>
                       {col.example && (
-                        <p className="mt-1 text-[11px] leading-relaxed text-stone-500 italic break-words dark:text-slate-400">
+                        <p className="mt-1 text-[11px] leading-relaxed text-[var(--ink-muted)] italic break-words">
                           {col.example}
                         </p>
                       )}
@@ -423,8 +423,8 @@ export function WordAiPanel({
 
             {/* IELTS context / writing tip */}
             {activeAnalysis.payload.ieltsContext && (
-              <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-3 text-xs leading-relaxed text-stone-800 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-slate-200">
-                <span className="font-semibold text-[#1E3A5F] dark:text-blue-300">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--brand-soft)] p-3 text-xs leading-relaxed text-[var(--ink-primary)]">
+                <span className="font-semibold text-[var(--brand-ink)]">
                   雅思写作 / 阅读实战提示：
                 </span>
                 <span className="break-words">{activeAnalysis.payload.ieltsContext}</span>
@@ -439,15 +439,15 @@ export function WordAiPanel({
           />
         )
       ) : activeParaphrase ? (
-        <div className="space-y-3 text-sm text-stone-800 dark:text-slate-200">
+        <div className="space-y-3 text-sm text-[var(--ink-primary)]">
           {/* Basic Synonyms */}
-          <div className="rounded-xl border border-stone-200/80 bg-[#F7F5F0]/80 p-3 dark:border-slate-700/70 dark:bg-slate-800/50">
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+              <h4 className="text-xs font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
                 基础表达（Band 5.5–6.5）
               </h4>
               {activeParaphrase.payload.pos && (
-                <div className="inline-flex items-center gap-1 text-[11px] text-stone-500 dark:text-slate-400">
+                <div className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-muted)]">
                   <span>同词性：</span>
                   {renderPosChip(String(activeParaphrase.payload.pos), 'xs')}
                 </div>
@@ -458,28 +458,28 @@ export function WordAiPanel({
                 {activeParaphrase.payload.basicSynonyms.map((syn, idx) => (
                   <span
                     key={`${syn}-${idx}`}
-                    className="rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 py-1 text-xs font-medium text-[var(--ink-secondary)]"
                   >
                     {syn}
                   </span>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-stone-500 dark:text-slate-400">暂无基础词对照</p>
+              <p className="text-xs text-[var(--ink-muted)]">暂无基础词对照</p>
             )}
           </div>
 
           {/* Advanced Band 7-8+ Paraphrases grouped by POS */}
           {groupedParaphrases.length > 0 && (
             <div className="space-y-2.5">
-              <h4 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+              <h4 className="text-xs font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
                 雅思高分平替（Band 7.0–8.5+）
               </h4>
               {groupedParaphrases.map(([posKey, items]) => (
                 <div key={posKey} className="space-y-2">
                   <div className="flex items-center gap-1.5">
                     {renderPosChip(posKey, 'xs')}
-                    <span className="text-[11px] text-stone-500 dark:text-slate-400">
+                    <span className="text-[11px] text-[var(--ink-muted)]">
                       同词性可直接替换
                     </span>
                   </div>
@@ -487,12 +487,12 @@ export function WordAiPanel({
                     {items.map((item, idx) => (
                       <div
                         key={`${item.word}-${idx}`}
-                        className="rounded-xl border border-stone-200/80 bg-white p-3 dark:border-slate-700/80 dark:bg-slate-900/60"
+                        className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-sm font-bold text-[#1E3A5F] break-words dark:text-blue-300">
+                              <span className="text-sm font-bold text-[var(--brand-ink)] break-words">
                                 {item.word}
                               </span>
                               {item.band && (
@@ -500,20 +500,20 @@ export function WordAiPanel({
                                   {item.band}
                                 </span>
                               )}
-                              <span className="text-xs text-stone-700 dark:text-slate-300">
+                              <span className="text-xs text-[var(--ink-secondary)]">
                                 {item.meaning}
                               </span>
                             </div>
                             {item.nuance && (
-                              <p className="mt-1.5 text-xs leading-relaxed text-stone-600 break-words dark:text-slate-400">
-                                <span className="font-medium text-stone-700 dark:text-slate-300">
+                              <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)] break-words">
+                                <span className="font-medium text-[var(--ink-primary)]">
                                   语境辨析：
                                 </span>
                                 {item.nuance}
                               </p>
                             )}
                             {item.example && (
-                              <p className="mt-1 text-xs leading-relaxed text-stone-500 italic break-words dark:text-slate-400">
+                              <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)] italic break-words">
                                 “{item.example}”
                               </p>
                             )}
@@ -522,10 +522,10 @@ export function WordAiPanel({
                             type="button"
                             onClick={() => handlePlayTerm(item.word)}
                             aria-label={`播放 ${item.word} 发音`}
-                            className="inline-flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-[#1E3A5F] dark:text-slate-400 dark:hover:bg-slate-800"
+                            className="inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-ink)]"
                           >
                             <Volume2
-                              className={`h-4 w-4 ${playingTerm === item.word ? 'text-[#1D4ED8]' : ''}`}
+                              className={`h-4 w-4 ${playingTerm === item.word ? 'text-[var(--brand-ink)]' : ''}`}
                             />
                           </button>
                         </div>
@@ -539,20 +539,20 @@ export function WordAiPanel({
 
           {/* Writing Upgrade Comparison */}
           {activeParaphrase.payload.writingUpgrade && (
-            <div className="space-y-2 rounded-xl border border-stone-200/80 bg-stone-50/70 p-3 dark:border-slate-700/70 dark:bg-slate-800/40">
-              <h4 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+            <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
+              <h4 className="text-xs font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
                 写作表达升级对比
               </h4>
               <div className="space-y-1.5 text-xs leading-relaxed">
-                <div className="rounded-lg bg-white p-2.5 text-stone-600 ring-1 ring-stone-200/80 dark:bg-slate-900/70 dark:text-slate-400 dark:ring-slate-700/70">
-                  <span className="mr-1.5 inline-block rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-600 dark:bg-slate-800 dark:text-slate-300">
+                <div className="rounded-lg bg-[var(--bg-card)] p-2.5 text-[var(--ink-secondary)] ring-1 ring-[var(--border-hairline)]">
+                  <span className="mr-1.5 inline-block rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)]">
                     Band 6
                   </span>
                   <span className="break-words">
                     {activeParaphrase.payload.writingUpgrade.basicSentence}
                   </span>
                 </div>
-                <div className="rounded-lg bg-emerald-50/60 p-2.5 text-stone-900 ring-1 ring-emerald-200/90 dark:bg-emerald-950/30 dark:text-slate-100 dark:ring-emerald-800/60">
+                <div className="rounded-lg bg-emerald-50/60 p-2.5 text-[var(--ink-primary)] ring-1 ring-emerald-200/90 dark:bg-emerald-950/30 dark:ring-emerald-800/60">
                   <span className="mr-1.5 inline-block rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-900/80 dark:text-emerald-200">
                     Band 8+
                   </span>
@@ -585,17 +585,17 @@ function EmptyAiPlaceholder({
   onNavigateSettings?: () => void;
 }) {
   return (
-    <div className="rounded-xl border border-dashed border-stone-300 bg-[#F7F5F0]/60 p-4 text-center dark:border-slate-700 dark:bg-slate-800/30">
-      <Sparkles className="mx-auto mb-2 h-5 w-5 text-stone-400 dark:text-slate-500" />
-      <p className="text-xs font-semibold text-stone-700 dark:text-slate-200">{title}</p>
-      <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-stone-500 dark:text-slate-400">
+    <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)] p-4 text-center">
+      <Sparkles className="mx-auto mb-2 h-5 w-5 text-[var(--ink-muted)]" />
+      <p className="text-xs font-semibold text-[var(--ink-primary)]">{title}</p>
+      <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-[var(--ink-muted)]">
         {description}
       </p>
       {onNavigateSettings && (
         <button
           type="button"
           onClick={onNavigateSettings}
-          className="mt-3 inline-flex min-h-[40px] touch-manipulation items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 text-xs font-medium text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+          className="mt-3 inline-flex min-h-[40px] touch-manipulation items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
         >
           <Settings className="h-3.5 w-3.5" />
           <span>查看或配置 BYOK AI 模型</span>

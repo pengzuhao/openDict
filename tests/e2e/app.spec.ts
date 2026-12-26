@@ -352,6 +352,11 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await page.getByTestId('filter-freq-all').click();
     expect(await getResultCount()).toBe(100);
 
+    // POS & Topic filters sit inside the collapsible drawer toggled by btn-toggle-filters
+    await expect(page.getByTestId('chapters-filter-drawer')).toHaveCount(0);
+    await page.getByTestId('btn-toggle-filters').click();
+    await expect(page.getByTestId('chapters-filter-drawer')).toBeVisible();
+
     // POS filter: vt. and vi.
     await page.getByTestId('pos-filter-vt').click();
     const vtCount = await getResultCount();
@@ -394,7 +399,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
   test('4. studio: Story modes (chapter_story popover + cloze, chapter_news, global_story) & Check Plan persistence, Guided Runner, and 3 test modes', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await bootApp(page);
     await page.getByTestId('nav-tab-studio').click();
 
@@ -403,7 +408,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByText('The River That Learned to Breathe Again')).toBeVisible();
     await assertNoHorizontalOverflow(page, 'studio-chapter-story');
 
-    // Tap highlighted word -> popover opens INSIDE viewport
+    // Tap highlighted word -> popover opens INSIDE viewport (and stays <= 482px inside Desktop 480px frame)
     const para1Word = page.getByTestId('story-word-deforestation').first();
     await expect(para1Word).toBeVisible();
     await para1Word.click();
@@ -412,6 +417,24 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(popover).toContainText('deforestation');
     await expect(popover).toContainText('n.');
     await assertInsideViewport(page, popover, 'story-word-popover');
+    if (testInfo.project.name === 'desktop') {
+      const popoverBox = await popover.boundingBox();
+      const navBox = await page.getByTestId('bottom-nav').boundingBox();
+      expect(popoverBox, 'Missing boundingBox for story-word-popover').not.toBeNull();
+      expect(navBox, 'Missing boundingBox for bottom-nav').not.toBeNull();
+      expect(
+        popoverBox!.width,
+        `Desktop 480px frame story popover width (${popoverBox!.width}px) overflowed frame`,
+      ).toBeLessThanOrEqual(482);
+      expect(
+        popoverBox!.x,
+        `Desktop 480px frame story popover left (${popoverBox!.x}px) overflowed frame left (${navBox!.x}px)`,
+      ).toBeGreaterThanOrEqual(navBox!.x - 2);
+      expect(
+        popoverBox!.x + popoverBox!.width,
+        `Desktop 480px frame story popover right overflowed frame right`,
+      ).toBeLessThanOrEqual(navBox!.x + navBox!.width + 2);
+    }
 
     // Toggle Cloze -> fill one right + one wrong -> check score
     await page.getByTestId('toggle-cloze').click();
@@ -472,10 +495,34 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('check-plan-overview')).toBeVisible();
     await expect(page.getByTestId('plan-item-0')).toBeVisible();
 
-    // Start Guided Plan Runner and complete at least 1 question across active mode
+    // Start Guided Plan Runner -> generator header auto-collapses into compact 1-row runner bar
+    await expect(page.getByTestId('check-plan-generator-header')).toBeVisible();
     await page.getByTestId('btn-start-plan-run').click();
+    await expect(page.getByTestId('check-plan-runner-bar')).toBeVisible();
+    await expect(page.getByTestId('check-plan-generator-header')).toHaveCount(0);
     await expect(page.getByTestId('check-plan-runner')).toBeVisible();
+
     const runnerTypeText = (await page.getByTestId('runner-question-type').innerText()).trim();
+    if (testInfo.project.name === 'mobile') {
+      await assertInsideViewport(
+        page,
+        page.getByTestId('check-plan-runner-bar'),
+        'check-plan-runner-bar (mobile)',
+      );
+      const navBox = await page.getByTestId('bottom-nav').boundingBox();
+      const activeControl = runnerTypeText.includes('看英语复习语义')
+        ? page.getByTestId('runner-meaning-opt-0')
+        : page.getByTestId('runner-spelling-input');
+      await assertInsideViewport(page, activeControl, 'runner active control (mobile)');
+      const controlBox = await activeControl.boundingBox();
+      expect(navBox, 'Missing boundingBox for bottom-nav').not.toBeNull();
+      expect(controlBox, 'Missing boundingBox for runner active control').not.toBeNull();
+      expect(
+        controlBox!.y + controlBox!.height,
+        'Mobile runner control should stay cleanly above bottom nav',
+      ).toBeLessThanOrEqual(navBox!.y + 1);
+    }
+
     if (runnerTypeText.includes('看英语复习语义')) {
       await page.getByTestId('runner-meaning-opt-0').click();
     } else {
@@ -598,6 +645,23 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('admin-publish-toast')).toContainText('第 6 章');
     await assertNoHorizontalOverflow(page, 'admin-after-publish');
 
+    // Existing-word overwrite confirmation: attempting to publish an existing word surfaces confirmation banner
+    await page.getByTestId('admin-manual-word-input').fill('alleviate');
+    await page.getByTestId('btn-admin-create-manual').click();
+    await expect(editor).toBeVisible();
+    await expect(editor.getByTestId('attr-input-word')).toHaveValue('alleviate');
+    await editor.getByTestId('attr-pos-vt.').click();
+    await editor.getByTestId('attr-input-meaning-0').fill('缓和；减轻（覆盖确认测试）');
+    await editor.getByTestId('btn-admin-publish').click();
+
+    const overwriteBanner = page.getByTestId('admin-overwrite-confirm-banner');
+    await expect(overwriteBanner).toBeVisible();
+    await expect(overwriteBanner).toContainText('alleviate');
+    await expect(overwriteBanner).toContainText('第 1 章');
+    await expect(page.getByTestId('btn-confirm-overwrite-publish')).toBeVisible();
+    await page.getByTestId('btn-cancel-overwrite-publish').click();
+    await expect(overwriteBanner).toBeHidden();
+
     // Verify published word appears cleanly in Chapters lexicon & detail sheet with 9 attributes
     await page.getByTestId('nav-tab-chapters').click();
     await expect(page.getByTestId('chapters-result-count')).toHaveText('共 101 词');
@@ -615,15 +679,29 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(detailSheet.getByTestId('attr-ai-explanation')).toContainText('洞察深刻');
   });
 
-  test('6a. settings: CSV dry-run import increases word count and JSON export strips apiKey by default', async ({
+  test('6a. settings: unsaved AI key preservation across theme toggle, CSV dry-run import, and JSON export stripping apiKey by default', async ({
     page,
   }) => {
     await bootApp(page);
     await page.getByTestId('nav-tab-settings').click();
 
+    // Unsaved AI draft key must NOT be wiped when toggling Theme in header or Settings
+    const unsavedDraftKey = 'sk-unsaved-draft-key-preserve';
+    const apiKeyInput = page.getByTestId('input-ai-apikey');
+    await apiKeyInput.fill(unsavedDraftKey);
+    await page.getByTestId('header-theme-toggle').click();
+    await expect(apiKeyInput).toHaveValue(unsavedDraftKey);
+    await page.getByRole('button', { name: '深色护眼', exact: true }).click();
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await expect(apiKeyInput).toHaveValue(unsavedDraftKey);
+    await assertNoHorizontalOverflow(page, 'settings-dark-theme');
+    await page.getByRole('button', { name: '浅色纸感', exact: true }).click();
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+    await expect(apiKeyInput).toHaveValue(unsavedDraftKey);
+
     // Save a secret API key first to prove default JSON export truly strips it
     const secretKey = 'sk-opendict-e2e-secret-9999';
-    await page.getByTestId('input-ai-apikey').fill(secretKey);
+    await apiKeyInput.fill(secretKey);
     await page.getByTestId('btn-save-ai').click();
     await expect(page.getByText('AI 配置已保存至本地 IndexedDB')).toBeVisible();
 

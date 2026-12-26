@@ -197,6 +197,41 @@ describe('Two-stage learning & Wordbook secondary tagging', () => {
 
     const removed = await toggleWordbookMembership('comply', false, testDb, fixedNow);
     expect(removed?.inWordbook).toBe(false);
+    expect(removed?.bookStatus).toBe('new');
+  });
+
+  it('resets forgot/fuzzy bookStatus to new when removing a word from Wordbook so stale tags never linger', async () => {
+    const forgotWord = makeWordFixture({
+      id: 'deteriorate',
+      word: 'deteriorate',
+      learnedInChapter: true,
+      inWordbook: true,
+      bookStatus: 'forgot',
+      srs: { reps: 0, intervalDays: 0, easeFactor: 2.3, dueDate: '2025-05-10', lapses: 2 },
+    });
+    const fuzzyWord = makeWordFixture({
+      id: 'exacerbate',
+      word: 'exacerbate',
+      learnedInChapter: true,
+      inWordbook: true,
+      bookStatus: 'fuzzy',
+      srs: { reps: 1, intervalDays: 1, easeFactor: 2.4, dueDate: '2025-05-10', lapses: 0 },
+    });
+    await testDb.words.bulkPut([forgotWord, fuzzyWord]);
+
+    const removedForgot = await toggleWordbookMembership('deteriorate', false, testDb, fixedNow);
+    const removedFuzzy = await toggleWordbookMembership('exacerbate', false, testDb, fixedNow);
+
+    expect(removedForgot?.inWordbook).toBe(false);
+    expect(removedForgot?.bookStatus).toBe('new');
+    expect(removedFuzzy?.inWordbook).toBe(false);
+    expect(removedFuzzy?.bookStatus).toBe('new');
+
+    const summaries = buildChapterSummaries([removedForgot!, removedFuzzy!], '2025-05-10');
+    expect(summaries[0].forgotCount).toBe(0);
+    expect(summaries[0].fuzzyCount).toBe(0);
+    expect(summaries[0].dueCount).toBe(0);
+    expect(summaries[0].wordbookCount).toBe(0);
   });
 
   it('counts learnedInChapter toward chapter completion and returns learned chapters', () => {

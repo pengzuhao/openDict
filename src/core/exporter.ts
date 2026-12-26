@@ -94,6 +94,7 @@ export function exportWordsToCsv(words: WordEntry[]): string {
     'learnedInChapter',
     'bookStatus',
     'inWordbook',
+    'notes',
   ];
 
   const sorted = [...words].sort((a, b) => {
@@ -107,14 +108,28 @@ export function exportWordsToCsv(words: WordEntry[]): string {
     const posStr = w.pos.join('&');
     const meaningStr = w.posMeanings.map((m) => `${m.pos} ${m.meaning}`).join('; ');
     const first = w.posMeanings[0];
+    const hasSecondaryEnglishDef = w.posMeanings.some((m, i) => i > 0 && Boolean(m.englishDef));
+    const englishDefStr = hasSecondaryEnglishDef
+      ? w.posMeanings.map((m) => m.englishDef ?? '').join(' || ')
+      : (first?.englishDef ?? '');
+    const hasSecondaryPattern = w.posMeanings.some((m, i) => i > 0 && Boolean(m.pattern));
+    const patternStr = hasSecondaryPattern
+      ? w.posMeanings.map((m) => m.pattern ?? '').join(' || ')
+      : (first?.pattern ?? '');
     const collocationStr =
       w.collocations.length > 0
         ? w.collocations
-            .map((c) => (c.meaning ? `${c.phrase}::${c.meaning}` : c.phrase))
+            .map((c) => {
+              if (c.example) return `${c.phrase}::${c.meaning ?? ''}::${c.example}`;
+              return c.meaning ? `${c.phrase}::${c.meaning}` : c.phrase;
+            })
             .join('; ')
         : (first?.collocations?.join('; ') ?? '');
     const examplesStr = w.examples
-      .map((e) => (e.translation ? `${e.sentence}::${e.translation}` : e.sentence))
+      .map((e) => {
+        if (e.note) return `${e.sentence}::${e.translation ?? ''}::${e.note}`;
+        return e.translation ? `${e.sentence}::${e.translation}` : e.sentence;
+      })
       .join(' || ');
     const derivativesStr = w.derivatives
       .map((d) => `${d.word}|${d.pos}|${d.meaning}`)
@@ -126,8 +141,8 @@ export function exportWordsToCsv(words: WordEntry[]): string {
       w.letterStructure ?? '',
       posStr,
       meaningStr,
-      first?.englishDef ?? '',
-      first?.pattern ?? '',
+      englishDefStr,
+      patternStr,
       frequency,
       frequency === 'high' ? 'true' : 'false',
       collocationStr,
@@ -142,6 +157,7 @@ export function exportWordsToCsv(words: WordEntry[]): string {
       w.learnedInChapter ? 'true' : 'false',
       w.bookStatus,
       w.inWordbook ? 'true' : 'false',
+      w.notes ?? '',
     ].map(escapeCsvCell);
     lines.push(row.join(','));
   }
@@ -160,7 +176,17 @@ export interface ExportFileOptions {
 export interface ExportFileResult {
   ok: boolean;
   method: 'share' | 'download' | 'clipboard' | 'failed';
+  message?: string;
   error?: string;
+}
+
+export const CAPACITOR_CLIPBOARD_EXPORT_MESSAGE =
+  '移动端 WebView 不支持直接下载，已复制备份内容到剪贴板，请粘贴保存到备忘录或文件 App';
+
+export function isCapacitorNativePlatform(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
 }
 
 function isLikelyMobileDevice(): boolean {
@@ -169,21 +195,25 @@ function isLikelyMobileDevice(): boolean {
 }
 
 /**
- * Cross-platform file export helper:
- * - Mobile (iOS/Android WebView / Safari): tries `navigator.share({ files })` first when supported
- * - Desktop & fallback: triggers `<a download>`
+ * Honest cross-platform file export helper:
+ * - Tries `navigator.share({ files })` first when supported (mobile / Capacitor / preferShare)
+ * - In Capacitor native WebView (iOS WKWebView / Android WebView), NEVER falls back to
+ *   `<a download="blob:">` (which is silently ignored); instead falls back honestly to
+ *   `navigator.clipboard.writeText(content)` or reports failure.
+ * - On standard desktop/mobile browsers: triggers `<a download>`
  * - Final fallback: copies content to clipboard
  */
 export async function exportFile(options: ExportFileOptions): Promise<ExportFileResult> {
   const { filename, content, mimeType, title } = options;
+  const isCapacitorNative = isCapacitorNativePlatform();
 
-  // 1. Mobile native share sheet (or explicit preferShare)
+  // 1. Native share sheet when file sharing is supported
   if (
     typeof navigator !== 'undefined' &&
     typeof File !== 'undefined' &&
     typeof navigator.share === 'function' &&
     typeof navigator.canShare === 'function' &&
-    (options.preferShare || isLikelyMobileDevice())
+    (options.preferShare || isCapacitorNative || isLikelyMobileDevice())
   ) {
     try {
       const file = new File([content], filename, { type: mimeType });
@@ -192,17 +222,45 @@ export async function exportFile(options: ExportFileOptions): Promise<ExportFile
           title: title ?? filename,
           files: [file],
         });
-        return { ok: true, method: 'share' };
+        return { ok: true, method: 'share', message: '已唤起系统分享面板' };
       }
     } catch (err) {
-      // User cancel or unsupported share falls through to download
       if (err instanceof Error && err.name === 'AbortError') {
         return { ok: false, method: 'share', error: '已取消系统分享' };
       }
     }
   }
 
-  // 2. Standard browser download link
+  // 2. Capacitor native WebView: `<a download="blob:">` is silently ignored by WKWebView & Android WebView.
+  //    Fall back honestly to clipboard write, never pretending a file was downloaded.
+  if (isCapacitorNative) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(content);
+        return {
+          ok: true,
+          method: 'clipboard',
+          message: CAPACITOR_CLIPBOARD_EXPORT_MESSAGE,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          method: 'failed',
+          error:
+            err instanceof Error
+              ? `移动端 WebView 剪贴板写入失败：${err.message}`
+              : '移动端 WebView 不支持直接下载且剪贴板写入失败',
+        };
+      }
+    }
+    return {
+      ok: false,
+      method: 'failed',
+      error: '移动端 WebView 不支持直接下载，且当前环境无法访问剪贴板，未能完成导出',
+    };
+  }
+
+  // 3. Standard browser download link (desktop / standard web browsers only)
   if (
     typeof document !== 'undefined' &&
     typeof URL !== 'undefined' &&
@@ -221,17 +279,17 @@ export async function exportFile(options: ExportFileOptions): Promise<ExportFile
       anchor.click();
       document.body.removeChild(anchor);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      return { ok: true, method: 'download' };
+      return { ok: true, method: 'download', message: '已开始下载文件' };
     } catch {
       // Fall through to clipboard
     }
   }
 
-  // 3. Clipboard fallback
+  // 4. Clipboard fallback
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(content);
-      return { ok: true, method: 'clipboard' };
+      return { ok: true, method: 'clipboard', message: '已将备份内容复制到剪贴板' };
     } catch (err) {
       return {
         ok: false,

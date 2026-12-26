@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { parsePosAndMeanings } from '../../core/posParser';
+import { computeNextChapterSlot } from '../../core/publishPipeline';
 import { createInitialSrs } from '../../core/srs';
 import { db, normalizeWordId } from '../../db';
 import {
@@ -21,10 +22,13 @@ import {
 export interface WordEditorModalProps {
   isOpen: boolean;
   initialWord?: WordEntry | null;
+  words?: WordEntry[];
   defaultChapter?: number;
   onClose: () => void;
   onSaved?: (word: WordEntry) => void;
 }
+
+const CHAPTER_CAPACITY = 20;
 
 interface EditablePosRow {
   pos: PosTag;
@@ -36,6 +40,7 @@ interface EditablePosRow {
 interface EditableCollocationRow {
   phrase: string;
   meaning: string;
+  example?: string;
 }
 
 interface EditableExampleRow {
@@ -72,7 +77,11 @@ function toEditableRows(meanings: PosMeaning[]): EditablePosRow[] {
 function toEditableCollocations(word?: WordEntry | null): EditableCollocationRow[] {
   if (!word) return [{ phrase: '', meaning: '' }];
   if (word.collocations && word.collocations.length > 0) {
-    return word.collocations.map((c) => ({ phrase: c.phrase, meaning: c.meaning }));
+    return word.collocations.map((c) => ({
+      phrase: c.phrase,
+      meaning: c.meaning,
+      ...(c.example ? { example: c.example } : {}),
+    }));
   }
   const legacy = word.posMeanings.flatMap((m) => m.collocations ?? []);
   if (legacy.length > 0) {
@@ -111,7 +120,8 @@ function toEditableDerivatives(word?: WordEntry | null): EditableDerivativeRow[]
 export function WordEditorModal({
   isOpen,
   initialWord,
-  defaultChapter = 1,
+  words,
+  defaultChapter,
   onClose,
   onSaved,
 }: WordEditorModalProps) {
@@ -119,7 +129,8 @@ export function WordEditorModal({
 
   const [wordText, setWordText] = useState('');
   const [letterStructure, setLetterStructure] = useState('');
-  const [chapter, setChapter] = useState(defaultChapter);
+  const [chapter, setChapter] = useState(defaultChapter ?? 1);
+  const [suggestedChapter, setSuggestedChapter] = useState<number | null>(null);
   const [frequency, setFrequency] = useState<WordFrequency>('medium');
   const [ukPhonetic, setUkPhonetic] = useState('');
   const [usPhonetic, setUsPhonetic] = useState('');
@@ -140,14 +151,25 @@ export function WordEditorModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const chapterCountMap = useMemo(() => {
+    const map = new Map<number, number>();
+    if (!words) return map;
+    for (const w of words) {
+      map.set(w.chapter, (map.get(w.chapter) ?? 0) + 1);
+    }
+    return map;
+  }, [words]);
+
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
     setErrorMsg(null);
     setQuickParseInput('');
     if (initialWord) {
       setWordText(initialWord.word);
       setLetterStructure(initialWord.letterStructure ?? initialWord.word);
       setChapter(initialWord.chapter);
+      setSuggestedChapter(null);
       setFrequency(initialWord.frequency ?? (initialWord.isHighFreq ? 'high' : 'medium'));
       setUkPhonetic(initialWord.phonetics.uk ?? '');
       setUsPhonetic(initialWord.phonetics.us ?? '');
@@ -161,7 +183,6 @@ export function WordEditorModal({
     } else {
       setWordText('');
       setLetterStructure('');
-      setChapter(Math.max(1, defaultChapter));
       setFrequency('medium');
       setUkPhonetic('');
       setUsPhonetic('');
@@ -172,8 +193,34 @@ export function WordEditorModal({
       setDerivativeRows(toEditableDerivatives(null));
       setAiExplanation('');
       setNotes('');
+
+      const resolveDefaultNewChapter = (allWords: WordEntry[]) => {
+        const nextSlot = computeNextChapterSlot(allWords);
+        setSuggestedChapter(nextSlot.chapter);
+        if (defaultChapter !== undefined && defaultChapter >= 1) {
+          const countInPreferred = allWords.filter((w) => w.chapter === defaultChapter).length;
+          if (countInPreferred < CHAPTER_CAPACITY) {
+            setChapter(defaultChapter);
+            return;
+          }
+        }
+        setChapter(nextSlot.chapter);
+      };
+
+      if (words) {
+        resolveDefaultNewChapter(words);
+      } else {
+        void db.words.toArray().then((loaded) => {
+          if (!cancelled) {
+            resolveDefaultNewChapter(loaded);
+          }
+        });
+      }
     }
-  }, [isOpen, initialWord, defaultChapter]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, initialWord, defaultChapter, words]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -252,6 +299,7 @@ export function WordEditorModal({
       .map((c) => ({
         phrase: c.phrase.trim(),
         meaning: c.meaning.trim(),
+        ...(c.example?.trim() ? { example: c.example.trim() } : {}),
       }));
 
     const validExamples: WordExampleItem[] = exampleRows
@@ -306,8 +354,19 @@ export function WordEditorModal({
       const uniquePos = Array.from(new Set(validMeanings.map((m) => m.pos)));
       let orderInChapter = initialWord?.orderInChapter ?? 1;
       if (!initialWord || initialWord.chapter !== safeChapter) {
-        const chapterCount = await db.words.where('chapter').equals(safeChapter).count();
-        orderInChapter = chapterCount + 1;
+        const chapterWords = await db.words.where('chapter').equals(safeChapter).toArray();
+        if (chapterWords.length >= CHAPTER_CAPACITY) {
+          const allWords = words ?? (await db.words.toArray());
+          const nextSlot = computeNextChapterSlot(allWords);
+          setSuggestedChapter(nextSlot.chapter);
+          setErrorMsg(
+            `第 ${safeChapter} 章已满 ${CHAPTER_CAPACITY} 词（每章上限 ${CHAPTER_CAPACITY} 词），请改选未满章节（推荐第 ${nextSlot.chapter} 章）。`,
+          );
+          setSaving(false);
+          return;
+        }
+        const maxOrder = chapterWords.reduce((max, w) => Math.max(max, w.orderInChapter), 0);
+        orderInChapter = Math.max(chapterWords.length + 1, maxOrder + 1);
       }
 
       const entry: WordEntry = {
@@ -366,7 +425,7 @@ export function WordEditorModal({
     >
       <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-2xl sm:rounded-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
           <h2 className="text-base font-semibold text-[var(--ink-primary)]">
             {isEditing ? `编辑词条 · ${initialWord?.word}` : '手动新增词条（9 项标准属性）'}
           </h2>
@@ -380,14 +439,30 @@ export function WordEditorModal({
           </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        {/* Scrollable Form Body */}
+        <form
+          id="word-editor-form"
+          onSubmit={handleSubmit}
+          className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4"
+        >
           {errorMsg && (
             <div
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-800/80 dark:bg-rose-950/50 dark:text-rose-300"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-800/80 dark:bg-rose-950/50 dark:text-rose-300"
               role="alert"
             >
-              {errorMsg}
+              <span className="min-w-0 flex-1">{errorMsg}</span>
+              {suggestedChapter !== null && suggestedChapter !== chapter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChapter(suggestedChapter);
+                    setErrorMsg(null);
+                  }}
+                  className="min-h-[36px] shrink-0 rounded-lg bg-rose-600 px-2.5 text-xs font-semibold text-white hover:bg-rose-700"
+                >
+                  改为第 {suggestedChapter} 章
+                </button>
+              )}
             </div>
           )}
 
@@ -408,8 +483,13 @@ export function WordEditorModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
-                章节编号（20词/章）
+              <label className="mb-1 flex items-center justify-between text-xs font-medium text-[var(--ink-secondary)]">
+                <span>章节编号（20词/章）</span>
+                {words && (
+                  <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                    {chapterCountMap.get(chapter) ?? 0}/{CHAPTER_CAPACITY}
+                  </span>
+                )}
               </label>
               <input
                 type="number"
@@ -417,59 +497,31 @@ export function WordEditorModal({
                 max={999}
                 value={chapter}
                 onChange={(e) => setChapter(Math.max(1, Number(e.target.value) || 1))}
+                data-testid="editor-chapter-input"
                 className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
               />
             </div>
           </div>
 
-          {/* 1. Letter Structure + 4. Frequency */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
-                1. 单词字母组成（音节 / 构词拆解）
-              </label>
-              <input
-                type="text"
-                value={letterStructure}
-                onChange={(e) => setLetterStructure(e.target.value)}
-                placeholder="例如：al · lev · i · ate"
-                data-testid="editor-letter-structure-input"
-                className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 font-mono text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <span className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
-                4. 词频等级（低 / 中 / 高）
-              </span>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(['high', 'medium', 'low'] as const).map((freq) => {
-                  const active = frequency === freq;
-                  return (
-                    <button
-                      key={freq}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setFrequency(freq)}
-                      data-testid={`editor-freq-${freq}`}
-                      className={`min-h-[44px] rounded-xl border text-xs font-semibold transition-colors ${
-                        active
-                          ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
-                          : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
-                      }`}
-                    >
-                      {WORD_FREQUENCY_LABELS[freq]}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          {/* 1. Letter Structure */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+              1. 单词字母组成（音节 / 构词拆解）
+            </label>
+            <input
+              type="text"
+              value={letterStructure}
+              onChange={(e) => setLetterStructure(e.target.value)}
+              placeholder="例如：al · lev · i · ate"
+              data-testid="editor-letter-structure-input"
+              className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 font-mono text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+            />
           </div>
 
           {/* 2. UK / US Phonetics */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
                 2. 英式音标 (UK)
               </label>
               <input
@@ -481,7 +533,7 @@ export function WordEditorModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
                 2. 美式音标 (US)
               </label>
               <input
@@ -494,11 +546,11 @@ export function WordEditorModal({
             </div>
           </div>
 
-          {/* Quick POS Parser */}
+          {/* 3. Quick POS Parser */}
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
             <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
               <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-              词性释义智能速填（自动拆分 vt./vi. 与括号搭配）
+              3. 词性释义智能速填（自动拆分 vt./vi. 与括号搭配）
             </label>
             <div className="flex gap-2">
               <input
@@ -518,11 +570,39 @@ export function WordEditorModal({
             </div>
           </div>
 
-          {/* 3 & 5. Structured POS Meanings */}
+          {/* 4. Frequency */}
+          <div>
+            <span className="mb-1.5 block text-xs font-semibold text-[var(--ink-secondary)]">
+              4. 词频等级（高 / 中 / 低）
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['high', 'medium', 'low'] as const).map((freq) => {
+                const active = frequency === freq;
+                return (
+                  <button
+                    key={freq}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFrequency(freq)}
+                    data-testid={`editor-freq-${freq}`}
+                    className={`min-h-[44px] rounded-xl border text-xs font-semibold transition-colors ${
+                      active
+                        ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {WORD_FREQUENCY_LABELS[freq]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 5. Structured POS Meanings */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--ink-secondary)]">
-                3 &amp; 5. 精细词性与释义结构 *
+                5. 精细词性与释义结构 *
               </span>
               <button
                 type="button"
@@ -786,6 +866,9 @@ export function WordEditorModal({
                       {tag}
                     </option>
                   ))}
+                  {der.pos && !ALL_POS_TAGS.includes(der.pos as PosTag) && (
+                    <option value={der.pos}>{der.pos}</option>
+                  )}
                 </select>
                 <input
                   type="text"
@@ -869,26 +952,30 @@ export function WordEditorModal({
               className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
             />
           </div>
-
-          {/* Footer actions */}
-          <div className="flex items-center justify-end gap-2.5 border-t border-[var(--border-hairline)] pt-3 safe-bottom">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[44px] rounded-xl border border-[var(--border-hairline)] px-4 text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              data-testid="btn-save-word"
-              className="min-h-[44px] rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--brand-hover)] disabled:opacity-50"
-            >
-              {saving ? '保存中...' : isEditing ? '保存修改' : '确认添加'}
-            </button>
-          </div>
         </form>
+
+        {/* Sticky Bottom Footer Actions */}
+        <div
+          className="sticky bottom-0 flex shrink-0 items-center justify-end gap-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-card)] px-4 py-3 safe-bottom"
+          data-testid="word-editor-footer"
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] rounded-xl border border-[var(--border-hairline)] px-4 text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            form="word-editor-form"
+            disabled={saving}
+            data-testid="btn-save-word"
+            className="min-h-[44px] rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--brand-hover)] disabled:opacity-50"
+          >
+            {saving ? '保存中...' : isEditing ? '保存修改' : '确认添加'}
+          </button>
+        </div>
       </div>
     </div>
   );

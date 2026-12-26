@@ -30,6 +30,12 @@ interface MeaningReviewPanelProps {
   defaultAccent: AccentType;
 }
 
+function formatShortChapterLabel(chapter: number, title: string): string {
+  const shortTitle = title.split(/[与和、，,/]/)[0]?.trim() || title;
+  const clamped = shortTitle.length > 6 ? shortTitle.slice(0, 6) : shortTitle;
+  return `Ch.${chapter} · ${clamped}`;
+}
+
 function getPrimaryMeaning(word: WordEntry): string {
   const first = word.posMeanings.find((m) => m.meaning.trim().length > 0);
   return first ? first.meaning.trim() : '暂无释义';
@@ -85,6 +91,18 @@ export function MeaningReviewPanel({
     }
   }, [initialChapter]);
 
+  useEffect(() => {
+    if (chapters.length > 0 && !chapters.some((c) => c.chapter === selectedChapter)) {
+      setSelectedChapter(chapters[0]!.chapter);
+    }
+  }, [chapters, selectedChapter]);
+
+  const wordById = useMemo(() => {
+    const map = new Map<string, WordEntry>();
+    for (const w of words) map.set(w.id, w);
+    return map;
+  }, [words]);
+
   const poolWords = useMemo(() => {
     if (source === 'chapter') {
       return words
@@ -113,7 +131,8 @@ export function MeaningReviewPanel({
     setStartedAt(Date.now());
   }, [source, selectedChapter, poolWords.length]);
 
-  const currentWord = sessionQueue[currentIdx];
+  const queuedWord = sessionQueue[currentIdx];
+  const currentWord = queuedWord ? (wordById.get(queuedWord.id) ?? queuedWord) : undefined;
 
   const options = useMemo(() => {
     if (!currentWord) return [];
@@ -150,12 +169,14 @@ export function MeaningReviewPanel({
 
   const handleAddWordbook = async (wordId: string) => {
     await toggleWordbookMembership(wordId, true);
-    setWordbookNotice((prev) => ({ ...prev, [wordId]: '已加入生词本' }));
+    setWordbookNotice((prev) => ({ ...prev, [wordId]: '已入生词本' }));
   };
 
   const handleMarkForgot = async (wordId: string) => {
+    const live = wordById.get(wordId);
+    if (!live?.inWordbook) return;
     await recordWordbookReview(wordId, 'forgot');
-    setWordbookNotice((prev) => ({ ...prev, [wordId]: '已标为「忘记」' }));
+    setWordbookNotice((prev) => ({ ...prev, [wordId]: '已标为忘记' }));
   };
 
   const handleNext = () => {
@@ -201,8 +222,8 @@ export function MeaningReviewPanel({
   return (
     <div className="min-w-0 space-y-3">
       {/* Source & Mode Selector */}
-      <div className="space-y-2.5 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
-        <div className="grid grid-cols-4 gap-1 rounded-xl bg-stone-100 p-1 dark:bg-slate-800/80">
+      <div className="space-y-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5 shadow-xs">
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1">
           {(
             [
               { id: 'chapter', label: '章节' },
@@ -218,8 +239,8 @@ export function MeaningReviewPanel({
               onClick={() => setSource(item.id)}
               className={`min-h-[42px] touch-manipulation rounded-lg px-1.5 text-xs font-semibold transition-all ${
                 source === item.id
-                  ? 'bg-white text-[#1E3A5F] shadow-xs dark:bg-slate-900 dark:text-blue-300'
-                  : 'text-stone-600 hover:text-stone-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
               <span className="truncate">{item.label}</span>
@@ -233,22 +254,22 @@ export function MeaningReviewPanel({
               aria-label="语义复习章节"
               value={selectedChapter}
               onChange={(e) => setSelectedChapter(Number(e.target.value))}
-              className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-stone-200 bg-[#F7F5F0]/70 px-3 text-base font-semibold text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-[13px] font-semibold text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
             >
               {chapters.map((ch) => (
                 <option key={ch.chapter} value={ch.chapter}>
-                  {`Ch.${ch.chapter} · ${ch.title}（${ch.total}词）`}
+                  {formatShortChapterLabel(ch.chapter, ch.title)}
                 </option>
               ))}
             </select>
           ) : (
-            <span className="text-xs font-medium text-stone-600 dark:text-slate-300">
+            <span className="text-xs font-medium text-[var(--ink-secondary)]">
               当前题池共 {poolWords.length} 词
             </span>
           )}
 
           {/* Choice vs Self-Recall toggle */}
-          <div className="inline-flex rounded-xl border border-stone-200 bg-stone-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+          <div className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5">
             <button
               type="button"
               data-testid="meaning-mode-choice"
@@ -260,8 +281,8 @@ export function MeaningReviewPanel({
               }}
               className={`min-h-[38px] touch-manipulation rounded-lg px-2.5 text-xs font-semibold transition-colors ${
                 interaction === 'choice'
-                  ? 'bg-[#1E3A5F] text-white dark:bg-blue-700'
-                  : 'text-stone-600 dark:text-slate-300'
+                  ? 'bg-[var(--brand-primary)] text-white'
+                  : 'text-[var(--ink-secondary)]'
               }`}
             >
               四选一速选
@@ -277,8 +298,8 @@ export function MeaningReviewPanel({
               }}
               className={`min-h-[38px] touch-manipulation rounded-lg px-2.5 text-xs font-semibold transition-colors ${
                 interaction === 'self_recall'
-                  ? 'bg-[#1E3A5F] text-white dark:bg-blue-700'
-                  : 'text-stone-600 dark:text-slate-300'
+                  ? 'bg-[var(--brand-primary)] text-white'
+                  : 'text-[var(--ink-secondary)]'
               }`}
             >
               自测回忆
@@ -289,25 +310,25 @@ export function MeaningReviewPanel({
 
       {/* Main Quiz Area */}
       {sessionQueue.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center dark:border-slate-700 dark:bg-[#1B1F23]">
-          <p className="text-sm font-semibold text-stone-800 dark:text-slate-200">
+        <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card)] p-6 text-center">
+          <p className="text-sm font-semibold text-[var(--ink-primary)]">
             当前词源暂无可复习词条
           </p>
-          <p className="mt-1 text-xs text-stone-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-[var(--ink-muted)]">
             可切换到「章节」或「高频词」立即练习看英语复习语义。
           </p>
         </div>
       ) : isFinished ? (
         <div
           data-testid="meaning-summary"
-          className="space-y-4 rounded-2xl border border-stone-200/90 bg-white p-5 text-center shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]"
+          className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-5 text-center shadow-xs"
         >
           <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-600 dark:text-emerald-400" />
           <div>
-            <h3 className="text-lg font-bold text-stone-900 dark:text-slate-100">
+            <h3 className="text-lg font-bold text-[var(--ink-primary)]">
               看英语复习语义完成
             </h3>
-            <p className="mt-1 text-sm text-stone-600 dark:text-slate-300">
+            <p className="mt-1 text-sm text-[var(--ink-secondary)]">
               准确识别{' '}
               <span className="font-bold text-emerald-700 dark:text-emerald-400">
                 {correctCount}
@@ -317,12 +338,32 @@ export function MeaningReviewPanel({
             </p>
           </div>
 
+          {wrongWordIds.length > 0 && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 text-left text-xs dark:border-rose-800/60 dark:bg-rose-950/30">
+              <p className="mb-1.5 font-semibold text-rose-900 dark:text-rose-200">
+                本轮未准确识别（{wrongWordIds.length} 词）：
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {sessionQueue
+                  .filter((w) => wrongWordIds.includes(w.id))
+                  .map((w) => (
+                    <span
+                      key={w.id}
+                      className="rounded-md bg-[var(--bg-card)] px-2 py-0.5 font-semibold text-rose-800 ring-1 ring-rose-200 dark:text-rose-300 dark:ring-rose-800"
+                    >
+                      {w.word}
+                    </span>
+                  ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap justify-center gap-2">
             {wrongWordIds.length > 0 && (
               <button
                 type="button"
                 onClick={() => handleRestart(true)}
-                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white hover:bg-[#162d4a] dark:bg-blue-700"
+                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white hover:bg-[var(--brand-hover)]"
               >
                 <RotateCcw className="h-4 w-4" />
                 <span>专练 {wrongWordIds.length} 个错词</span>
@@ -331,7 +372,7 @@ export function MeaningReviewPanel({
             <button
               type="button"
               onClick={() => handleRestart(false)}
-              className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 text-xs font-semibold text-stone-800 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
             >
               <RotateCcw className="h-4 w-4" />
               <span>再来一轮</span>
@@ -339,34 +380,34 @@ export function MeaningReviewPanel({
           </div>
         </div>
       ) : currentWord ? (
-        <div className="space-y-4 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+        <div className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
           {/* Progress */}
-          <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-slate-400">
-            <span className="font-semibold text-stone-800 dark:text-slate-200">
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+            <span className="font-semibold text-[var(--ink-primary)]">
               第 {currentIdx + 1} / {sessionQueue.length} 题
             </span>
             <span>
               已答对 <strong className="text-emerald-700 dark:text-emerald-400">{correctCount}</strong> 词
             </span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-slate-800">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
             <div
-              className="h-full rounded-full bg-[#1E3A5F] transition-all dark:bg-blue-500"
+              className="h-full rounded-full bg-[var(--brand-primary)] transition-all"
               style={{ width: `${((currentIdx + 1) / sessionQueue.length) * 100}%` }}
             />
           </div>
 
           {/* English Word Prompt Card */}
-          <div className="flex flex-col items-center gap-2 rounded-xl bg-[#F7F5F0] p-4 text-center dark:bg-slate-800/60">
+          <div className="flex flex-col items-center gap-2 rounded-xl bg-[var(--bg-subtle)] p-4 text-center">
             <h3
               data-testid="meaning-prompt-word"
-              className="font-oxford text-3xl font-bold tracking-tight text-stone-900 dark:text-slate-100"
+              className="font-oxford text-3xl font-bold tracking-tight text-[var(--ink-primary)]"
             >
               {currentWord.word}
             </h3>
 
             {(currentWord.phonetics.uk || currentWord.phonetics.us) && (
-              <p className="font-mono text-xs text-stone-500 dark:text-slate-400">
+              <p className="font-mono text-xs text-[var(--ink-muted)]">
                 {currentWord.phonetics.uk && `UK ${currentWord.phonetics.uk}`}
                 {currentWord.phonetics.uk && currentWord.phonetics.us && ' · '}
                 {currentWord.phonetics.us && `US ${currentWord.phonetics.us}`}
@@ -380,7 +421,7 @@ export function MeaningReviewPanel({
               <button
                 type="button"
                 onClick={() => void playWordAudio(currentWord.word, defaultAccent)}
-                className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 text-xs font-semibold text-[#1E3A5F] hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300"
+                className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--brand-ink)] hover:bg-[var(--brand-soft)]"
               >
                 <Volume2 className="h-3.5 w-3.5" />
                 <span>朗读</span>
@@ -395,7 +436,7 @@ export function MeaningReviewPanel({
                 const isSelected = selectedOption === opt;
                 const isRightOption = opt === correctMeaning;
                 let btnStyle =
-                  'border-stone-200 bg-white text-stone-800 hover:border-[#1E3A5F]/50 hover:bg-blue-50/40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
+                  'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:border-[var(--brand-primary)]/50 hover:bg-[var(--brand-soft)]';
                 if (checkedCorrect !== null) {
                   if (isRightOption) {
                     btnStyle =
@@ -405,7 +446,7 @@ export function MeaningReviewPanel({
                       'border-rose-400 bg-rose-50 text-rose-900 dark:border-rose-600 dark:bg-rose-950/60 dark:text-rose-200';
                   } else {
                     btnStyle =
-                      'border-stone-200 bg-stone-50/50 text-stone-400 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-500';
+                      'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-muted)]';
                   }
                 }
                 return (
@@ -438,14 +479,14 @@ export function MeaningReviewPanel({
               type="button"
               data-testid="btn-meaning-reveal"
               onClick={() => setSelfRevealed(true)}
-              className="inline-flex min-h-[48px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#1E3A5F] px-4 text-sm font-semibold text-white hover:bg-[#162d4a] dark:bg-blue-700"
+              className="inline-flex min-h-[48px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--brand-hover)]"
             >
               <Eye className="h-4 w-4" />
               <span>显示中文释义与搭配</span>
             </button>
           ) : checkedCorrect === null ? (
             <div className="space-y-3">
-              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-sm font-semibold text-stone-900 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3.5 text-sm font-semibold text-[var(--ink-primary)]">
                 {currentWord.posMeanings.map((m) => `${m.pos} ${m.meaning}`).join('；')}
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -473,7 +514,7 @@ export function MeaningReviewPanel({
           {checkedCorrect !== null && (
             <div
               data-testid="meaning-feedback"
-              className="space-y-3 rounded-xl border border-stone-200/90 bg-[#F7F5F0]/80 p-3.5 text-xs dark:border-slate-700 dark:bg-slate-800/50"
+              className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5 text-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span
@@ -486,31 +527,31 @@ export function MeaningReviewPanel({
                   {checkedCorrect ? '语义识别准确！' : `正确释义：${correctMeaning}`}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleAddWordbook(currentWord.id)}
-                    className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
-                  >
-                    {wordbookNotice[currentWord.id] || currentWord.inWordbook ? (
-                      <>
-                        <BookmarkCheck className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>{wordbookNotice[currentWord.id] ?? '已在生词本'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <BookmarkPlus className="h-3.5 w-3.5" />
-                        <span>加入生词本</span>
-                      </>
-                    )}
-                  </button>
-                  {!checkedCorrect && (
+                  {!currentWord.inWordbook ? (
                     <button
                       type="button"
-                      onClick={() => void handleMarkForgot(currentWord.id)}
-                      className="inline-flex min-h-[36px] touch-manipulation items-center rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200"
+                      onClick={() => void handleAddWordbook(currentWord.id)}
+                      className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
                     >
-                      标为忘记
+                      <BookmarkPlus className="h-3.5 w-3.5" />
+                      <span>加入生词本</span>
                     </button>
+                  ) : (
+                    <>
+                      <span className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200">
+                        <BookmarkCheck className="h-3.5 w-3.5" />
+                        <span>{wordbookNotice[currentWord.id] ?? '已在生词本'}</span>
+                      </span>
+                      {!checkedCorrect && currentWord.bookStatus !== 'forgot' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkForgot(currentWord.id)}
+                          className="inline-flex min-h-[36px] touch-manipulation items-center rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200"
+                        >
+                          标为忘记
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -518,14 +559,14 @@ export function MeaningReviewPanel({
               {/* Collocations */}
               {currentWord.collocations.length > 0 && (
                 <div className="space-y-1">
-                  <p className="font-semibold text-stone-600 dark:text-slate-300">高频搭配：</p>
+                  <p className="font-semibold text-[var(--ink-secondary)]">高频搭配：</p>
                   <div className="flex flex-wrap gap-1.5">
                     {currentWord.collocations.slice(0, 3).map((col, idx) => (
                       <span
                         key={`${col.phrase}-${idx}`}
-                        className="rounded-lg bg-white px-2 py-1 text-[11px] text-stone-700 ring-1 ring-stone-200/80 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                        className="rounded-lg bg-[var(--bg-card)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] ring-1 ring-[var(--border-hairline)]"
                       >
-                        <strong className="text-[#1E3A5F] dark:text-blue-300">{col.phrase}</strong>
+                        <strong className="text-[var(--brand-ink)]">{col.phrase}</strong>
                         {col.meaning && ` · ${col.meaning}`}
                       </span>
                     ))}
@@ -535,12 +576,12 @@ export function MeaningReviewPanel({
 
               {/* Example */}
               {currentWord.examples[0] && (
-                <div className="rounded-lg bg-white p-2.5 ring-1 ring-stone-200/80 dark:bg-slate-900 dark:ring-slate-700">
-                  <p className="font-oxford text-xs leading-relaxed text-stone-800 dark:text-slate-200">
+                <div className="rounded-lg bg-[var(--bg-card)] p-2.5 ring-1 ring-[var(--border-hairline)]">
+                  <p className="font-oxford text-xs leading-relaxed text-[var(--ink-primary)]">
                     {currentWord.examples[0].sentence}
                   </p>
                   {currentWord.examples[0].translation && (
-                    <p className="mt-1 text-[11px] text-stone-500 dark:text-slate-400">
+                    <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
                       {currentWord.examples[0].translation}
                     </p>
                   )}
@@ -551,7 +592,7 @@ export function MeaningReviewPanel({
                 type="button"
                 data-testid="btn-meaning-next"
                 onClick={handleNext}
-                className="inline-flex min-h-[46px] w-full touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-sm font-semibold text-white hover:bg-[#162d4a] dark:bg-blue-700"
+                className="inline-flex min-h-[46px] w-full touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--brand-hover)]"
               >
                 <span>{currentIdx + 1 >= sessionQueue.length ? '查看本轮成绩' : '下一题'}</span>
                 <ArrowRight className="h-4 w-4" />

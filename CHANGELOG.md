@@ -28,3 +28,8 @@ OpenDict V1 open-source release — a local-first, Mobile-First (Capacitor 7 rea
   - RFC 4180 CSV, TXT (Tab / `|` / inline POS), and JSON Dry-Run pre-check importer supporting 3,400+ words, CSV export, and API-key-stripped JSON backups by default.
 - **Capacitor 7 Packaging & Automated Verification**:
   - Relative asset bundling (`./assets/`), safe-area mobile layout, and `./scripts/verify.sh` covering strict TypeScript checks, Vitest unit & performance tests, production build checks, and Playwright dual-viewport (`390×844` & `1280×800`) E2E tests.
+
+### Fixed
+- **UI, Data Integrity, Security & Capacitor Mobile Readiness Hardening**:
+  - Polished mobile (`390×844`), dark-mode, and desktop 480px preview layouts with frame-bounded Story word popovers, an auto-collapsed Check Plan runner bar, collapsible Chapters filter drawer, ordered 1→9 `WordEditorModal` with sticky Save controls, untruncated header navigation, and preserved unsaved Settings drafts across theme changes.
+  - Hardened local-first data integrity, audio/Capacitor offline fallbacks, SM-2/cloze/import-export edge cases, and Admin publishing security (explicit `X-OpenDict-Pipeline` middleware guard returning HTTP 403 when disabled, filtered GitHub candidate extraction, existing-word overwrite confirmation, and expanded Vitest + Playwright regression coverage).

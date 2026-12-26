@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpenText, ClipboardCheck } from 'lucide-react';
 import { db } from '../db';
-import type { AccentType, StoryMode, WordEntry } from '../types';
+import type { AccentType, LayoutMode, StoryMode, WordEntry } from '../types';
 import { StoryReaderPanel } from '../components/quiz/StoryReaderPanel';
 import { CheckPlanPanel } from '../components/quiz/CheckPlanPanel';
 
@@ -12,6 +12,7 @@ export function StudioPage({
   initialSubTab,
   initialStoryMode,
   defaultAccent,
+  layoutMode = 'mobile',
   onNavigateSettings,
   onStartChapterStudy,
 }: {
@@ -20,6 +21,7 @@ export function StudioPage({
   initialSubTab?: 'story' | 'plan';
   initialStoryMode?: StoryMode;
   defaultAccent: AccentType;
+  layoutMode?: LayoutMode;
   onNavigateSettings?: () => void;
   onStartChapterStudy?: (chapter: number) => void;
 }) {
@@ -45,7 +47,7 @@ export function StudioPage({
       <div
         role="tablist"
         aria-label="AI 故事与抽查计划"
-        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-stone-200/90 bg-stone-100/90 p-1 dark:border-slate-700/80 dark:bg-slate-800/80"
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
       >
         <button
           type="button"
@@ -55,8 +57,8 @@ export function StudioPage({
           onClick={() => setSubTab('story')}
           className={`inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all ${
             subTab === 'story'
-              ? 'bg-white text-[#1E3A5F] shadow-xs dark:bg-slate-900 dark:text-blue-300'
-              : 'text-stone-600 hover:text-stone-900 dark:text-slate-400 dark:hover:text-slate-200'
+              ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
+              : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
           }`}
         >
           <BookOpenText className="h-4 w-4 shrink-0" />
@@ -71,8 +73,8 @@ export function StudioPage({
           onClick={() => setSubTab('plan')}
           className={`inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all ${
             subTab === 'plan'
-              ? 'bg-white text-[#1E3A5F] shadow-xs dark:bg-slate-900 dark:text-blue-300'
-              : 'text-stone-600 hover:text-stone-900 dark:text-slate-400 dark:hover:text-slate-200'
+              ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
+              : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
           }`}
         >
           <ClipboardCheck className="h-4 w-4 shrink-0" />
@@ -87,6 +89,7 @@ export function StudioPage({
           initialChapter={initialChapter}
           initialStoryMode={initialStoryMode}
           defaultAccent={defaultAccent}
+          layoutMode={layoutMode}
           onNavigateSettings={onNavigateSettings}
           onStartChapterStudy={onStartChapterStudy}
         />

@@ -130,7 +130,7 @@ describe('callAiJson - provider happy paths', () => {
     expect(secondBody.response_format).toBeUndefined();
   });
 
-  it('calls Google Gemini REST endpoint with responseMimeType application/json', async () => {
+  it('calls Google Gemini REST endpoint with x-goog-api-key header (never ?key= in URL) and responseMimeType application/json', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       mockJsonResponse({
         candidates: [
@@ -153,10 +153,42 @@ describe('callAiJson - provider happy paths', () => {
     expect(result).toEqual({ word: 'mitigate', band: '8.0' });
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=gemini-test-key',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent',
     );
+    expect(String(url)).not.toContain('?key=');
+    expect(String(url)).not.toContain('gemini-test-key');
+    expect((init?.headers as Record<string, string>)['x-goog-api-key']).toBe('gemini-test-key');
     const parsedBody = JSON.parse(String(init?.body));
     expect(parsedBody.generationConfig.responseMimeType).toBe('application/json');
+  });
+
+  it('keeps explicit :generateContent Gemini baseUrl free of ?key= and sends x-goog-api-key header', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockJsonResponse({
+        candidates: [
+          {
+            content: {
+              parts: [{ text: '{"ok":true}' }],
+            },
+          },
+        ],
+      }),
+    );
+
+    const directUrl =
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+    const result = await callAiJson(
+      { ...GEMINI_CONFIG, baseUrl: directUrl },
+      'sys',
+      'usr',
+      (raw) => raw as { ok: boolean },
+    );
+
+    expect(result).toEqual({ ok: true });
+    const [url, init] = fetchSpy.mock.calls[0]!;
+    expect(url).toBe(directUrl);
+    expect(String(url)).not.toContain('?key=');
+    expect((init?.headers as Record<string, string>)['x-goog-api-key']).toBe('gemini-test-key');
   });
 
   it('calls local Ollama /api/chat without requiring an API key', async () => {

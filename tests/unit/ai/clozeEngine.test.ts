@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildInflectionMatcher,
@@ -114,6 +116,37 @@ describe('tokenizePassageWithTargets', () => {
     const targets = tokens.filter((t) => t.kind === 'target');
     expect(targets).toHaveLength(1);
     expect(targets[0]?.text).toBe('sustainable');
+  });
+
+  it('contains zero ES2018 regex lookbehind assertions in clozeEngine.ts (iOS < 16.4 WKWebView safe)', () => {
+    const source = readFileSync(
+      resolve(__dirname, '../../../src/core/clozeEngine.ts'),
+      'utf8',
+    );
+    expect(source).not.toMatch(/\(\?<[=!]/);
+  });
+
+  it('matches multi-word phrases, hyphenated targets, single-quoted words, and possessives accurately without corrupting contractions', () => {
+    const content =
+      "Cities can't ignore 'non-renewable' energy; after they complied   with new rules, the government's labs broke through (comply, with no delay).";
+    const words = [
+      makeWord('non-renewable', ['adj.']),
+      makeWord('comply with', ['phrase']),
+      makeWord('government', ['n.']),
+      makeWord('break through', ['phrase']),
+      makeWord('can', ['v.']),
+    ];
+
+    const tokens = tokenizePassageWithTargets(content, words);
+    expect(tokens.map((t) => t.text).join('')).toBe(content);
+
+    const targets = tokens.filter((t) => t.kind === 'target');
+    expect(targets.map((t) => [t.text, t.baseWord, t.blankIndex])).toEqual([
+      ['non-renewable', 'non-renewable', 0],
+      ['complied   with', 'comply with', 1],
+      ['government', 'government', 2],
+      ['broke through', 'break through', 3],
+    ]);
   });
 
   it('handles empty passage or empty target list cleanly', () => {

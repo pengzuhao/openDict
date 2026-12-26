@@ -451,8 +451,8 @@ async function requestGemini(
   const apiKey = config.apiKey.trim();
 
   const endpoint = /:generateContent$/i.test(cleanBase)
-    ? `${cleanBase}?key=${encodeURIComponent(apiKey)}`
-    : `${cleanBase}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    ? cleanBase
+    : `${cleanBase}/models/${encodeURIComponent(model)}:generateContent`;
 
   const payload = {
     systemInstruction: {
@@ -476,6 +476,7 @@ async function requestGemini(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
       },
       body: JSON.stringify(payload),
     },

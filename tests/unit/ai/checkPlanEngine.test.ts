@@ -6,6 +6,7 @@ import {
   buildDistractorMeanings,
   buildLocalCheckPlan,
   generateCheckPlan,
+  resetCheckPlanProgress,
   updateCheckPlanItemResult,
 } from '../../../src/core/checkPlanEngine';
 import type { AiProviderConfig, WordEntry } from '../../../src/types';
@@ -350,6 +351,30 @@ describe('generateCheckPlan & persistence', () => {
     expect(savedPlans).toHaveLength(2);
   });
 
+  it('normalizes AI-returned wordId casing/spacing against existing vocabulary', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockOpenAiPayload({
+        title: '大小写容错抽查',
+        summary: '验证 wordId 规范化匹配。',
+        items: [
+          {
+            wordId: 'Alleviate',
+            type: 'audio_spelling',
+            reason: '忘记词优先',
+            priority: 'high',
+          },
+        ],
+      }),
+    );
+
+    const plan = await generateCheckPlan(POOL, VALID_AI_CONFIG, {
+      preferAi: true,
+      database: testDb,
+    });
+    expect(plan.items).toHaveLength(1);
+    expect(plan.items[0]?.wordId).toBe('alleviate');
+  });
+
   it('throws honest AiClientError on HTTP 401 or hallucinated wordId without persisting broken plan', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ error: { message: 'Invalid API key' } }), { status: 401 }),
@@ -470,9 +495,45 @@ describe('buildDistractorMeanings', () => {
     // Same POS + same chapter words should be prioritized over Ch.2 noun
     expect(new Set(distractors)).toEqual(new Set(['抑制，控制', '耗尽，枯竭', '保护，节约']));
   });
+
+  it('safely handles tiny vocabularies (< 4 words) without infinite loops or duplicating target meanings', () => {
+    const target = makeWord({
+      id: 'alleviate',
+      word: 'alleviate',
+      posMeanings: [
+        { pos: 'vt.', meaning: '缓解，减轻' },
+        { pos: 'vt.', meaning: '缓和' },
+      ],
+    });
+    const other1 = makeWord({
+      id: 'curb',
+      word: 'curb',
+      posMeanings: [{ pos: 'vt.', meaning: '抑制，控制' }],
+    });
+    const otherSameAsSecondary = makeWord({
+      id: 'ease',
+      word: 'ease',
+      posMeanings: [{ pos: 'vt.', meaning: '缓和' }],
+    });
+    const other2 = makeWord({
+      id: 'deplete',
+      word: 'deplete',
+      posMeanings: [{ pos: 'vt.', meaning: '耗尽，枯竭' }],
+    });
+
+    expect(buildDistractorMeanings(target, [], 3)).toEqual([]);
+    expect(buildDistractorMeanings(target, [target], 3)).toEqual([]);
+    expect(buildDistractorMeanings(target, [target, other1], 3)).toEqual(['抑制，控制']);
+    expect(buildDistractorMeanings(target, [target, other1, otherSameAsSecondary], 3)).toEqual([
+      '抑制，控制',
+    ]);
+    const twoDistractors = buildDistractorMeanings(target, [target, other1, other2], 3);
+    expect(twoDistractors).toHaveLength(2);
+    expect(new Set(twoDistractors)).toEqual(new Set(['抑制，控制', '耗尽，枯竭']));
+  });
 });
 
-describe('updateCheckPlanItemResult', () => {
+describe('updateCheckPlanItemResult & resetCheckPlanProgress', () => {
   it('persists per-item completion and accuracy, and marks completedAt once all items finish', async () => {
     const words = [
       makeWord({ id: 'w1', word: 'alleviate', inWordbook: true, bookStatus: 'forgot' }),
@@ -510,5 +571,43 @@ describe('updateCheckPlanItemResult', () => {
     expect(
       await updateCheckPlanItemResult('plan:missing', 'item:0', true, testDb),
     ).toBeUndefined();
+  });
+
+  it('resetCheckPlanProgress clears completed, isCorrect, and completedAt cleanly in IndexedDB for rerun', async () => {
+    const words = [
+      makeWord({ id: 'w1', word: 'alleviate', inWordbook: true, bookStatus: 'forgot' }),
+      makeWord({ id: 'w2', word: 'curb', inWordbook: true, bookStatus: 'fuzzy' }),
+    ];
+
+    const plan = await generateCheckPlan(words, EMPTY_AI_CONFIG, { database: testDb });
+    await updateCheckPlanItemResult(plan.id, plan.items[0]!.id, true, testDb);
+    const completed = await updateCheckPlanItemResult(plan.id, plan.items[1]!.id, false, testDb);
+    expect(completed?.completedAt).toBeTruthy();
+
+    const reset = await resetCheckPlanProgress(plan.id, testDb);
+    expect(reset).toBeDefined();
+    expect(reset?.completedAt).toBeUndefined();
+    expect(reset?.items).toHaveLength(2);
+    for (const item of reset!.items) {
+      expect(item.completed).toBe(false);
+      expect(item.isCorrect).toBeUndefined();
+    }
+
+    // Verify persisted clean state in IndexedDB
+    const persisted = await testDb.checkPlans.get(plan.id);
+    expect(persisted?.completedAt).toBeUndefined();
+    expect(persisted?.items.every((i) => i.completed === false && i.isCorrect === undefined)).toBe(
+      true,
+    );
+
+    // Rerunning produces completely fresh scores without mixing prior run
+    const rerunFirst = await updateCheckPlanItemResult(plan.id, plan.items[0]!.id, false, testDb);
+    expect(rerunFirst?.items[0]).toMatchObject({ completed: true, isCorrect: false });
+    expect(rerunFirst?.items[1]?.completed).toBe(false);
+    expect(rerunFirst?.items[1]?.isCorrect).toBeUndefined();
+    expect(rerunFirst?.completedAt).toBeUndefined();
+
+    // Missing planId returns undefined safely
+    expect(await resetCheckPlanProgress('plan:does-not-exist', testDb)).toBeUndefined();
   });
 });

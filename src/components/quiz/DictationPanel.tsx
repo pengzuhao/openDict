@@ -29,6 +29,12 @@ interface DictationPanelProps {
   defaultAccent: AccentType;
 }
 
+function formatShortChapterLabel(chapter: number, title: string): string {
+  const shortTitle = title.split(/[与和、，,/]/)[0]?.trim() || title;
+  const clamped = shortTitle.length > 6 ? shortTitle.slice(0, 6) : shortTitle;
+  return `Ch.${chapter} · ${clamped}`;
+}
+
 export function DictationPanel({
   words,
   initialChapter,
@@ -38,7 +44,6 @@ export function DictationPanel({
   const [source, setSource] = useState<QuizSource>('chapter');
   const [selectedChapter, setSelectedChapter] = useState<number>(initialChapter ?? 1);
   const [accent, setAccent] = useState<AccentType>(defaultAccent);
-  const [autoMarkForgot, setAutoMarkForgot] = useState(true);
 
   const [sessionQueue, setSessionQueue] = useState<WordEntry[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -50,7 +55,7 @@ export function DictationPanel({
   } | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
   const [wrongWordIds, setWrongWordIds] = useState<string[]>([]);
-  const [addedToBookIds, setAddedToBookIds] = useState<Record<string, boolean>>({});
+  const [wordbookNotice, setWordbookNotice] = useState<Record<string, string>>({});
   const [audioNote, setAudioNote] = useState<string | null>(null);
   const [isFinished, setIsFinished] = useState(false);
 
@@ -67,6 +72,18 @@ export function DictationPanel({
     }
   }, [initialChapter]);
 
+  useEffect(() => {
+    if (chapters.length > 0 && !chapters.some((c) => c.chapter === selectedChapter)) {
+      setSelectedChapter(chapters[0]!.chapter);
+    }
+  }, [chapters, selectedChapter]);
+
+  const wordById = useMemo(() => {
+    const map = new Map<string, WordEntry>();
+    for (const w of words) map.set(w.id, w);
+    return map;
+  }, [words]);
+
   const poolWords = useMemo(() => {
     if (source === 'chapter') {
       return words
@@ -76,7 +93,7 @@ export function DictationPanel({
     if (source === 'wordbook') {
       return words.filter((w) => w.inWordbook);
     }
-    return words.filter((w) => w.isHighFreq);
+    return words.filter((w) => w.isHighFreq || w.frequency === 'high');
   }, [words, source, selectedChapter]);
 
   // Initialize / reset session when source or chapter changes
@@ -88,12 +105,13 @@ export function DictationPanel({
     setCheckedDiff(null);
     setCorrectCount(0);
     setWrongWordIds([]);
-    setAddedToBookIds({});
+    setWordbookNotice({});
     setIsFinished(false);
     startedAtRef.current = Date.now();
   }, [source, selectedChapter, poolWords.length]);
 
-  const currentWord = sessionQueue[currentIdx];
+  const queuedWord = sessionQueue[currentIdx];
+  const currentWord = queuedWord ? (wordById.get(queuedWord.id) ?? queuedWord) : undefined;
 
   const handlePlay = async (wordToPlay: string, targetAccent: AccentType = accent) => {
     setAudioNote(null);
@@ -116,10 +134,6 @@ export function DictationPanel({
       setWrongWordIds((prev) =>
         prev.includes(currentWord.id) ? prev : [...prev, currentWord.id],
       );
-      if (autoMarkForgot) {
-        await recordWordbookReview(currentWord.id, 'forgot');
-        setAddedToBookIds((prev) => ({ ...prev, [currentWord.id]: true }));
-      }
     }
 
     // Replay pronunciation after checking to reinforce auditory-orthographic link
@@ -128,7 +142,14 @@ export function DictationPanel({
 
   const handleManualAddWordbook = async (wordId: string) => {
     await toggleWordbookMembership(wordId, true);
-    setAddedToBookIds((prev) => ({ ...prev, [wordId]: true }));
+    setWordbookNotice((prev) => ({ ...prev, [wordId]: '已入生词本' }));
+  };
+
+  const handleMarkForgot = async (wordId: string) => {
+    const live = wordById.get(wordId);
+    if (!live?.inWordbook) return;
+    await recordWordbookReview(wordId, 'forgot');
+    setWordbookNotice((prev) => ({ ...prev, [wordId]: '已标为忘记' }));
   };
 
   const handleNext = () => {
@@ -175,7 +196,7 @@ export function DictationPanel({
     setCheckedDiff(null);
     setCorrectCount(0);
     setWrongWordIds([]);
-    setAddedToBookIds({});
+    setWordbookNotice({});
     setIsFinished(false);
     startedAtRef.current = Date.now();
   };
@@ -183,12 +204,12 @@ export function DictationPanel({
   return (
     <div className="min-w-0 space-y-3">
       {/* Source & Accent Selector */}
-      <div className="space-y-2.5 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-stone-100 p-1 dark:bg-slate-800/80">
+      <div className="space-y-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5 shadow-xs">
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--bg-subtle)] p-1">
           {(
             [
               { id: 'chapter', label: '当前章节' },
-              { id: 'wordbook', label: '单词本错词' },
+              { id: 'wordbook', label: '生词本' },
               { id: 'highfreq', label: '高频词' },
             ] as { id: QuizSource; label: string }[]
           ).map((item) => (
@@ -197,10 +218,10 @@ export function DictationPanel({
               type="button"
               data-testid={`dictation-source-${item.id}`}
               onClick={() => setSource(item.id)}
-              className={`min-h-[44px] touch-manipulation rounded-lg px-2 text-xs font-semibold transition-all ${
+              className={`min-h-[42px] touch-manipulation rounded-lg px-2 text-xs font-semibold transition-all ${
                 source === item.id
-                  ? 'bg-white text-[#1E3A5F] shadow-xs dark:bg-slate-900 dark:text-blue-300'
-                  : 'text-stone-600 hover:text-stone-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
               {item.label}
@@ -214,22 +235,22 @@ export function DictationPanel({
               aria-label="听写章节"
               value={selectedChapter}
               onChange={(e) => setSelectedChapter(Number(e.target.value))}
-              className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-stone-200 bg-[#F7F5F0]/70 px-3 text-base font-semibold text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-[13px] font-semibold text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
             >
               {chapters.map((ch) => (
                 <option key={ch.chapter} value={ch.chapter}>
-                  {`Ch.${ch.chapter} · ${ch.title}（${ch.total}词）`}
+                  {formatShortChapterLabel(ch.chapter, ch.title)}
                 </option>
               ))}
             </select>
           ) : (
-            <span className="text-xs font-medium text-stone-600 dark:text-slate-300">
+            <span className="text-xs font-medium text-[var(--ink-secondary)]">
               共筛选出 {poolWords.length} 个词条
             </span>
           )}
 
           {/* UK / US Accent switch */}
-          <div className="inline-flex rounded-xl border border-stone-200 bg-stone-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+          <div className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5">
             {(['uk', 'us'] as AccentType[]).map((acc) => (
               <button
                 key={acc}
@@ -237,8 +258,8 @@ export function DictationPanel({
                 onClick={() => setAccent(acc)}
                 className={`min-h-[38px] touch-manipulation rounded-lg px-2.5 text-xs font-semibold uppercase transition-colors ${
                   accent === acc
-                    ? 'bg-[#1E3A5F] text-white dark:bg-blue-700'
-                    : 'text-stone-600 dark:text-slate-300'
+                    ? 'bg-[var(--brand-primary)] text-white'
+                    : 'text-[var(--ink-secondary)]'
                 }`}
               >
                 {acc === 'uk' ? '英音 UK' : '美音 US'}
@@ -246,39 +267,29 @@ export function DictationPanel({
             ))}
           </div>
         </div>
-
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-600 dark:text-slate-400">
-          <input
-            type="checkbox"
-            checked={autoMarkForgot}
-            onChange={(e) => setAutoMarkForgot(e.target.checked)}
-            className="h-4 w-4 rounded border-stone-300 text-[#1E3A5F]"
-          />
-          <span>拼写错误时自动标为「忘记」并加入单词本</span>
-        </label>
       </div>
 
       {/* Main Quiz Area */}
       {sessionQueue.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center dark:border-slate-700 dark:bg-[#1B1F23]">
-          <p className="text-sm font-semibold text-stone-800 dark:text-slate-200">
+        <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card)] p-6 text-center">
+          <p className="text-sm font-semibold text-[var(--ink-primary)]">
             当前词源暂无可听写词条
           </p>
-          <p className="mt-1 text-xs text-stone-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-[var(--ink-muted)]">
             {source === 'wordbook'
-              ? '单词本目前暂无「忘记 / 模糊」待巩固词条，先去「今日背词」标记生词，或切换到「当前章节」练习听写。'
+              ? '生词本目前暂无待巩固词条，先去「今日学习」收藏生词，或切换到「当前章节」练习听写。'
               : '请切换其他章节或词源。'}
           </p>
         </div>
       ) : isFinished ? (
         <div
           data-testid="dictation-summary"
-          className="space-y-4 rounded-2xl border border-stone-200/90 bg-white p-5 text-center shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]"
+          className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-5 text-center shadow-xs"
         >
           <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-600 dark:text-emerald-400" />
           <div>
-            <h3 className="text-lg font-bold text-stone-900 dark:text-slate-100">本轮听音拼写完成</h3>
-            <p className="mt-1 text-sm text-stone-600 dark:text-slate-300">
+            <h3 className="text-lg font-bold text-[var(--ink-primary)]">本轮听音拼写完成</h3>
+            <p className="mt-1 text-sm text-[var(--ink-secondary)]">
               正确 <span className="font-bold text-emerald-700 dark:text-emerald-400">{correctCount}</span> /{' '}
               {sessionQueue.length} 词（正确率{' '}
               {Math.round((correctCount / Math.max(1, sessionQueue.length)) * 100)}%）
@@ -296,7 +307,7 @@ export function DictationPanel({
                   .map((w) => (
                     <span
                       key={w.id}
-                      className="rounded-md bg-white px-2 py-0.5 font-semibold text-rose-800 ring-1 ring-rose-200 dark:bg-slate-900 dark:text-rose-300 dark:ring-rose-800"
+                      className="rounded-md bg-[var(--bg-card)] px-2 py-0.5 font-semibold text-rose-800 ring-1 ring-rose-200 dark:text-rose-300 dark:ring-rose-800"
                     >
                       {w.word}
                     </span>
@@ -310,7 +321,7 @@ export function DictationPanel({
               <button
                 type="button"
                 onClick={() => handleRestart(true)}
-                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white hover:bg-[#162d4a] dark:bg-blue-700"
+                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white hover:bg-[var(--brand-hover)]"
               >
                 <RotateCcw className="h-4 w-4" />
                 <span>专练这 {wrongWordIds.length} 个错词</span>
@@ -319,7 +330,7 @@ export function DictationPanel({
             <button
               type="button"
               onClick={() => handleRestart(false)}
-              className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 text-xs font-semibold text-stone-800 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
             >
               <RotateCcw className="h-4 w-4" />
               <span>再来一轮</span>
@@ -327,37 +338,37 @@ export function DictationPanel({
           </div>
         </div>
       ) : currentWord ? (
-        <div className="space-y-4 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+        <div className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
           {/* Progress header */}
-          <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-slate-400">
-            <span className="font-semibold text-stone-800 dark:text-slate-200">
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+            <span className="font-semibold text-[var(--ink-primary)]">
               第 {currentIdx + 1} / {sessionQueue.length} 题
             </span>
             <span>
               已答对 <strong className="text-emerald-700 dark:text-emerald-400">{correctCount}</strong> 词
             </span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-slate-800">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
             <div
-              className="h-full rounded-full bg-[#1E3A5F] transition-all dark:bg-blue-500"
+              className="h-full rounded-full bg-[var(--brand-primary)] transition-all"
               style={{ width: `${((currentIdx + 1) / sessionQueue.length) * 100}%` }}
             />
           </div>
 
           {/* Blind Audio Prompt */}
-          <div className="flex flex-col items-center gap-2.5 rounded-xl bg-[#F7F5F0] p-4 text-center dark:bg-slate-800/60">
+          <div className="flex flex-col items-center gap-2.5 rounded-xl bg-[var(--bg-subtle)] p-4 text-center">
             <button
               type="button"
               data-testid="btn-dictation-play"
               onClick={() => void handlePlay(currentWord.word, accent)}
-              className="inline-flex min-h-[52px] touch-manipulation items-center gap-2 rounded-2xl bg-[#1E3A5F] px-6 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#162d4a] active:scale-[0.99] dark:bg-blue-700 dark:hover:bg-blue-600"
+              className="inline-flex min-h-[50px] touch-manipulation items-center gap-2 rounded-2xl bg-[var(--brand-primary)] px-6 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[var(--brand-hover)] active:scale-[0.99]"
             >
               <Volume2 className="h-5 w-5 shrink-0" />
               <span>播放发音（{accent === 'uk' ? '英音 UK' : '美音 US'}）</span>
             </button>
 
             {audioNote && (
-              <span className="rounded bg-white px-2 py-0.5 text-[11px] text-stone-500 ring-1 ring-stone-200 dark:bg-slate-900 dark:text-slate-400 dark:ring-slate-700">
+              <span className="rounded bg-[var(--bg-card)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)] ring-1 ring-[var(--border-hairline)]">
                 {audioNote}
               </span>
             )}
@@ -370,7 +381,7 @@ export function DictationPanel({
               <button
                 type="button"
                 onClick={() => setShowMeaningHint((v) => !v)}
-                className="inline-flex min-h-[32px] touch-manipulation items-center gap-1 rounded-lg px-2 text-xs font-medium text-[#1E3A5F] hover:bg-white dark:text-blue-300 dark:hover:bg-slate-800"
+                className="inline-flex min-h-[34px] touch-manipulation items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--brand-ink)] hover:bg-[var(--bg-card)]"
               >
                 {showMeaningHint ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 <span>{showMeaningHint ? '隐藏中文' : '显示中文提示'}</span>
@@ -378,7 +389,7 @@ export function DictationPanel({
             </div>
 
             {showMeaningHint && (
-              <p className="text-xs font-medium text-stone-700 dark:text-slate-300">
+              <p className="text-xs font-medium text-[var(--ink-secondary)]">
                 {currentWord.posMeanings.map((m) => `${m.pos} ${m.meaning}`).join('；')}
               </p>
             )}
@@ -412,14 +423,14 @@ export function DictationPanel({
               autoCapitalize="none"
               spellCheck={false}
               placeholder="听音输入完整英文拼写，按 Enter 核对..."
-              className="min-h-[48px] w-full rounded-xl border border-stone-300 bg-white px-3.5 text-center font-mono text-base font-semibold tracking-wide text-stone-900 placeholder:font-sans placeholder:text-xs placeholder:font-normal placeholder:tracking-normal placeholder:text-stone-400 focus:border-[#1E3A5F] focus:outline-none read-only:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:read-only:bg-slate-800/60"
+              className="min-h-[48px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 text-center font-mono text-base font-semibold tracking-wide text-[var(--ink-primary)] placeholder:font-sans placeholder:text-xs placeholder:font-normal placeholder:tracking-normal placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none read-only:bg-[var(--bg-subtle)]"
             />
 
             {!checkedDiff ? (
               <button
                 type="submit"
                 data-testid="btn-dictation-check"
-                className="inline-flex min-h-[46px] w-full touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-sm font-semibold text-white hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+                className="inline-flex min-h-[46px] w-full touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--brand-hover)]"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 <span>核对拼写</span>
@@ -428,7 +439,7 @@ export function DictationPanel({
               <button
                 type="submit"
                 data-testid="btn-dictation-next"
-                className="inline-flex min-h-[46px] w-full touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-sm font-semibold text-white hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+                className="inline-flex min-h-[46px] w-full touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--brand-hover)]"
               >
                 <span>{currentIdx + 1 >= sessionQueue.length ? '查看本轮成绩' : '下一题（Enter）'}</span>
                 <ArrowRight className="h-4 w-4" />
@@ -461,34 +472,45 @@ export function DictationPanel({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  data-testid="btn-dictation-wordbook"
-                  onClick={() => void handleManualAddWordbook(currentWord.id)}
-                  className={`inline-flex min-h-[38px] touch-manipulation items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold ${
-                    addedToBookIds[currentWord.id]
-                      ? 'border-emerald-300 bg-emerald-100/70 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200'
-                      : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200'
-                  }`}
-                >
-                  {addedToBookIds[currentWord.id] ? (
-                    <>
-                      <BookmarkCheck className="h-3.5 w-3.5" />
-                      <span>已入单词本</span>
-                    </>
+                {/* V1 Two-Stage Rule: 1-tap 加入生词本 if not in wordbook; ONLY allow 标为忘记 when already in wordbook */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!currentWord.inWordbook ? (
+                    <button
+                      type="button"
+                      data-testid="btn-dictation-wordbook"
+                      onClick={() => void handleManualAddWordbook(currentWord.id)}
+                      className="inline-flex min-h-[38px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                    >
+                      <BookmarkPlus className="h-3.5 w-3.5" />
+                      <span>加入生词本</span>
+                    </button>
                   ) : (
                     <>
-                      <BookmarkPlus className="h-3.5 w-3.5" />
-                      <span>加入单词本</span>
+                      <span
+                        data-testid="btn-dictation-wordbook"
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-100/70 px-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200"
+                      >
+                        <BookmarkCheck className="h-3.5 w-3.5" />
+                        <span>{wordbookNotice[currentWord.id] ?? '已在生词本'}</span>
+                      </span>
+                      {!checkedDiff.isCorrect && currentWord.bookStatus !== 'forgot' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkForgot(currentWord.id)}
+                          className="inline-flex min-h-[38px] touch-manipulation items-center rounded-lg border border-rose-300 bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-50 dark:border-rose-700 dark:text-rose-200 dark:hover:bg-rose-950/50"
+                        >
+                          标为忘记
+                        </button>
+                      )}
                     </>
                   )}
-                </button>
+                </div>
               </div>
 
               {/* Character-level diff visual */}
               <div
                 aria-label="逐字母拼写对比"
-                className="flex flex-wrap items-center gap-1 rounded-lg bg-white px-3 py-2.5 font-mono text-base font-bold ring-1 ring-stone-200/80 dark:bg-slate-900 dark:ring-slate-700"
+                className="flex flex-wrap items-center gap-1 rounded-lg bg-[var(--bg-card)] px-3 py-2.5 font-mono text-base font-bold ring-1 ring-[var(--border-hairline)]"
               >
                 {checkedDiff.chars.map((item, idx) => {
                   if (item.status === 'match') {
@@ -540,25 +562,25 @@ export function DictationPanel({
               </div>
 
               {/* Legend + Full correct spelling + POS meaning */}
-              <div className="space-y-1 text-xs text-stone-700 dark:text-slate-300">
+              <div className="space-y-1 text-xs text-[var(--ink-secondary)]">
                 <p>
                   正确拼写：
-                  <span className="font-mono text-sm font-bold text-stone-900 dark:text-slate-100">
+                  <span className="font-mono text-sm font-bold text-[var(--ink-primary)]">
                     {currentWord.word}
                   </span>
                   {currentWord.phonetics.uk && (
-                    <span className="ml-2 font-mono text-stone-500 dark:text-slate-400">
+                    <span className="ml-2 font-mono text-[var(--ink-muted)]">
                       {currentWord.phonetics.uk}
                     </span>
                   )}
                 </p>
-                <p className="text-stone-600 dark:text-slate-400">
+                <p className="text-[var(--ink-secondary)]">
                   {currentWord.posMeanings
                     .map((m) => `${m.pos} ${m.meaning}${m.pattern ? ` (${m.pattern})` : ''}`)
                     .join('；')}
                 </p>
                 {!checkedDiff.isCorrect && (
-                  <p className="pt-0.5 text-[11px] text-stone-500 dark:text-slate-400">
+                  <p className="pt-0.5 text-[11px] text-[var(--ink-muted)]">
                     图例：绿底=正确 · 红底删除线=错拼/多拼 · 琥珀虚框=漏拼字母
                   </p>
                 )}

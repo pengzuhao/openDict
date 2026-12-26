@@ -43,6 +43,7 @@ import {
 import type {
   AccentType,
   AiCacheEntry,
+  LayoutMode,
   ReviewRating,
   StoryMode,
   StoryPassagePayload,
@@ -56,6 +57,7 @@ interface StoryReaderPanelProps {
   initialChapter?: number;
   initialStoryMode?: StoryMode;
   defaultAccent: AccentType;
+  layoutMode?: LayoutMode;
   onNavigateSettings?: () => void;
   onStartChapterStudy?: (chapter: number) => void;
 }
@@ -110,11 +112,18 @@ function isAbortError(err: unknown): boolean {
   );
 }
 
+function formatShortChapterLabel(chapter: number, title: string): string {
+  const shortTitle = title.split(/[与和、，,/]/)[0]?.trim() || title;
+  const clamped = shortTitle.length > 6 ? shortTitle.slice(0, 6) : shortTitle;
+  return `Ch.${chapter} · ${clamped}`;
+}
+
 export function StoryReaderPanel({
   words,
   initialChapter,
   initialStoryMode,
   defaultAccent,
+  layoutMode = 'mobile',
   onNavigateSettings,
   onStartChapterStudy,
 }: StoryReaderPanelProps) {
@@ -198,7 +207,10 @@ export function StoryReaderPanel({
     }, [mode, targetKey, shouldShowUnlearnedGlobalPrompt]) ?? [];
 
   const activeEntry = useMemo(
-    () => (shouldShowUnlearnedGlobalPrompt ? undefined : versions.find((v) => v.isActive) ?? versions[0]),
+    () =>
+      shouldShowUnlearnedGlobalPrompt
+        ? undefined
+        : versions.find((v) => v.isActive) ?? versions[0],
     [versions, shouldShowUnlearnedGlobalPrompt],
   );
 
@@ -245,28 +257,34 @@ export function StoryReaderPanel({
     [words, selectedChapter],
   );
 
+  // Strictly learned-only words for real global_story; demo mode uses Ch.1-2 curated words
   const learnedWordsPool = useMemo(() => {
-    if (effectiveGlobalChapters.length === 0) return [];
-    const chSet = new Set(effectiveGlobalChapters);
-    return words.filter((w) => chSet.has(w.chapter));
-  }, [words, effectiveGlobalChapters]);
+    if (useDemoGlobal) {
+      return words.filter((w) => w.chapter === 1 || w.chapter === 2);
+    }
+    return words.filter((w) => w.learnedInChapter);
+  }, [words, useDemoGlobal]);
 
   const passageTargetWords = useMemo(() => {
     if (!activeEntry) {
       return mode === 'global_story' ? learnedWordsPool : chapterWords;
     }
-    const chapterSet = new Set(
-      activeEntry.payload.chapters ??
-        (mode === 'global_story' ? effectiveGlobalChapters : [selectedChapter]),
-    );
     const targetWordSet = new Set(
       (activeEntry.payload.targetWords ?? []).map((w) => w.trim().toLowerCase()),
     );
+    if (mode === 'global_story') {
+      if (targetWordSet.size > 0) {
+        const byTarget = words.filter((w) => targetWordSet.has(w.word.trim().toLowerCase()));
+        if (byTarget.length > 0) return byTarget;
+      }
+      return learnedWordsPool.length > 0 ? learnedWordsPool : chapterWords;
+    }
+    const chapterSet = new Set(activeEntry.payload.chapters ?? [selectedChapter]);
     const matched = words.filter(
       (w) => chapterSet.has(w.chapter) || targetWordSet.has(w.word.trim().toLowerCase()),
     );
     return matched.length > 0 ? matched : chapterWords;
-  }, [activeEntry, chapterWords, effectiveGlobalChapters, learnedWordsPool, mode, selectedChapter, words]);
+  }, [activeEntry, chapterWords, learnedWordsPool, mode, selectedChapter, words]);
 
   const { tokenizedParagraphs, allBlanks, blankOrderByKey } = useMemo(() => {
     const paragraphs = activeEntry?.payload.paragraphs ?? [];
@@ -342,9 +360,9 @@ export function StoryReaderPanel({
   const handleGenerate = async () => {
     setErrorState(null);
     if (mode === 'global_story') {
-      if (effectiveGlobalChapters.length === 0) {
+      if (effectiveGlobalChapters.length === 0 || learnedWordsPool.length === 0) {
         setErrorState({
-          message: '你尚未学习任何章节，暂无法基于已学章节生成全局故事。',
+          message: '你尚未学习任何章节，暂无法基于已学词汇生成全局故事。',
           hint: '你可以先点击「去学习第 1 章」，或点击「一键体验 Ch.1–2 全局示范」。',
         });
         return;
@@ -422,6 +440,10 @@ export function StoryReaderPanel({
   };
 
   const handleQuickRateInWordbook = async (wordId: string, rating: ReviewRating) => {
+    const word = wordById.get(wordId);
+    if (!word || !word.inWordbook || word.bookStatus === rating) {
+      return;
+    }
     await recordWordbookReview(wordId, rating);
     const labelMap: Record<ReviewRating, string> = {
       forgot: '已更新生词本标签为「忘记」',
@@ -504,9 +526,9 @@ export function StoryReaderPanel({
   const handleAddWrongToWordbook = async () => {
     if (!clozeCheck || clozeCheck.wrongWordIds.length === 0) return;
     for (const wordId of clozeCheck.wrongWordIds) {
-      await recordWordbookReview(wordId, 'forgot');
+      await toggleWordbookMembership(wordId, true);
     }
-    setWrongAddedMsg(`已将 ${clozeCheck.wrongWordIds.length} 个错词标为「忘记」并加入生词本`);
+    setWrongAddedMsg(`已将 ${clozeCheck.wrongWordIds.length} 个错词加入生词本`);
   };
 
   const handleResetCloze = () => {
@@ -541,9 +563,9 @@ export function StoryReaderPanel({
   return (
     <div className={`min-w-0 space-y-3 ${selectedWord && !isClozeMode ? 'pb-56' : ''}`}>
       {/* Mode & Chapter Controls Card */}
-      <div className="space-y-2.5 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+      <div className="space-y-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-xs">
         {/* 3 V1 Story Modes */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-stone-100 p-1 dark:bg-slate-800/80">
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--bg-subtle)] p-1">
           {MODE_OPTIONS.map((opt) => {
             const Icon = opt.icon;
             const active = mode === opt.mode;
@@ -553,10 +575,10 @@ export function StoryReaderPanel({
                 type="button"
                 data-testid={`story-mode-${opt.mode}`}
                 onClick={() => handleModeSwitch(opt.mode)}
-                className={`inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold transition-all ${
+                className={`inline-flex min-h-[42px] touch-manipulation items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold transition-all ${
                   active
-                    ? 'bg-white text-[#1E3A5F] shadow-xs dark:bg-slate-900 dark:text-blue-300'
-                    : 'text-stone-600 hover:text-stone-900 dark:text-slate-400 dark:hover:text-slate-200'
+                    ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -572,7 +594,7 @@ export function StoryReaderPanel({
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <label
                 htmlFor="story-chapter-select"
-                className="shrink-0 text-xs font-semibold text-stone-600 dark:text-slate-300"
+                className="shrink-0 text-xs font-semibold text-[var(--ink-secondary)]"
               >
                 章节
               </label>
@@ -581,11 +603,11 @@ export function StoryReaderPanel({
                 data-testid="story-chapter-select"
                 value={selectedChapter}
                 onChange={(e) => setSelectedChapter(Number(e.target.value))}
-                className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-stone-200 bg-[#F7F5F0]/70 px-3 text-base font-semibold text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-[13px] font-semibold text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
               >
                 {chapters.map((ch) => (
                   <option key={ch.chapter} value={ch.chapter}>
-                    {`Ch.${ch.chapter} · ${ch.title}（${ch.total}词）`}
+                    {formatShortChapterLabel(ch.chapter, ch.title)}
                   </option>
                 ))}
               </select>
@@ -593,17 +615,17 @@ export function StoryReaderPanel({
           ) : (
             <div
               data-testid="global-story-chapters"
-              className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-xl border border-stone-200/80 bg-[#F7F5F0]/80 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800/60"
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs"
             >
-              <span className="font-semibold text-stone-700 dark:text-slate-200">
-                {useDemoGlobal ? '示范章节范围：' : '已学章节：'}
+              <span className="font-semibold text-[var(--ink-secondary)]">
+                {useDemoGlobal ? '示范范围：' : '已学章节：'}
               </span>
               {effectiveGlobalChapters.length > 0 ? (
                 <>
                   {effectiveGlobalChapters.map((ch) => (
                     <span
                       key={ch}
-                      className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-[#1E3A5F] ring-1 ring-[#1E3A5F]/20 dark:bg-slate-900 dark:text-blue-300 dark:ring-blue-700/60"
+                      className="rounded-full bg-[var(--bg-card)] px-2.5 py-0.5 font-semibold text-[var(--brand-ink)] ring-1 ring-[var(--border-hairline)]"
                     >
                       第 {ch} 章
                     </span>
@@ -613,9 +635,18 @@ export function StoryReaderPanel({
                       （示范预览）
                     </span>
                   )}
+                  {useDemoGlobal && learnedChapters.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setUseDemoGlobal(false)}
+                      className="ml-auto rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-2 py-0.5 text-[11px] font-semibold text-[var(--brand-ink)] hover:bg-[var(--bg-elevated)]"
+                    >
+                      退出示范
+                    </button>
+                  )}
                 </>
               ) : (
-                <span className="text-stone-500 dark:text-slate-400">暂未完成任何章节学习</span>
+                <span className="text-[var(--ink-muted)]">暂未完成任何章节学习</span>
               )}
             </div>
           )}
@@ -625,10 +656,10 @@ export function StoryReaderPanel({
             data-testid="toggle-cloze"
             onClick={handleToggleCloze}
             disabled={!activeEntry || allBlanks.length === 0}
-            className={`inline-flex min-h-[44px] shrink-0 touch-manipulation items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+            className={`inline-flex min-h-[42px] shrink-0 touch-manipulation items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors disabled:opacity-50 ${
               isClozeMode
-                ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white dark:border-blue-600 dark:bg-blue-700'
-                : 'border-stone-300 bg-white text-stone-800 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
+                ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-hover)]'
+                : 'border-[var(--border-strong)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
             }`}
           >
             {isClozeMode ? (
@@ -653,7 +684,7 @@ export function StoryReaderPanel({
             value={topicHint}
             onChange={(e) => setTopicHint(e.target.value)}
             placeholder="当下热点主题提示（可选，例如：AI 监管、气候峰会、新能源转型）"
-            className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-white px-3 text-base text-stone-800 placeholder:text-stone-400 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="min-h-[42px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none"
           />
         )}
 
@@ -688,7 +719,7 @@ export function StoryReaderPanel({
                   <button
                     type="button"
                     onClick={onNavigateSettings}
-                    className="mt-1.5 inline-flex min-h-[36px] touch-manipulation items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-50 dark:border-rose-700 dark:bg-slate-900 dark:text-rose-200"
+                    className="mt-1.5 inline-flex min-h-[36px] touch-manipulation items-center gap-1.5 rounded-lg border border-rose-300 bg-[var(--bg-card)] px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-50 dark:border-rose-700 dark:text-rose-200 dark:hover:bg-rose-950/60"
                   >
                     <Settings className="h-3.5 w-3.5 shrink-0" />
                     <span>前往设置配置 AI</span>
@@ -704,15 +735,15 @@ export function StoryReaderPanel({
       {shouldShowUnlearnedGlobalPrompt ? (
         <div
           data-testid="global-story-unlearned-prompt"
-          className="space-y-3 rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center dark:border-slate-700 dark:bg-[#1B1F23]"
+          className="space-y-3 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card)] p-6 text-center"
         >
-          <Globe2 className="mx-auto h-8 w-8 text-[#1E3A5F]/70 dark:text-blue-400" />
+          <Globe2 className="mx-auto h-8 w-8 text-[var(--brand-ink)]" />
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-stone-900 dark:text-slate-100">
+            <h3 className="text-sm font-bold text-[var(--ink-primary)]">
               全局故事将自动串联你所有已学习章节的词汇
             </h3>
-            <p className="mx-auto max-w-sm text-xs leading-relaxed text-stone-500 dark:text-slate-400">
-              你目前还没有学习任何章节。完成第 1 章学习后，系统会自动汇总全部已学章节词汇生成跨章节全局故事；你也可以先体验 Ch.1–2 全局精校示范。
+            <p className="mx-auto max-w-sm text-xs leading-relaxed text-[var(--ink-muted)]">
+              你目前还没有学习任何章节。完成第 1 章学习后，系统会自动汇总全部已学词汇生成跨章节全局故事；你也可以先体验 Ch.1–2 全局精校示范。
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2 pt-1">
@@ -720,7 +751,7 @@ export function StoryReaderPanel({
               type="button"
               data-testid="btn-global-story-demo"
               onClick={() => setUseDemoGlobal(true)}
-              className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+              className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
             >
               <Sparkles className="h-4 w-4 shrink-0" />
               <span>一键体验 Ch.1–2 全局示范</span>
@@ -730,7 +761,7 @@ export function StoryReaderPanel({
                 type="button"
                 data-testid="btn-go-study-ch1"
                 onClick={() => onStartChapterStudy(1)}
-                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 text-xs font-semibold text-stone-800 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
               >
                 <GraduationCap className="h-4 w-4 shrink-0" />
                 <span>去学习第 1 章</span>
@@ -739,14 +770,14 @@ export function StoryReaderPanel({
           </div>
         </div>
       ) : activeEntry ? (
-        <article className="min-w-0 space-y-4 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+        <article className="min-w-0 space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
           {/* Title & Meta */}
-          <header className="space-y-1.5 border-b border-stone-200/80 pb-3 dark:border-slate-700/80">
+          <header className="space-y-1.5 border-b border-[var(--border-hairline)] pb-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#1E3A5F] dark:bg-blue-950/50 dark:text-blue-300">
+              <span className="rounded-md bg-[var(--brand-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--brand-ink)]">
                 {activeEntry.payload.level || 'B2–C1'}
               </span>
-              <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600 dark:bg-slate-800 dark:text-slate-300">
+              <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
                 {isClozeMode
                   ? `语境挖空 · 共 ${allBlanks.length} 空`
                   : `点击高亮词速查 · 含 ${allBlanks.length} 处核心词`}
@@ -757,16 +788,16 @@ export function StoryReaderPanel({
                 </span>
               )}
             </div>
-            <h3 className="font-oxford text-lg leading-snug font-bold text-stone-900 break-words dark:text-slate-100">
+            <h3 className="font-oxford text-lg leading-snug font-bold text-[var(--ink-primary)] break-words">
               {activeEntry.payload.title}
             </h3>
             {activeEntry.payload.subtitle && (
-              <p className="text-xs text-stone-500 dark:text-slate-400">
+              <p className="text-xs text-[var(--ink-muted)]">
                 {activeEntry.payload.subtitle}
               </p>
             )}
             {activeEntry.payload.summary && (
-              <p className="rounded-xl bg-[#F7F5F0] px-3 py-2 text-xs leading-relaxed text-stone-700 dark:bg-slate-800/60 dark:text-slate-300">
+              <p className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
                 {activeEntry.payload.summary}
               </p>
             )}
@@ -774,16 +805,16 @@ export function StoryReaderPanel({
 
           {/* Cloze Toolbar */}
           {isClozeMode && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/50 px-3 py-2 text-xs dark:border-blue-900/60 dark:bg-blue-950/30">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--brand-soft)] px-3 py-2 text-xs">
               <div className="min-w-0 flex-1">
                 {activeHintText ? (
-                  <p className="font-mono font-semibold text-[#1E3A5F] break-words dark:text-blue-300">
+                  <p className="font-mono font-semibold text-[var(--brand-ink)] break-words">
                     提示：{activeHintText}
                   </p>
                 ) : (
-                  <p className="text-stone-600 dark:text-slate-300">
+                  <p className="text-[var(--ink-secondary)]">
                     按{' '}
-                    <kbd className="rounded border border-stone-300 bg-white px-1 py-0.5 font-mono text-[10px] dark:border-slate-600 dark:bg-slate-800">
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-card)] px-1 py-0.5 font-mono text-[10px] text-[var(--ink-primary)]">
                       Enter
                     </kbd>{' '}
                     跳下一空，需要时可点右侧获取渐进提示。
@@ -795,7 +826,7 @@ export function StoryReaderPanel({
                 data-testid="btn-cloze-hint"
                 onClick={handleCycleHint}
                 disabled={!activeBlankMeta}
-                className="inline-flex min-h-[40px] shrink-0 touch-manipulation items-center gap-1 rounded-lg border border-blue-300 bg-white px-2.5 text-xs font-semibold text-[#1E3A5F] hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+                className="inline-flex min-h-[40px] shrink-0 touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--brand-ink)] hover:bg-[var(--bg-subtle)]"
               >
                 <HelpCircle className="h-3.5 w-3.5 shrink-0" />
                 <span>
@@ -812,7 +843,7 @@ export function StoryReaderPanel({
             {tokenizedParagraphs.map(({ tokens, blankKeys }, pIdx) => (
               <div key={pIdx} className="space-y-2">
                 <p
-                  className={`font-oxford text-[15.5px] text-stone-800 break-words dark:text-slate-200 ${
+                  className={`font-oxford text-[15.5px] text-[var(--ink-primary)] break-words ${
                     isClozeMode ? 'leading-10' : 'leading-8'
                   }`}
                 >
@@ -838,8 +869,8 @@ export function StoryReaderPanel({
                           }}
                           className={`mx-0.5 inline touch-manipulation rounded px-1 py-0.5 font-sans text-[15px] font-semibold transition-colors ${
                             isSelected
-                              ? 'bg-[#1E3A5F] text-white dark:bg-blue-600'
-                              : 'border-b-2 border-[#1E3A5F]/45 bg-blue-50/80 text-[#1E3A5F] hover:bg-blue-100 dark:border-blue-400/50 dark:bg-blue-950/60 dark:text-blue-300'
+                              ? 'bg-[var(--brand-primary)] text-white'
+                              : 'border-b-2 border-[var(--brand-ink)]/45 bg-[var(--brand-soft)] text-[var(--brand-ink)] hover:opacity-90'
                           }`}
                         >
                           {tok.text}
@@ -847,7 +878,7 @@ export function StoryReaderPanel({
                       );
                     }
 
-                    // Cloze inline input (16px on mobile, non-leaking aria-label)
+                    // Cloze inline input (non-leaking aria-label, unambiguous letter count placeholder)
                     const result = clozeCheck?.results[blankKey];
                     const value = clozeInputs[blankKey] ?? '';
                     const widthCh = Math.min(18, Math.max(8, tok.text.length + 2));
@@ -881,7 +912,7 @@ export function StoryReaderPanel({
                           placeholder={
                             hintLevels[blankKey]
                               ? `${tok.text[0]}...`
-                              : `${tok.text.length}字`
+                              : `${tok.text.length}字母`
                           }
                           style={{ width: `${widthCh}ch`, maxWidth: '100%' }}
                           className={`inline-block min-h-[36px] rounded-lg border px-2 py-1 font-sans text-base font-semibold transition-colors focus:outline-none sm:text-sm ${
@@ -890,8 +921,8 @@ export function StoryReaderPanel({
                                 ? 'border-emerald-400 bg-emerald-50 text-emerald-900 dark:border-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-200'
                                 : 'border-rose-400 bg-rose-50 text-rose-900 dark:border-rose-600 dark:bg-rose-950/60 dark:text-rose-200'
                               : activeBlankKey === blankKey
-                                ? 'border-[#1E3A5F] bg-blue-50/40 text-stone-900 ring-1 ring-[#1E3A5F]/30 dark:border-blue-400 dark:bg-slate-800 dark:text-slate-100'
-                                : 'border-stone-300 bg-[#F7F5F0] text-stone-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
+                                ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--ink-primary)] ring-1 ring-[var(--brand-primary)]/30'
+                                : 'border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
                           }`}
                         />
                         {result && !result.isCorrect && (
@@ -905,7 +936,7 @@ export function StoryReaderPanel({
                 </p>
 
                 {!isClozeMode && showTranslation && activeEntry.payload.translation?.[pIdx] && (
-                  <p className="rounded-lg bg-stone-50 px-3 py-2 text-xs leading-relaxed text-stone-600 dark:bg-slate-800/50 dark:text-slate-400">
+                  <p className="rounded-lg bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
                     {activeEntry.payload.translation[pIdx]}
                   </p>
                 )}
@@ -917,11 +948,11 @@ export function StoryReaderPanel({
           {!isClozeMode &&
             activeEntry.payload.translation &&
             activeEntry.payload.translation.length > 0 && (
-              <div className="border-t border-stone-200/80 pt-3 dark:border-slate-700/80">
+              <div className="border-t border-[var(--border-hairline)] pt-3">
                 <button
                   type="button"
                   onClick={() => setShowTranslation((v) => !v)}
-                  className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
                 >
                   {showTranslation ? (
                     <>
@@ -940,14 +971,14 @@ export function StoryReaderPanel({
 
           {/* Cloze Action & Result Bar */}
           {isClozeMode && (
-            <div className="space-y-3 border-t border-stone-200/80 pt-3 dark:border-slate-700/80">
+            <div className="space-y-3 border-t border-[var(--border-hairline)] pt-3">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   data-testid="btn-check-cloze"
                   onClick={() => void handleCheckCloze()}
                   disabled={Boolean(clozeCheck)}
-                  className="inline-flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] disabled:opacity-60 dark:bg-blue-700 dark:hover:bg-blue-600"
+                  className="inline-flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-60"
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <span>{clozeCheck ? '已核对本次答案' : '核对答案'}</span>
@@ -956,7 +987,7 @@ export function StoryReaderPanel({
                 <button
                   type="button"
                   onClick={handleResetCloze}
-                  className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                  className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
                 >
                   <RotateCcw className="h-4 w-4 shrink-0" />
                   <span>清空重填</span>
@@ -975,14 +1006,14 @@ export function StoryReaderPanel({
               {clozeCheck && (
                 <div
                   data-testid="cloze-score-summary"
-                  className="space-y-2.5 rounded-xl border border-stone-200 bg-[#F7F5F0] p-3 text-xs dark:border-slate-700 dark:bg-slate-800/70"
+                  className="space-y-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-stone-900 dark:text-slate-100">
+                    <span className="font-bold text-[var(--ink-primary)]">
                       挖空得分：{clozeCheck.correct} / {clozeCheck.total}（
                       {Math.round((clozeCheck.correct / Math.max(1, clozeCheck.total)) * 100)}%）
                     </span>
-                    <span className="text-stone-500 dark:text-slate-400">
+                    <span className="text-[var(--ink-muted)]">
                       {clozeCheck.wrongWordIds.length === 0
                         ? '全部准确命中！'
                         : `${clozeCheck.wrongWordIds.length} 个词条待巩固`}
@@ -1012,14 +1043,14 @@ export function StoryReaderPanel({
           )}
         </article>
       ) : (
-        <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center dark:border-slate-700 dark:bg-[#1B1F23]">
-          <BookOpen className="mx-auto mb-2 h-6 w-6 text-stone-400 dark:text-slate-500" />
-          <p className="text-sm font-semibold text-stone-800 dark:text-slate-200">
+        <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card)] p-6 text-center">
+          <BookOpen className="mx-auto mb-2 h-6 w-6 text-[var(--ink-muted)]" />
+          <p className="text-sm font-semibold text-[var(--ink-primary)]">
             {mode === 'global_story'
               ? `当前已学章节组合（Ch.${effectiveGlobalChapters.join('·')}）暂无缓存全局故事`
               : '当前章节与模式暂无本地缓存故事'}
           </p>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-stone-500 dark:text-slate-400">
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-[var(--ink-muted)]">
             可点击上方「AI 生成」立即基于词表创作，或先体验内置离线精校示范。
           </p>
           <div className="mt-3.5 flex flex-wrap justify-center gap-2">
@@ -1028,7 +1059,7 @@ export function StoryReaderPanel({
                 type="button"
                 data-testid="btn-global-story-demo"
                 onClick={() => setUseDemoGlobal(true)}
-                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
               >
                 <Sparkles className="h-4 w-4 shrink-0" />
                 <span>一键体验 Ch.1–2 全局示范</span>
@@ -1042,7 +1073,7 @@ export function StoryReaderPanel({
                     setSelectedChapter(1);
                     setMode('chapter_story');
                   }}
-                  className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+                  className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
                 >
                   <Sparkles className="h-4 w-4 shrink-0" />
                   <span>一键体验 Ch.1 精校示范</span>
@@ -1053,21 +1084,23 @@ export function StoryReaderPanel({
         </div>
       )}
 
-      {/* Fixed Bottom-Sheet Word Lookup Popover */}
+      {/* Fixed Bottom-Sheet Word Lookup Popover — strictly locked to layoutMode frame width */}
       {selectedWord && !isClozeMode && (
         <div
           role="dialog"
           aria-label={`${selectedWord.word} 速查卡片`}
-          className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom,0px))] z-40 mx-auto max-w-[480px] px-3 sm:max-w-2xl"
+          className={`fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom,0px))] z-40 mx-auto px-3 ${
+            layoutMode === 'wide' ? 'max-w-2xl' : 'max-w-[480px]'
+          }`}
         >
           <div
             data-testid="story-word-popover"
-            className="max-h-[58dvh] overflow-y-auto rounded-2xl border border-[#1E3A5F]/25 bg-white/98 p-4 shadow-2xl backdrop-blur-md dark:border-blue-500/40 dark:bg-[#1B1F23]/98"
+            className="max-h-[58dvh] overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-card)]/98 p-4 shadow-2xl backdrop-blur-md"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <h4 className="font-oxford text-xl font-bold text-stone-900 dark:text-slate-100">
+                  <h4 className="font-oxford text-xl font-bold text-[var(--ink-primary)]">
                     {selectedWord.word}
                   </h4>
                   {selectedWord.pos.map((tag) => (
@@ -1075,7 +1108,7 @@ export function StoryReaderPanel({
                   ))}
                 </div>
                 {(selectedWord.phonetics.uk || selectedWord.phonetics.us) && (
-                  <p className="mt-0.5 font-mono text-xs text-stone-500 dark:text-slate-400">
+                  <p className="mt-0.5 font-mono text-xs text-[var(--ink-muted)]">
                     {selectedWord.phonetics.uk && `UK ${selectedWord.phonetics.uk}`}
                     {selectedWord.phonetics.uk && selectedWord.phonetics.us && ' · '}
                     {selectedWord.phonetics.us && `US ${selectedWord.phonetics.us}`}
@@ -1087,7 +1120,7 @@ export function StoryReaderPanel({
                 type="button"
                 onClick={() => setSelectedWordId(null)}
                 aria-label="关闭单词速查卡片"
-                className="inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-xl text-stone-500 hover:bg-stone-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                className="inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1100,8 +1133,8 @@ export function StoryReaderPanel({
                 onClick={() => void handlePlayWord(selectedWord.word, 'uk')}
                 className={`inline-flex min-h-[40px] touch-manipulation items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold ${
                   defaultAccent === 'uk'
-                    ? 'border-[#1E3A5F] bg-blue-50 text-[#1E3A5F] dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-200'
-                    : 'border-stone-200 bg-stone-50 text-stone-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
                 }`}
               >
                 <Volume2 className="h-3.5 w-3.5" />
@@ -1112,8 +1145,8 @@ export function StoryReaderPanel({
                 onClick={() => void handlePlayWord(selectedWord.word, 'us')}
                 className={`inline-flex min-h-[40px] touch-manipulation items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold ${
                   defaultAccent === 'us'
-                    ? 'border-[#1E3A5F] bg-blue-50 text-[#1E3A5F] dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-200'
-                    : 'border-stone-200 bg-stone-50 text-stone-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
                 }`}
               >
                 <Volume2 className="h-3.5 w-3.5" />
@@ -1127,7 +1160,7 @@ export function StoryReaderPanel({
                 className={`ml-auto inline-flex min-h-[40px] touch-manipulation items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
                   selectedWord.inWordbook
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200'
-                    : 'border-[#1E3A5F] bg-[#1E3A5F] text-white hover:bg-[#162d4a] dark:border-blue-600 dark:bg-blue-700'
+                    : 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-hover)]'
                 }`}
               >
                 {selectedWord.inWordbook ? (
@@ -1145,7 +1178,7 @@ export function StoryReaderPanel({
             </div>
 
             {audioSourceNote && (
-              <p className="mt-1.5 text-[11px] text-stone-500 dark:text-slate-400">
+              <p className="mt-1.5 text-[11px] text-[var(--ink-muted)]">
                 {audioSourceNote}
               </p>
             )}
@@ -1155,15 +1188,15 @@ export function StoryReaderPanel({
               {selectedWord.posMeanings.map((pm, idx) => (
                 <div
                   key={`${pm.pos}-${idx}`}
-                  className="rounded-xl bg-[#F7F5F0] px-3 py-2 text-xs dark:bg-slate-800/70"
+                  className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-xs"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <PosBadge pos={pm.pos} size="xs" />
-                    <span className="font-semibold text-stone-900 dark:text-slate-100">
+                    <span className="font-semibold text-[var(--ink-primary)]">
                       {pm.meaning}
                     </span>
                     {pm.pattern && (
-                      <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-900 break-words ring-1 ring-amber-300/80 dark:bg-slate-900 dark:text-amber-300 dark:ring-amber-700/70">
+                      <span className="rounded bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-900 break-words ring-1 ring-amber-300/80 dark:text-amber-300 dark:ring-amber-700/70">
                         {pm.pattern}
                       </span>
                     )}
@@ -1175,7 +1208,7 @@ export function StoryReaderPanel({
             {/* V1 Two-Stage Wordbook Secondary Tagging: ONLY show forgot/fuzzy/known when already in wordbook! */}
             {selectedWord.inWordbook && (
               <div className="mt-3 space-y-1.5">
-                <p className="text-[11px] font-medium text-stone-500 dark:text-slate-400">
+                <p className="text-[11px] font-medium text-[var(--ink-muted)]">
                   生词本二次复习打标：
                 </p>
                 <div className="grid grid-cols-3 gap-2">

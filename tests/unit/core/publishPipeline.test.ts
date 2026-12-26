@@ -9,19 +9,31 @@ import {
 } from '../../../src/db';
 import {
   ADMIN_PIPELINE_DISABLED_ERROR,
+  PIPELINE_HEADER_NAME,
+  PIPELINE_HEADER_VALUE,
   buildDefaultWordAttributes,
   buildLetterStructureHeuristic,
   buildVerifyWordResponse,
+  checkExistingWordConflict,
   computeVerificationConsensus,
   createAdminDraftWord,
   deleteAdminDraft,
   estimateFrequencyFromDatamuse,
+  isPlaceholderMeaning,
   listAdminDrafts,
   publishDraftToLexicon,
   saveAdminDraft,
   searchGithubCandidates,
   verifyWordMultiSource,
 } from '../../../src/core/publishPipeline';
+import {
+  createAdminMiddleware,
+  extractCandidateWordsFromText,
+  extractIpaFromText,
+  extractWordsFromLexiconFile,
+  type MiddlewareReq,
+  type MiddlewareRes,
+} from '../../../server/publishPipelinePlugin';
 import type { AdminPipelineConfig, VerificationSourceResult } from '../../../src/types';
 
 let testDb: OpenDictDB;
@@ -321,12 +333,288 @@ describe('Admin draft CRUD & 20-word chapter publishing', () => {
     expect(await testDb.draftWords.get(secondDraft.id)).toBeUndefined();
   });
 
-  it('rejects publishing a draft with missing POS or empty meaning', async () => {
+  it('rejects publishing a draft with missing POS, empty meaning, or placeholder meaning', async () => {
+    expect(isPlaceholderMeaning('')).toBe(true);
+    expect(isPlaceholderMeaning('待补全中文释义')).toBe(true);
+    expect(isPlaceholderMeaning('待补全中文释义（to make better）')).toBe(true);
+    expect(isPlaceholderMeaning('待补全')).toBe(true);
+    expect(isPlaceholderMeaning('改善，缓解')).toBe(false);
+
     const incomplete = createAdminDraftWord({ word: 'nuance' });
     incomplete.attributes.pos = [];
     incomplete.attributes.posMeanings = [];
     await saveAdminDraft(incomplete, testDb);
 
-    await expect(publishDraftToLexicon(incomplete.id, testDb)).rejects.toThrow(/缺少词性标注/);
+    await expect(publishDraftToLexicon(incomplete.id, { database: testDb })).rejects.toThrow(
+      /缺少词性标注/,
+    );
+
+    const placeholderDraft = createAdminDraftWord({ word: 'nuance' });
+    // Default scaffold fills '待补全中文释义'
+    await saveAdminDraft(placeholderDraft, testDb);
+    await expect(publishDraftToLexicon(placeholderDraft.id, { database: testDb })).rejects.toThrow(
+      /待补全/,
+    );
+  });
+
+  it('prevents silent overwrite of existing lexicon words unless overwriteExisting is true', async () => {
+    await ensureSeedData(testDb);
+    const originalAlleviate = (await testDb.words.get('alleviate'))!;
+
+    const conflict = await checkExistingWordConflict('Alleviate', testDb);
+    expect(conflict.exists).toBe(true);
+    expect(conflict.chapter).toBe(1);
+    expect(conflict.orderInChapter).toBe(originalAlleviate.orderInChapter);
+
+    const draft = createAdminDraftWord({ word: 'alleviate' });
+    draft.attributes.pos = ['vt.'];
+    draft.attributes.posMeanings = [{ pos: 'vt.', meaning: '减轻，缓和（新精校释义）' }];
+    draft.attributes.aiExplanation = '覆盖后的新 AI 释义';
+    await saveAdminDraft(draft, testDb);
+
+    // Without overwriteExisting -> throws structured WORD_EXISTS error and preserves existing word
+    await expect(publishDraftToLexicon(draft.id, { database: testDb })).rejects.toThrow(
+      /^WORD_EXISTS:/,
+    );
+    const untouched = (await testDb.words.get('alleviate'))!;
+    expect(untouched.aiExplanation).toBe(originalAlleviate.aiExplanation);
+
+    // With explicit overwriteExisting: true -> updates cleanly in original chapter slot
+    const overwritten = await publishDraftToLexicon(draft.id, {
+      database: testDb,
+      overwriteExisting: true,
+    });
+    expect(overwritten.chapter).toBe(originalAlleviate.chapter);
+    expect(overwritten.orderInChapter).toBe(originalAlleviate.orderInChapter);
+    expect(overwritten.aiExplanation).toBe('覆盖后的新 AI 释义');
+  });
+});
+
+describe('Admin server security guard, junk-free extraction & Wiktionary IPA fallback', () => {
+  async function invokeMiddleware(
+    middleware: ReturnType<typeof createAdminMiddleware>,
+    req: MiddlewareReq,
+  ): Promise<{ status: number; body: Record<string, unknown>; nextCalled: boolean }> {
+    return new Promise((resolve) => {
+      let nextCalled = false;
+      const res: MiddlewareRes = {
+        statusCode: 200,
+        setHeader() {},
+        end(chunk?: string) {
+          resolve({
+            status: res.statusCode,
+            body: chunk ? (JSON.parse(chunk) as Record<string, unknown>) : {},
+            nextCalled,
+          });
+        },
+      };
+      middleware(req, res, () => {
+        nextCalled = true;
+        resolve({ status: 200, body: {}, nextCalled: true });
+      });
+    });
+  }
+
+  it('returns HTTP 403 when X-OpenDict-Pipeline: enabled header is missing on admin endpoints', async () => {
+    const fetchMock = vi.fn();
+    const middleware = createAdminMiddleware(fetchMock as unknown as typeof fetch);
+
+    const r1 = await invokeMiddleware(middleware, {
+      method: 'GET',
+      url: '/api/admin/github-search?q=ielts',
+      headers: {},
+    });
+    expect(r1.status).toBe(403);
+    expect(String(r1.body.error)).toContain('X-OpenDict-Pipeline');
+
+    const r2 = await invokeMiddleware(middleware, {
+      method: 'GET',
+      url: '/api/admin/verify-word?word=ameliorate',
+      headers: { 'x-opendict-pipeline': 'disabled' },
+    });
+    expect(r2.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('strictly validates ?word= and caps ?q= length to 120 chars', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('api.github.com/search/repositories')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+    const middleware = createAdminMiddleware(fetchMock as unknown as typeof fetch);
+
+    const invalidWord = await invokeMiddleware(middleware, {
+      method: 'GET',
+      url: '/api/admin/verify-word?word=../../etc/passwd',
+      headers: { 'X-OpenDict-Pipeline': 'enabled' },
+    });
+    expect(invalidWord.status).toBe(400);
+
+    const longQuery = 'a'.repeat(200);
+    const searchRes = await invokeMiddleware(middleware, {
+      method: 'GET',
+      url: `/api/admin/github-search?q=${longQuery}`,
+      headers: { 'X-OpenDict-Pipeline': 'enabled' },
+    });
+    expect(searchRes.status).toBe(200);
+    expect(String(searchRes.body.query).length).toBeLessThanOrEqual(120);
+  });
+
+  it('strips badges, HTML, URLs, code blocks, and GitHub stopwords when extracting README & lexicon candidates', () => {
+    const noisyReadme = `
+      <p align="center">
+        <img src="https://img.shields.io/github/actions/workflow/status/user/repo/ci.svg" width="120" height="40" />
+      </p>
+      ![Build Status](https://shields.io/badge/license-MIT-green.svg)
+      Welcome to our contribution guidelines! Visit https://youtube.com/watch?v=123 and assets/logo.png.
+      \`\`\`json
+      { "dependencies": "typescript", "scripts": "vitest" }
+      \`\`\`
+      Inline code \`npm install --save-dev\`.
+      Core academic words: Ameliorate, ubiquitous, paradigm, corroborate, ephemeral, pragmatic.
+    `;
+
+    const extracted = extractCandidateWordsFromText(noisyReadme, 12);
+    expect(extracted).toContain('ameliorate');
+    expect(extracted).toContain('ubiquitous');
+    expect(extracted).toContain('paradigm');
+    expect(extracted).toContain('corroborate');
+    expect(extracted).toContain('ephemeral');
+    expect(extracted).toContain('pragmatic');
+
+    const junkWords = [
+      'shields',
+      'center',
+      'assets',
+      'youtube',
+      'actions',
+      'guidelines',
+      'contribution',
+      'welcome',
+      'readme',
+      'license',
+      'github',
+      'install',
+      'typescript',
+      'vitest',
+      'width',
+      'height',
+    ];
+    for (const junk of junkWords) {
+      expect(extracted).not.toContain(junk);
+    }
+
+    const csvWords = extractWordsFromLexiconFile(
+      'word,meaning\nameliorate,改善\nmeticulous,一丝不苟的\nresilient,有韧性的\n',
+      'ielts-core.csv',
+    );
+    expect(csvWords).toEqual(['ameliorate', 'meticulous', 'resilient']);
+  });
+
+  it('sends X-OpenDict-Pipeline: enabled header and avoids hardcoded fake candidates in static fallback', async () => {
+    const onConfig: AdminPipelineConfig = {
+      enabled: true,
+      githubQuery: 'ielts vocabulary',
+      autoEnrichWithAi: false,
+    };
+
+    let sawHeaderValue: string | undefined;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/admin/github-search')) {
+        const hdrs = (init?.headers ?? {}) as Record<string, string>;
+        sawHeaderValue = hdrs[PIPELINE_HEADER_NAME];
+        return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain' } });
+      }
+      if (url.includes('api.github.com/search/repositories')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                full_name: 'demo/empty-ielts',
+                description: 'Empty demo repo',
+                html_url: 'https://github.com/demo/empty-ielts',
+                stargazers_count: 10,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/readme')) {
+        return new Response(
+          '![badge](https://img.shields.io/badge/github-actions-blue.svg)\nWelcome to README license guidelines.',
+          { status: 200, headers: { 'content-type': 'text/plain' } },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const result = await searchGithubCandidates('ielts vocabulary', onConfig, {
+      fetchImpl: mockFetch,
+    });
+    expect(sawHeaderValue).toBe(PIPELINE_HEADER_VALUE);
+    expect(result.repos).toHaveLength(1);
+    // Must NOT fabricate hardcoded fake candidates when repo has no real vocabulary words
+    expect(result.candidates).toEqual([]);
+    expect(result.warning).toBeTruthy();
+  });
+
+  it('extracts UK/US IPA from Wiktionary fallback when Free Dictionary fails (403/429/404)', async () => {
+    const parsedIpa = extractIpaFromText(
+      '<li>(UK, RP) <span class="IPA">/əˈmiː.li.ə.ɹeɪt/</span></li><li>(US, GA) <span class="IPA">/əˈmiːl.jə.ɹeɪt/</span></li>',
+    );
+    expect(parsedIpa.ukPhonetic).toBe('/əˈmiː.li.ə.ɹeɪt/');
+    expect(parsedIpa.usPhonetic).toBe('/əˈmiːl.jə.ɹeɪt/');
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('dictionaryapi.dev')) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      if (url.includes('wiktionary.org/api/rest_v1/page/definition/')) {
+        return new Response(
+          JSON.stringify({
+            en: [
+              {
+                partOfSpeech: 'Verb',
+                definitions: [{ definition: 'To make better.' }],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('wiktionary.org/api/rest_v1/page/html/')) {
+        return new Response(
+          '<section><ul><li>UK <span class="IPA">/əˈmiː.li.ə.ɹeɪt/</span></li><li>US <span class="IPA">/əˈmiːl.jə.ɹeɪt/</span></li></ul></section>',
+          { status: 200, headers: { 'content-type': 'text/html' } },
+        );
+      }
+      if (url.includes('datamuse.com')) {
+        return new Response(
+          JSON.stringify([{ word: 'ameliorate', tags: ['v', 'f:2.5'], defs: ['v\timprove'] }]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const middleware = createAdminMiddleware(fetchMock as unknown as typeof fetch);
+    const verifyRes = await invokeMiddleware(middleware, {
+      method: 'GET',
+      url: '/api/admin/verify-word?word=ameliorate',
+      headers: { 'X-OpenDict-Pipeline': 'enabled' },
+    });
+    expect(verifyRes.status).toBe(200);
+    const merged = verifyRes.body.merged as { ukPhonetic?: string; usPhonetic?: string };
+    expect(merged.ukPhonetic).toBe('/əˈmiː.li.ə.ɹeɪt/');
+    expect(merged.usPhonetic).toBe('/əˈmiːl.jə.ɹeɪt/');
   });
 });

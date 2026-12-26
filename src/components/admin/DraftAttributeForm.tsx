@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Plus,
   Save,
@@ -27,6 +28,12 @@ import { buildLetterStructureHeuristic } from '../../core/publishPipeline';
 import { playWordAudio } from '../../core/audio';
 import { PosBadge } from '../word/PosBadge';
 
+export interface OverwriteConfirmState {
+  word: string;
+  chapter: number;
+  orderInChapter: number;
+}
+
 export interface DraftAttributeFormProps {
   attributes: AdminDraftWordAttributes;
   onChange: (next: AdminDraftWordAttributes) => void;
@@ -36,6 +43,9 @@ export interface DraftAttributeFormProps {
   aiError?: { message: string; hint?: string } | null;
   onSaveDraft?: () => Promise<void> | void;
   onPublish?: () => Promise<void> | void;
+  overwriteConfirm?: OverwriteConfirmState | null;
+  onConfirmOverwrite?: () => Promise<void> | void;
+  onCancelOverwrite?: () => void;
   isSaving?: boolean;
   isPublishing?: boolean;
   mode?: 'draft' | 'published_edit';
@@ -53,6 +63,9 @@ export function DraftAttributeForm({
   aiError,
   onSaveDraft,
   onPublish,
+  overwriteConfirm,
+  onConfirmOverwrite,
+  onCancelOverwrite,
   isSaving = false,
   isPublishing = false,
   mode = 'draft',
@@ -74,7 +87,7 @@ export function DraftAttributeForm({
       ? attributes.pos.filter((p) => p !== tag)
       : [...attributes.pos, tag];
 
-    let nextMeanings = [...attributes.posMeanings];
+    const nextMeanings = [...attributes.posMeanings];
     if (!exists && !nextMeanings.some((m) => m.pos === tag)) {
       nextMeanings.push({ pos: tag, meaning: '' });
     }
@@ -189,14 +202,14 @@ export function DraftAttributeForm({
   return (
     <div className="min-w-0 space-y-4">
       {/* Header + AI Enrich action */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 pb-3 dark:border-slate-700/80">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
         <div>
-          <h3 className="text-sm font-bold text-stone-900 dark:text-slate-100">
+          <h3 className="text-sm font-bold text-[var(--ink-primary)]">
             {mode === 'published_edit'
               ? `编辑已发布词条：${attributes.word}`
               : '第 3 步 · 完善 9 项标准单词属性'}
           </h3>
-          <p className="mt-0.5 text-[11px] text-stone-500 dark:text-slate-400">
+          <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
             字母组成 · 美英音标 · 词性 · 词频 · 释义 · 高频词组 · 例句用法 · 词性派生 · AI 释义
           </p>
         </div>
@@ -207,7 +220,7 @@ export function DraftAttributeForm({
             data-testid="btn-admin-ai-enrich"
             onClick={() => void onEnrichWithAi()}
             disabled={isEnrichingAi || !attributes.word.trim()}
-            className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 text-xs font-semibold text-[#1E3A5F] transition-colors hover:bg-blue-100 disabled:opacity-50 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-200"
+            className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--brand-soft)] px-3.5 text-xs font-semibold text-[var(--brand-ink)] transition-colors hover:opacity-90 disabled:opacity-50"
           >
             <Sparkles className={`h-4 w-4 shrink-0 ${isEnrichingAi ? 'animate-spin' : ''}`} />
             <span>{isEnrichingAi ? 'AI 补全中...' : 'AI 一键补全缺失属性'}</span>
@@ -244,7 +257,7 @@ export function DraftAttributeForm({
         <div>
           <label
             htmlFor="attr-word"
-            className="mb-1 block text-xs font-semibold text-stone-700 dark:text-slate-300"
+            className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]"
           >
             1. 英文单词 <span className="text-rose-600">*</span>
           </label>
@@ -267,7 +280,7 @@ export function DraftAttributeForm({
               });
             }}
             placeholder="例如：ameliorate"
-            className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-white px-3 font-mono text-base font-semibold text-stone-900 focus:border-[#1E3A5F] focus:outline-none read-only:bg-stone-100 sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:read-only:bg-slate-800"
+            className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 font-mono text-base font-semibold text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none read-only:bg-[var(--bg-subtle)] sm:text-sm"
           />
         </div>
 
@@ -275,7 +288,7 @@ export function DraftAttributeForm({
           <div className="mb-1 flex items-center justify-between gap-2">
             <label
               htmlFor="attr-letter-structure"
-              className="text-xs font-semibold text-stone-700 dark:text-slate-300"
+              className="text-xs font-semibold text-[var(--ink-secondary)]"
             >
               1b. 单词字母组成 / 音节构词
             </label>
@@ -284,7 +297,7 @@ export function DraftAttributeForm({
               onClick={() =>
                 updateField('letterStructure', buildLetterStructureHeuristic(attributes.word))
               }
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1E3A5F] hover:underline dark:text-blue-400"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand-ink)] hover:underline"
             >
               <Wand2 className="h-3 w-3" />
               <span>自动拆解</span>
@@ -296,8 +309,8 @@ export function DraftAttributeForm({
             type="text"
             value={attributes.letterStructure}
             onChange={(e) => updateField('letterStructure', e.target.value)}
-            placeholder="例如：a · me · lio · rate (ad- + melior 更好 + -ate)"
-            className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-white px-3 text-base text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            placeholder="例如：a · me · lio · rate (ad- + melior + -ate)"
+            className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
           />
         </div>
       </div>
@@ -308,7 +321,7 @@ export function DraftAttributeForm({
           <div className="mb-1 flex items-center justify-between">
             <label
               htmlFor="attr-phonetic-uk"
-              className="text-xs font-semibold text-stone-700 dark:text-slate-300"
+              className="text-xs font-semibold text-[var(--ink-secondary)]"
             >
               2. 英式音标 (UK)
             </label>
@@ -316,7 +329,7 @@ export function DraftAttributeForm({
               <button
                 type="button"
                 onClick={() => void playWordAudio(attributes.word, 'uk')}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1E3A5F] hover:underline dark:text-blue-400"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--brand-ink)] hover:underline"
               >
                 <Volume2 className="h-3.5 w-3.5" />
                 <span>试听英音</span>
@@ -331,8 +344,8 @@ export function DraftAttributeForm({
             onChange={(e) =>
               updateField('phonetics', { ...attributes.phonetics, uk: e.target.value })
             }
-            placeholder="/əˈmiːliəreɪt/"
-            className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-white px-3 font-mono text-base text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            placeholder="例如 /.../（多源未命中时请补充）"
+            className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 font-mono text-base text-[var(--ink-primary)] placeholder:font-sans placeholder:text-xs placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
           />
         </div>
 
@@ -340,7 +353,7 @@ export function DraftAttributeForm({
           <div className="mb-1 flex items-center justify-between">
             <label
               htmlFor="attr-phonetic-us"
-              className="text-xs font-semibold text-stone-700 dark:text-slate-300"
+              className="text-xs font-semibold text-[var(--ink-secondary)]"
             >
               2b. 美式音标 (US)
             </label>
@@ -348,7 +361,7 @@ export function DraftAttributeForm({
               <button
                 type="button"
                 onClick={() => void playWordAudio(attributes.word, 'us')}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1E3A5F] hover:underline dark:text-blue-400"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--brand-ink)] hover:underline"
               >
                 <Volume2 className="h-3.5 w-3.5" />
                 <span>试听美音</span>
@@ -363,15 +376,15 @@ export function DraftAttributeForm({
             onChange={(e) =>
               updateField('phonetics', { ...attributes.phonetics, us: e.target.value })
             }
-            placeholder="/əˈmiːljəreɪt/"
-            className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-white px-3 font-mono text-base text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            placeholder="例如 /.../（多源未命中时请补充）"
+            className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 font-mono text-base text-[var(--ink-primary)] placeholder:font-sans placeholder:text-xs placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
           />
         </div>
       </div>
 
       {/* 3. POS Tags */}
       <div>
-        <p className="mb-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300">
+        <p className="mb-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
           3. 词性标签 <span className="text-rose-600">*</span>
         </p>
         <div className="flex flex-wrap gap-1.5">
@@ -385,8 +398,8 @@ export function DraftAttributeForm({
                 onClick={() => togglePos(tag)}
                 className={`min-h-[38px] touch-manipulation rounded-lg border px-2.5 text-xs font-semibold transition-all ${
                   selected
-                    ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white dark:border-blue-500 dark:bg-blue-700'
-                    : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)]'
                 }`}
               >
                 {tag}
@@ -399,7 +412,7 @@ export function DraftAttributeForm({
       {/* 4. Frequency (Low / Medium / High) + Topics */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <p className="mb-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300">
+          <p className="mb-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
             4. 词频等级（低 / 中 / 高）
           </p>
           <div className="grid grid-cols-3 gap-1.5">
@@ -416,9 +429,9 @@ export function DraftAttributeForm({
                       ? freq === 'high'
                         ? 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200'
                         : freq === 'medium'
-                          ? 'border-[#1E3A5F] bg-blue-50 text-[#1E3A5F] dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-200'
-                          : 'border-stone-400 bg-stone-200/80 text-stone-900 dark:border-slate-500 dark:bg-slate-700 dark:text-slate-100'
-                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400'
+                          ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                          : 'border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
                   }`}
                 >
                   {WORD_FREQUENCY_LABELS[freq]}
@@ -429,7 +442,7 @@ export function DraftAttributeForm({
         </div>
 
         <div>
-          <p className="mb-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300">
+          <p className="mb-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
             所属雅思主题
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -442,8 +455,8 @@ export function DraftAttributeForm({
                   onClick={() => toggleTopic(topic)}
                   className={`min-h-[34px] touch-manipulation rounded-lg border px-2 text-[11px] font-medium transition-colors ${
                     selected
-                      ? 'border-[#1E3A5F] bg-blue-50 text-[#1E3A5F] dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-200'
-                      : 'border-stone-200 bg-stone-50 text-stone-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                      ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
                   }`}
                 >
                   {TOPIC_LABELS[topic]}
@@ -455,15 +468,15 @@ export function DraftAttributeForm({
       </div>
 
       {/* 5. POS Meanings */}
-      <div className="space-y-2 rounded-xl border border-stone-200/90 bg-stone-50/60 p-3 dark:border-slate-700/80 dark:bg-slate-800/40">
+      <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-stone-800 dark:text-slate-200">
+          <p className="text-xs font-semibold text-[var(--ink-primary)]">
             5. 分词性释义与用法结构 <span className="text-rose-600">*</span>
           </p>
           <button
             type="button"
             onClick={addPosMeaning}
-            className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>添加释义</span>
@@ -474,14 +487,14 @@ export function DraftAttributeForm({
           {attributes.posMeanings.map((pm, idx) => (
             <div
               key={idx}
-              className="space-y-2 rounded-xl border border-stone-200/80 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900"
+              className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-2.5"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   aria-label={`释义 ${idx + 1} 词性`}
                   value={pm.pos}
                   onChange={(e) => updatePosMeaning(idx, { pos: e.target.value as PosTag })}
-                  className="min-h-[40px] rounded-lg border border-stone-200 bg-stone-50 px-2 font-mono text-base font-semibold text-stone-900 sm:text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="min-h-[40px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 font-mono text-[13px] font-semibold text-[var(--ink-primary)]"
                 >
                   {ALL_POS_TAGS.map((tag) => (
                     <option key={tag} value={tag}>
@@ -496,14 +509,14 @@ export function DraftAttributeForm({
                   value={pm.meaning}
                   onChange={(e) => updatePosMeaning(idx, { meaning: e.target.value })}
                   placeholder="中文精准释义（如：改善；缓和）"
-                  className="min-h-[40px] min-w-[160px] flex-1 rounded-lg border border-stone-200 bg-white px-2.5 text-base text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="min-h-[40px] min-w-[160px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
                 />
                 {attributes.posMeanings.length > 1 && (
                   <button
                     type="button"
                     onClick={() => removePosMeaning(idx)}
                     aria-label="删除该条释义"
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -516,14 +529,14 @@ export function DraftAttributeForm({
                   value={pm.pattern ?? ''}
                   onChange={(e) => updatePosMeaning(idx, { pattern: e.target.value })}
                   placeholder="搭配结构（如：vt. + sth. / vi. + with）"
-                  className="min-h-[40px] w-full rounded-lg border border-stone-200 bg-stone-50/70 px-2.5 font-mono text-base text-stone-800 sm:text-xs dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+                  className="min-h-[40px] w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 font-mono text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] sm:text-xs"
                 />
                 <input
                   type="text"
                   value={pm.englishDef ?? ''}
                   onChange={(e) => updatePosMeaning(idx, { englishDef: e.target.value })}
                   placeholder="英文释义（可选，用于反推练习）"
-                  className="min-h-[40px] w-full rounded-lg border border-stone-200 bg-stone-50/70 px-2.5 text-base text-stone-800 sm:text-xs dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+                  className="min-h-[40px] w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] sm:text-xs"
                 />
               </div>
             </div>
@@ -532,15 +545,15 @@ export function DraftAttributeForm({
       </div>
 
       {/* 6. High-Frequency Collocations */}
-      <div className="space-y-2 rounded-xl border border-stone-200/90 bg-stone-50/60 p-3 dark:border-slate-700/80 dark:bg-slate-800/40">
+      <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-stone-800 dark:text-slate-200">
+          <p className="text-xs font-semibold text-[var(--ink-primary)]">
             6. 高频词组搭配（{attributes.collocations.length}）
           </p>
           <button
             type="button"
             onClick={addCollocation}
-            className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>添加词组</span>
@@ -548,7 +561,7 @@ export function DraftAttributeForm({
         </div>
 
         {attributes.collocations.length === 0 ? (
-          <p className="text-xs text-stone-500 dark:text-slate-400">
+          <p className="text-xs text-[var(--ink-muted)]">
             暂无高频词组，可手动添加或点击上方「AI 一键补全」。
           </p>
         ) : (
@@ -560,20 +573,20 @@ export function DraftAttributeForm({
                   value={col.phrase}
                   onChange={(e) => updateCollocation(idx, { phrase: e.target.value })}
                   placeholder="英文搭配（如：ameliorate living conditions）"
-                  className="min-h-[40px] min-w-[160px] flex-1 rounded-lg border border-stone-200 bg-white px-2.5 text-base text-stone-900 sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="min-h-[40px] min-w-[160px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] sm:text-sm"
                 />
                 <input
                   type="text"
                   value={col.meaning}
                   onChange={(e) => updateCollocation(idx, { meaning: e.target.value })}
                   placeholder="中文含义"
-                  className="min-h-[40px] min-w-[140px] flex-1 rounded-lg border border-stone-200 bg-white px-2.5 text-base text-stone-900 sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="min-h-[40px] min-w-[140px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] sm:text-sm"
                 />
                 <button
                   type="button"
                   onClick={() => removeCollocation(idx)}
                   aria-label="删除词组"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -584,15 +597,15 @@ export function DraftAttributeForm({
       </div>
 
       {/* 7. Examples */}
-      <div className="space-y-2 rounded-xl border border-stone-200/90 bg-stone-50/60 p-3 dark:border-slate-700/80 dark:bg-slate-800/40">
+      <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-stone-800 dark:text-slate-200">
+          <p className="text-xs font-semibold text-[var(--ink-primary)]">
             7. 例句用法（{attributes.examples.length}）
           </p>
           <button
             type="button"
             onClick={addExample}
-            className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>添加例句</span>
@@ -600,7 +613,7 @@ export function DraftAttributeForm({
         </div>
 
         {attributes.examples.length === 0 ? (
-          <p className="text-xs text-stone-500 dark:text-slate-400">
+          <p className="text-xs text-[var(--ink-muted)]">
             暂无例句，可手动添加或由多源验证/AI 补全。
           </p>
         ) : (
@@ -608,7 +621,7 @@ export function DraftAttributeForm({
             {attributes.examples.map((ex, idx) => (
               <div
                 key={idx}
-                className="space-y-2 rounded-xl border border-stone-200/80 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900"
+                className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-2.5"
               >
                 <div className="flex items-start gap-2">
                   <textarea
@@ -616,13 +629,13 @@ export function DraftAttributeForm({
                     value={ex.sentence}
                     onChange={(e) => updateExample(idx, { sentence: e.target.value })}
                     placeholder="雅思 B2-C1 英文例句"
-                    className="w-full flex-1 rounded-lg border border-stone-200 bg-white px-2.5 py-2 text-base text-stone-900 sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="w-full flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 py-2 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] sm:text-sm"
                   />
                   <button
                     type="button"
                     onClick={() => removeExample(idx)}
                     aria-label="删除例句"
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -632,7 +645,7 @@ export function DraftAttributeForm({
                   value={ex.translation}
                   onChange={(e) => updateExample(idx, { translation: e.target.value })}
                   placeholder="例句中文翻译"
-                  className="min-h-[40px] w-full rounded-lg border border-stone-200 bg-stone-50/70 px-2.5 text-base text-stone-800 sm:text-sm dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+                  className="min-h-[40px] w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] sm:text-sm"
                 />
               </div>
             ))}
@@ -641,15 +654,15 @@ export function DraftAttributeForm({
       </div>
 
       {/* 8. Derivatives */}
-      <div className="space-y-2 rounded-xl border border-stone-200/90 bg-stone-50/60 p-3 dark:border-slate-700/80 dark:bg-slate-800/40">
+      <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-stone-800 dark:text-slate-200">
+          <p className="text-xs font-semibold text-[var(--ink-primary)]">
             8. 词性派生词族（{attributes.derivatives.length}）
           </p>
           <button
             type="button"
             onClick={addDerivative}
-            className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>添加派生词</span>
@@ -657,7 +670,7 @@ export function DraftAttributeForm({
         </div>
 
         {attributes.derivatives.length === 0 ? (
-          <p className="text-xs text-stone-500 dark:text-slate-400">
+          <p className="text-xs text-[var(--ink-muted)]">
             暂无派生词（例如：amelioration n. 改善）。
           </p>
         ) : (
@@ -669,27 +682,27 @@ export function DraftAttributeForm({
                   value={der.word}
                   onChange={(e) => updateDerivative(idx, { word: e.target.value })}
                   placeholder="派生词"
-                  className="min-h-[40px] min-w-[120px] flex-1 rounded-lg border border-stone-200 bg-white px-2.5 font-mono text-base text-stone-900 sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="min-h-[40px] min-w-[120px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 font-mono text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] sm:text-sm"
                 />
                 <input
                   type="text"
                   value={String(der.pos)}
                   onChange={(e) => updateDerivative(idx, { pos: e.target.value })}
                   placeholder="词性 (n./adj.)"
-                  className="min-h-[40px] w-24 rounded-lg border border-stone-200 bg-white px-2.5 font-mono text-base text-stone-900 sm:text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="min-h-[40px] w-24 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 font-mono text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] sm:text-xs"
                 />
                 <input
                   type="text"
                   value={der.meaning}
                   onChange={(e) => updateDerivative(idx, { meaning: e.target.value })}
                   placeholder="中文释义"
-                  className="min-h-[40px] min-w-[130px] flex-1 rounded-lg border border-stone-200 bg-white px-2.5 text-base text-stone-900 sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="min-h-[40px] min-w-[130px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] sm:text-sm"
                 />
                 <button
                   type="button"
                   onClick={() => removeDerivative(idx)}
                   aria-label="删除派生词"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -703,7 +716,7 @@ export function DraftAttributeForm({
       <div>
         <label
           htmlFor="attr-ai-explanation"
-          className="mb-1 block text-xs font-semibold text-stone-700 dark:text-slate-300"
+          className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]"
         >
           9. AI 释义 / 记忆要点（展示于学习页底部与词卡详情）
         </label>
@@ -714,13 +727,14 @@ export function DraftAttributeForm({
           value={attributes.aiExplanation ?? ''}
           onChange={(e) => updateField('aiExplanation', e.target.value)}
           placeholder="例如：常用于雅思环境/政策类写作，强调改善原有负面局面，比 improve 更正式。"
-          className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 py-2.5 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
         />
       </div>
 
       {validationError && (
         <div
           role="alert"
+          data-testid="admin-validation-error"
           className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -728,15 +742,57 @@ export function DraftAttributeForm({
         </div>
       )}
 
+      {/* Inline Existing-Word Overwrite Confirmation Banner */}
+      {overwriteConfirm && (
+        <div
+          role="alert"
+          data-testid="admin-overwrite-confirm-banner"
+          className="space-y-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 dark:border-amber-700/80 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+            <div className="min-w-0 space-y-1">
+              <p className="font-bold">
+                「{overwriteConfirm.word}」已存在于第 {overwriteConfirm.chapter} 章（第{' '}
+                {overwriteConfirm.orderInChapter}/20 词），确认覆盖更新其 9 项属性？
+              </p>
+              <p className="opacity-90">
+                覆盖后将保留该词原有的章节位置、学习进度与生词本状态，仅替换 9 项词典属性。
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="btn-confirm-overwrite-publish"
+              disabled={isPublishing}
+              onClick={() => void onConfirmOverwrite?.()}
+              className="inline-flex min-h-[40px] touch-manipulation items-center justify-center rounded-xl bg-amber-600 px-3.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              {isPublishing ? '正在覆盖发布...' : '确认覆盖发布'}
+            </button>
+            <button
+              type="button"
+              data-testid="btn-cancel-overwrite-publish"
+              disabled={isPublishing}
+              onClick={() => onCancelOverwrite?.()}
+              className="inline-flex min-h-[40px] touch-manipulation items-center justify-center rounded-xl border border-amber-300 bg-[var(--bg-card)] px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-100/60 dark:border-amber-700 dark:text-amber-200"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Action Footer */}
-      <div className="flex flex-wrap items-center gap-2 border-t border-stone-200/80 pt-3 dark:border-slate-700/80">
+      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-3">
         {mode === 'draft' && onSaveDraft && (
           <button
             type="button"
             data-testid="btn-admin-save-draft"
             onClick={() => void onSaveDraft()}
             disabled={isSaving || isPublishing}
-            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 text-xs font-semibold text-stone-800 transition-colors hover:bg-stone-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
           >
             <Save className="h-4 w-4 shrink-0" />
             <span>{isSaving ? '保存中...' : '保存草稿'}</span>
@@ -749,7 +805,7 @@ export function DraftAttributeForm({
             data-testid="btn-admin-publish"
             onClick={() => void onPublish()}
             disabled={isPublishing || isSaving}
-            className="inline-flex min-h-[46px] flex-1 touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#1E3A5F] px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#162d4a] disabled:opacity-50 dark:bg-blue-700 dark:hover:bg-blue-600"
+            className="inline-flex min-h-[46px] flex-1 touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-50"
           >
             <Upload className="h-4 w-4 shrink-0" />
             <span>

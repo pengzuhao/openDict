@@ -150,17 +150,20 @@ function parseBooleanFlag(raw: unknown): boolean {
   return v === '1' || v === 'true' || v === 'yes' || v === 'y' || v === '高频' || v === '是';
 }
 
-function parseFrequency(rawFreq: unknown, rawIsHighFreq?: unknown): WordFrequency {
-  if (typeof rawFreq === 'string') {
+function parseOptionalFrequency(
+  rawFreq: unknown,
+  rawIsHighFreq?: unknown,
+): WordFrequency | undefined {
+  if (typeof rawFreq === 'string' && rawFreq.trim()) {
     const v = rawFreq.trim().toLowerCase();
     if (v === 'high' || v === '高频' || v === 'h') return 'high';
     if (v === 'medium' || v === 'mid' || v === '中频' || v === 'm') return 'medium';
     if (v === 'low' || v === '低频' || v === 'l') return 'low';
   }
-  if (rawIsHighFreq !== undefined && rawIsHighFreq !== '') {
+  if (rawIsHighFreq !== undefined && rawIsHighFreq !== null && String(rawIsHighFreq).trim() !== '') {
     return parseBooleanFlag(rawIsHighFreq) ? 'high' : 'medium';
   }
-  return 'medium';
+  return undefined;
 }
 
 function parseTopics(raw: unknown): IeltsTopic[] {
@@ -236,7 +239,11 @@ function parseCollocationItems(raw: unknown): WordCollocationItem[] | undefined 
         const parts = entry.split('::');
         const phrase = parts[0]?.trim();
         if (phrase) {
-          items.push({ phrase, meaning: parts[1]?.trim() ?? '' });
+          items.push({
+            phrase,
+            meaning: parts[1]?.trim() ?? '',
+            example: parts[2]?.trim() || undefined,
+          });
         }
       } else if (entry && typeof entry === 'object') {
         const obj = entry as Record<string, unknown>;
@@ -245,7 +252,7 @@ function parseCollocationItems(raw: unknown): WordCollocationItem[] | undefined 
           items.push({
             phrase,
             meaning: typeof obj.meaning === 'string' ? obj.meaning.trim() : '',
-            example: typeof obj.example === 'string' ? obj.example.trim() : undefined,
+            example: typeof obj.example === 'string' && obj.example.trim() ? obj.example.trim() : undefined,
           });
         }
       }
@@ -262,6 +269,7 @@ function parseCollocationItems(raw: unknown): WordCollocationItem[] | undefined 
         return {
           phrase: parts[0]?.trim() ?? '',
           meaning: parts[1]?.trim() ?? '',
+          example: parts[2]?.trim() || undefined,
         };
       })
       .filter((item) => Boolean(item.phrase));
@@ -279,6 +287,7 @@ function parseExampleItems(raw: unknown): WordExampleItem[] | undefined {
         items.push({
           sentence: parts[0]?.trim() ?? '',
           translation: parts[1]?.trim() ?? '',
+          note: parts[2]?.trim() || undefined,
         });
       } else if (entry && typeof entry === 'object') {
         const obj = entry as Record<string, unknown>;
@@ -287,7 +296,7 @@ function parseExampleItems(raw: unknown): WordExampleItem[] | undefined {
           items.push({
             sentence,
             translation: typeof obj.translation === 'string' ? obj.translation.trim() : '',
-            note: typeof obj.note === 'string' ? obj.note.trim() : undefined,
+            note: typeof obj.note === 'string' && obj.note.trim() ? obj.note.trim() : undefined,
           });
         }
       }
@@ -304,6 +313,7 @@ function parseExampleItems(raw: unknown): WordExampleItem[] | undefined {
         return {
           sentence: parts[0]?.trim() ?? '',
           translation: parts[1]?.trim() ?? '',
+          note: parts[2]?.trim() || undefined,
         };
       })
       .filter((item) => Boolean(item.sentence));
@@ -363,26 +373,144 @@ function parsePositiveInt(raw: unknown): number | null {
   return null;
 }
 
+export interface MergeWordHints {
+  hasExplicitLetterStructure?: boolean;
+  hasExplicitFrequency?: boolean;
+}
+
+function mergePosMeaningsSafely(
+  existingMeanings: PosMeaning[],
+  incomingMeanings: PosMeaning[],
+  overwriteProgress: boolean,
+): PosMeaning[] {
+  if (overwriteProgress) {
+    return incomingMeanings.length > 0 ? incomingMeanings : existingMeanings;
+  }
+  if (existingMeanings.length === 0) return incomingMeanings;
+  if (incomingMeanings.length === 0) return existingMeanings;
+
+  const merged = existingMeanings.map((m) => ({ ...m }));
+  const indexByPos = new Map<PosTag, number>();
+  merged.forEach((m, idx) => {
+    if (!indexByPos.has(m.pos)) indexByPos.set(m.pos, idx);
+  });
+
+  for (const inc of incomingMeanings) {
+    const idx = indexByPos.get(inc.pos);
+    if (idx !== undefined) {
+      const cur = merged[idx];
+      const incMeaning = inc.meaning?.trim() ?? '';
+      merged[idx] = {
+        pos: cur.pos,
+        meaning:
+          incMeaning && !incMeaning.includes('待补全') ? incMeaning : cur.meaning,
+        englishDef: inc.englishDef?.trim() || cur.englishDef,
+        pattern: inc.pattern?.trim() || cur.pattern,
+        collocations:
+          inc.collocations && inc.collocations.length > 0
+            ? inc.collocations
+            : cur.collocations,
+        example: inc.example?.trim() || cur.example,
+      };
+    } else {
+      indexByPos.set(inc.pos, merged.length);
+      merged.push({ ...inc });
+    }
+  }
+
+  return merged;
+}
+
+function mergeCollocationsSafely(
+  existingItems: WordCollocationItem[],
+  incomingItems: WordCollocationItem[],
+  overwriteProgress: boolean,
+): WordCollocationItem[] {
+  if (overwriteProgress) {
+    return incomingItems.length > 0 ? incomingItems : existingItems;
+  }
+  if (existingItems.length === 0) return incomingItems;
+  if (incomingItems.length === 0) return existingItems;
+
+  const merged = existingItems.map((c) => ({ ...c }));
+  const indexByPhrase = new Map<string, number>();
+  merged.forEach((c, idx) => indexByPhrase.set(c.phrase.trim().toLowerCase(), idx));
+
+  for (const inc of incomingItems) {
+    const key = inc.phrase.trim().toLowerCase();
+    if (!key) continue;
+    const idx = indexByPhrase.get(key);
+    if (idx !== undefined) {
+      const cur = merged[idx];
+      merged[idx] = {
+        phrase: cur.phrase,
+        meaning: inc.meaning?.trim() || cur.meaning,
+        example: inc.example?.trim() || cur.example,
+      };
+    } else {
+      indexByPhrase.set(key, merged.length);
+      merged.push({ ...inc });
+    }
+  }
+  return merged;
+}
+
+function mergeExamplesSafely(
+  existingItems: WordExampleItem[],
+  incomingItems: WordExampleItem[],
+  overwriteProgress: boolean,
+): WordExampleItem[] {
+  if (overwriteProgress) {
+    return incomingItems.length > 0 ? incomingItems : existingItems;
+  }
+  if (existingItems.length === 0) return incomingItems;
+  if (incomingItems.length === 0) return existingItems;
+
+  const merged = existingItems.map((e) => ({ ...e }));
+  const indexBySentence = new Map<string, number>();
+  merged.forEach((e, idx) => indexBySentence.set(e.sentence.trim().toLowerCase(), idx));
+
+  for (const inc of incomingItems) {
+    const key = inc.sentence.trim().toLowerCase();
+    if (!key) continue;
+    const idx = indexBySentence.get(key);
+    if (idx !== undefined) {
+      const cur = merged[idx];
+      merged[idx] = {
+        sentence: cur.sentence,
+        translation: inc.translation?.trim() || cur.translation,
+        note: inc.note?.trim() || cur.note,
+      };
+    } else {
+      indexBySentence.set(key, merged.length);
+      merged.push({ ...inc });
+    }
+  }
+  return merged;
+}
+
 /**
  * Merge an incoming word with an existing stored word while strictly preserving
  * existing learning progress (`learnedInChapter`, `bookStatus`, `inWordbook`, `srs`)
- * unless `overwriteProgress=true` (e.g. OpenDict JSON backup restore).
+ * AND never overwriting rich curated 9-attribute fields (`letterStructure`, `frequency`,
+ * `collocations`, `examples`, `derivatives`, `aiExplanation`, `posMeanings`) with
+ * empty or default barebones CSV/TXT values unless `overwriteProgress=true` (OpenDict JSON backup).
  */
 export function mergeWordPreservingProgress(
   existing: WordEntry,
   incoming: WordEntry,
   overwriteProgress = false,
+  hints?: MergeWordHints,
 ): WordEntry {
   const mergedPos = Array.from(
-    new Set<PosTag>([...(incoming.pos.length > 0 ? incoming.pos : []), ...existing.pos]),
+    new Set<PosTag>([...existing.pos, ...(incoming.pos.length > 0 ? incoming.pos : [])]),
   );
 
-  const mergedMeanings: PosMeaning[] =
-    incoming.posMeanings.length > 0 && incoming.pos.length > 0
-      ? incoming.posMeanings
-      : existing.posMeanings.length > 0
-        ? existing.posMeanings
-        : incoming.posMeanings;
+  const mergedMeanings = mergePosMeaningsSafely(
+    existing.posMeanings,
+    incoming.posMeanings,
+    overwriteProgress,
+  );
 
   const mergedTopics = Array.from(
     new Set<IeltsTopic>([
@@ -391,7 +519,34 @@ export function mergeWordPreservingProgress(
     ]),
   );
 
-  const frequency: WordFrequency = incoming.frequency || existing.frequency || 'medium';
+  const incomingLetter = incoming.letterStructure?.trim() ?? '';
+  const existingLetter = existing.letterStructure?.trim() ?? '';
+  const heuristicLetter = buildLetterStructureHeuristic(incoming.word || existing.word);
+  const incomingLetterIsDefault =
+    !incomingLetter ||
+    incomingLetter.toLowerCase() === (incoming.word || existing.word).trim().toLowerCase() ||
+    incomingLetter === heuristicLetter;
+
+  const mergedLetterStructure = overwriteProgress
+    ? incomingLetter || existingLetter
+    : existingLetter &&
+        (hints?.hasExplicitLetterStructure === false ||
+          (hints?.hasExplicitLetterStructure !== true && incomingLetterIsDefault))
+      ? existingLetter
+      : incomingLetter || existingLetter;
+
+  const frequency: WordFrequency = overwriteProgress
+    ? incoming.frequency || existing.frequency || 'medium'
+    : hints?.hasExplicitFrequency === false
+      ? existing.frequency || incoming.frequency || 'medium'
+      : hints?.hasExplicitFrequency === true
+        ? incoming.frequency || existing.frequency || 'medium'
+        : existing.frequency &&
+            existing.frequency !== 'medium' &&
+            incoming.frequency === 'medium' &&
+            incoming.source !== 'builtin'
+          ? existing.frequency
+          : incoming.frequency || existing.frequency || 'medium';
 
   return {
     ...incoming,
@@ -399,28 +554,36 @@ export function mergeWordPreservingProgress(
     word: incoming.word || existing.word,
     chapter: existing.chapter,
     orderInChapter: existing.orderInChapter,
-    letterStructure: incoming.letterStructure || existing.letterStructure,
+    letterStructure: mergedLetterStructure,
     frequency,
     isHighFreq: frequency === 'high',
     topics: mergedTopics.length > 0 ? mergedTopics : ['general'],
     pos: mergedPos,
     posMeanings: mergedMeanings,
     phonetics: {
-      uk: incoming.phonetics.uk || existing.phonetics.uk,
-      us: incoming.phonetics.us || existing.phonetics.us,
+      uk: incoming.phonetics.uk?.trim() || existing.phonetics.uk,
+      us: incoming.phonetics.us?.trim() || existing.phonetics.us,
     },
-    collocations:
-      incoming.collocations.length > 0 ? incoming.collocations : existing.collocations,
-    examples: incoming.examples.length > 0 ? incoming.examples : existing.examples,
-    derivatives: incoming.derivatives.length > 0 ? incoming.derivatives : existing.derivatives,
-    aiExplanation: incoming.aiExplanation ?? existing.aiExplanation,
+    collocations: mergeCollocationsSafely(
+      existing.collocations,
+      incoming.collocations,
+      overwriteProgress,
+    ),
+    examples: mergeExamplesSafely(existing.examples, incoming.examples, overwriteProgress),
+    derivatives:
+      incoming.derivatives.length > 0 ? incoming.derivatives : existing.derivatives,
+    aiExplanation: incoming.aiExplanation?.trim()
+      ? incoming.aiExplanation.trim()
+      : existing.aiExplanation,
     learnedInChapter: overwriteProgress ? incoming.learnedInChapter : existing.learnedInChapter,
     bookStatus: overwriteProgress ? incoming.bookStatus : existing.bookStatus,
     inWordbook: overwriteProgress ? incoming.inWordbook : existing.inWordbook,
     srs: overwriteProgress ? incoming.srs : existing.srs,
-    notes: incoming.notes ?? existing.notes,
+    notes: incoming.notes?.trim() ? incoming.notes.trim() : existing.notes,
     source: existing.source === 'builtin' ? 'builtin' : incoming.source,
-    publishedBy: incoming.publishedBy ?? existing.publishedBy,
+    publishedBy: existing.source === 'builtin' && !overwriteProgress
+      ? existing.publishedBy
+      : (incoming.publishedBy ?? existing.publishedBy),
     verificationSummary: incoming.verificationSummary ?? existing.verificationSummary,
     createdAt: existing.createdAt,
     updatedAt: new Date().toISOString(),
@@ -598,7 +761,7 @@ function parseCsvCandidates(
       ? (statusRaw as BookStatus)
       : undefined;
 
-    const freq = parseFrequency(get('frequency'), get('isHighFreq'));
+    const freq = parseOptionalFrequency(get('frequency'), get('isHighFreq'));
     const rawCollocations = get('collocations');
 
     candidates.push({
@@ -620,7 +783,7 @@ function parseCsvCandidates(
       us: get('us') || undefined,
       chapter: parsePositiveInt(get('chapter')),
       frequency: freq,
-      isHighFreq: freq === 'high',
+      isHighFreq: freq !== undefined ? freq === 'high' : undefined,
       topics: parseTopics(get('topics')),
       notes: get('notes') || undefined,
       learnedInChapter: get('learnedInChapter')
@@ -784,7 +947,10 @@ function parseJsonCandidates(
       checkPlans = backup.checkPlans;
     }
     if (backup.settings && typeof backup.settings === 'object') {
-      importedSettings = backup.settings;
+      // Never allow imported backups to restore or flip the default-OFF adminPipeline switch
+      const { adminPipeline: _strippedAdminPipeline, ...safeImportedSettings } = backup.settings;
+      void _strippedAdminPipeline;
+      importedSettings = safeImportedSettings;
     }
   } else {
     issues.push({
@@ -855,7 +1021,7 @@ function parseJsonCandidates(
     const srsObj =
       obj.srs && typeof obj.srs === 'object' ? (obj.srs as WordEntry['srs']) : undefined;
 
-    const frequency = parseFrequency(obj.frequency, obj.isHighFreq);
+    const frequency = parseOptionalFrequency(obj.frequency, obj.isHighFreq);
     const publishedBy =
       typeof obj.publishedBy === 'string' && VALID_PUBLISHED_BY_SET.has(obj.publishedBy)
         ? (obj.publishedBy as WordPublishedBy)
@@ -897,7 +1063,7 @@ function parseJsonCandidates(
       chapter: parsePositiveInt(obj.chapter),
       orderInChapter: parsePositiveInt(obj.orderInChapter),
       frequency,
-      isHighFreq: frequency === 'high',
+      isHighFreq: frequency !== undefined ? frequency === 'high' : undefined,
       topics: parseTopics(obj.topics),
       notes: typeof obj.notes === 'string' ? obj.notes : undefined,
       learnedInChapter:
@@ -955,16 +1121,63 @@ export function previewImport(
   const nowIso = new Date().toISOString();
 
   const existingById = new Map<string, WordEntry>();
+  const chapterUsedOrders = new Map<number, Set<number>>();
+  const markOrderUsed = (ch: number, order: number) => {
+    let used = chapterUsedOrders.get(ch);
+    if (!used) {
+      used = new Set<number>();
+      chapterUsedOrders.set(ch, used);
+    }
+    used.add(order);
+  };
+
   let maxExistingChapter = 0;
   for (const w of existingWords) {
     existingById.set(w.id, w);
     if (w.chapter > maxExistingChapter) {
       maxExistingChapter = w.chapter;
     }
+    markOrderUsed(w.chapter, w.orderInChapter);
   }
 
-  const baseStartChapter =
-    options.startChapter ?? (maxExistingChapter > 0 ? maxExistingChapter + 1 : 1);
+  const allocateChapterSlot = (
+    preferredChapter: number,
+    preferredOrder?: number | null,
+  ): { chapter: number; orderInChapter: number } => {
+    let ch = Math.max(1, preferredChapter);
+    while (true) {
+      const used = chapterUsedOrders.get(ch) ?? new Set<number>();
+      if (used.size < chapterSize) {
+        let order = 1;
+        if (
+          ch === preferredChapter &&
+          preferredOrder &&
+          preferredOrder >= 1 &&
+          preferredOrder <= chapterSize &&
+          !used.has(preferredOrder)
+        ) {
+          order = preferredOrder;
+        } else {
+          while (order <= chapterSize && used.has(order)) {
+            order += 1;
+          }
+        }
+        markOrderUsed(ch, order);
+        return { chapter: ch, orderInChapter: order };
+      }
+      ch += 1;
+    }
+  };
+
+  let autoCursorChapter: number;
+  if (options.startChapter !== undefined) {
+    autoCursorChapter = Math.max(1, options.startChapter);
+  } else if (maxExistingChapter > 0) {
+    const trailingUsed = chapterUsedOrders.get(maxExistingChapter)?.size ?? 0;
+    autoCursorChapter = trailingUsed < chapterSize ? maxExistingChapter : maxExistingChapter + 1;
+  } else {
+    autoCursorChapter = 1;
+  }
 
   const issues: ImportRowIssue[] = [];
   let totalRows = 0;
@@ -999,7 +1212,6 @@ export function previewImport(
   const effectiveOverwriteProgress = options.overwriteProgress ?? isOpenDictBackup;
 
   const dedupedWords = new Map<string, WordEntry>();
-  let newWordSequence = 0;
   let newCount = 0;
   let duplicateCount = 0;
   let missingPosCount = 0;
@@ -1032,10 +1244,23 @@ export function previewImport(
     } else {
       const parsedPos = parsePosAndMeanings(cand.meaning ?? '', cand.pos);
       pos = cand.posArray && cand.posArray.length > 0 ? cand.posArray : parsedPos.pos;
+      const englishDefParts = cand.englishDef?.includes(' || ')
+        ? cand.englishDef.split(' || ').map((s) => s.trim())
+        : null;
+      const patternParts = cand.pattern?.includes(' || ')
+        ? cand.pattern.split(' || ').map((s) => s.trim())
+        : null;
+
       posMeanings = parsedPos.posMeanings.map((m, idx) => ({
         ...m,
-        englishDef: idx === 0 && cand.englishDef ? cand.englishDef : m.englishDef,
-        pattern: cand.pattern || m.pattern,
+        englishDef: englishDefParts
+          ? englishDefParts[idx] || m.englishDef
+          : idx === 0 && cand.englishDef
+            ? cand.englishDef
+            : m.englishDef,
+        pattern: patternParts
+          ? patternParts[idx] || m.pattern
+          : m.pattern || (idx === 0 && cand.pattern ? cand.pattern : undefined),
         collocations: idx === 0 && cand.collocations ? cand.collocations : m.collocations,
         example: idx === 0 && cand.example ? cand.example : m.example,
       }));
@@ -1064,15 +1289,26 @@ export function previewImport(
       chapter = alreadySeenInFile.chapter;
       orderInChapter = alreadySeenInFile.orderInChapter;
     } else if (cand.chapter) {
-      chapter = cand.chapter;
-      orderInChapter = cand.orderInChapter ?? (newWordSequence % chapterSize) + 1;
-      newWordSequence += 1;
+      const slot = allocateChapterSlot(cand.chapter, cand.orderInChapter);
+      chapter = slot.chapter;
+      orderInChapter = slot.orderInChapter;
+      if (slot.chapter !== cand.chapter) {
+        issues.push({
+          line: cand.line,
+          raw: cand.word,
+          severity: 'warning',
+          message: `第 ${cand.line} 行 "${cand.word}" 指定的第 ${cand.chapter} 章已满 ${chapterSize} 词，已自动顺延至第 ${slot.chapter} 章（第 ${slot.orderInChapter}/${chapterSize} 词）`,
+        });
+      }
     } else {
-      chapter = baseStartChapter + Math.floor(newWordSequence / chapterSize);
-      orderInChapter = (newWordSequence % chapterSize) + 1;
-      newWordSequence += 1;
+      const slot = allocateChapterSlot(autoCursorChapter);
+      chapter = slot.chapter;
+      orderInChapter = slot.orderInChapter;
+      autoCursorChapter = slot.chapter;
     }
 
+    const hasExplicitLetterStructure = Boolean(cand.letterStructure?.trim());
+    const hasExplicitFrequency = cand.frequency !== undefined || cand.isHighFreq !== undefined;
     const frequency: WordFrequency =
       cand.frequency ?? (cand.isHighFreq ? 'high' : 'medium');
 
@@ -1130,17 +1366,27 @@ export function previewImport(
       updatedAt: nowIso,
     };
 
+    const mergeHints: MergeWordHints = {
+      hasExplicitLetterStructure,
+      hasExplicitFrequency,
+    };
+
     if (alreadySeenInFile) {
       duplicateCount += 1;
       dedupedWords.set(
         id,
-        mergeWordPreservingProgress(alreadySeenInFile, rawEntry, effectiveOverwriteProgress),
+        mergeWordPreservingProgress(
+          alreadySeenInFile,
+          rawEntry,
+          effectiveOverwriteProgress,
+          mergeHints,
+        ),
       );
     } else if (existing) {
       duplicateCount += 1;
       dedupedWords.set(
         id,
-        mergeWordPreservingProgress(existing, rawEntry, effectiveOverwriteProgress),
+        mergeWordPreservingProgress(existing, rawEntry, effectiveOverwriteProgress, mergeHints),
       );
     } else {
       newCount += 1;
@@ -1204,105 +1450,128 @@ export async function commitImport(
   const batchSize = Math.max(50, options.batchSize ?? DEFAULT_BATCH_SIZE);
   const overwriteProgress = options.overwriteProgress ?? Boolean(preview.isOpenDictBackup);
 
-  const existingList = await database.words.toArray();
-  const existingMap = new Map<string, WordEntry>(existingList.map((w) => [w.id, w]));
-
   let inserted = 0;
   let updated = 0;
-  const toWrite: WordEntry[] = [];
-
-  for (const incoming of preview.validWords) {
-    const existing = existingMap.get(incoming.id);
-    if (existing) {
-      updated += 1;
-      toWrite.push(mergeWordPreservingProgress(existing, incoming, overwriteProgress));
-    } else {
-      inserted += 1;
-      toWrite.push(incoming);
-    }
-  }
-
-  for (let i = 0; i < toWrite.length; i += batchSize) {
-    const chunk = toWrite.slice(i, i + batchSize);
-    await database.words.bulkPut(chunk);
-  }
-
   let aiCacheImported = 0;
-  if (
-    options.importAiCache !== false &&
-    preview.aiCacheEntries &&
-    preview.aiCacheEntries.length > 0
-  ) {
-    for (let i = 0; i < preview.aiCacheEntries.length; i += batchSize) {
-      const chunk = preview.aiCacheEntries.slice(i, i + batchSize);
-      await database.aiCache.bulkPut(chunk);
-      aiCacheImported += chunk.length;
-    }
-  }
-
   let quizSessionsImported = 0;
-  if (
-    options.importQuizSessions !== false &&
-    preview.quizSessions &&
-    preview.quizSessions.length > 0
-  ) {
-    for (let i = 0; i < preview.quizSessions.length; i += batchSize) {
-      const chunk = preview.quizSessions.slice(i, i + batchSize);
-      await database.quizSessions.bulkPut(chunk);
-      quizSessionsImported += chunk.length;
-    }
-  }
-
   let draftWordsImported = 0;
-  if (preview.draftWords && preview.draftWords.length > 0) {
-    await database.draftWords.bulkPut(preview.draftWords);
-    draftWordsImported = preview.draftWords.length;
-  }
-
   let checkPlansImported = 0;
-  if (preview.checkPlans && preview.checkPlans.length > 0) {
-    await database.checkPlans.bulkPut(preview.checkPlans);
-    checkPlansImported = preview.checkPlans.length;
-  }
+  let totalWritten = 0;
 
-  if (preview.importedSettings) {
-    const s = preview.importedSettings;
-    const safePatch: Partial<Omit<AppSettings, 'key'>> = {};
-    if (s.accent === 'uk' || s.accent === 'us') safePatch.accent = s.accent;
-    if (s.theme === 'system' || s.theme === 'light' || s.theme === 'dark') {
-      safePatch.theme = s.theme;
-    }
-    if (s.layoutMode === 'mobile' || s.layoutMode === 'wide') {
-      safePatch.layoutMode = s.layoutMode;
-    }
-    if (
-      typeof s.dailyNewLimit === 'number' &&
-      Number.isFinite(s.dailyNewLimit) &&
-      s.dailyNewLimit >= 1
-    ) {
-      safePatch.dailyNewLimit = Math.round(s.dailyNewLimit);
-    }
-    if (typeof s.autoPlayAudio === 'boolean') safePatch.autoPlayAudio = s.autoPlayAudio;
-    if (typeof s.showPhonetics === 'boolean') safePatch.showPhonetics = s.showPhonetics;
-    if (s.adminPipeline && typeof s.adminPipeline === 'object') {
-      safePatch.adminPipeline = {
-        enabled: Boolean(s.adminPipeline.enabled),
-        githubQuery:
-          typeof s.adminPipeline.githubQuery === 'string' && s.adminPipeline.githubQuery.trim()
-            ? s.adminPipeline.githubQuery.trim()
-            : 'ielts vocabulary json OR csv',
-        autoEnrichWithAi: Boolean(s.adminPipeline.autoEnrichWithAi),
-      };
-    }
-    if (Object.keys(safePatch).length > 0) {
-      await saveSettings(safePatch, database);
-    }
-  }
+  await database.transaction(
+    'rw',
+    [
+      database.words,
+      database.aiCache,
+      database.quizSessions,
+      database.draftWords,
+      database.checkPlans,
+      database.settings,
+    ],
+    async () => {
+      const existingList = await database.words.toArray();
+      const existingMap = new Map<string, WordEntry>(existingList.map((w) => [w.id, w]));
+
+      const toWrite: WordEntry[] = [];
+      for (const incoming of preview.validWords) {
+        const existing = existingMap.get(incoming.id);
+        if (existing) {
+          updated += 1;
+          toWrite.push(mergeWordPreservingProgress(existing, incoming, overwriteProgress));
+        } else {
+          inserted += 1;
+          toWrite.push(incoming);
+        }
+      }
+
+      for (let i = 0; i < toWrite.length; i += batchSize) {
+        const chunk = toWrite.slice(i, i + batchSize);
+        await database.words.bulkPut(chunk);
+      }
+      totalWritten = toWrite.length;
+
+      if (
+        options.importAiCache !== false &&
+        preview.aiCacheEntries &&
+        preview.aiCacheEntries.length > 0
+      ) {
+        const validCache = preview.aiCacheEntries.filter(
+          (c) => Boolean(c && typeof c.id === 'string' && c.id.trim().length > 0),
+        );
+        for (let i = 0; i < validCache.length; i += batchSize) {
+          const chunk = validCache.slice(i, i + batchSize);
+          await database.aiCache.bulkPut(chunk);
+          aiCacheImported += chunk.length;
+        }
+      }
+
+      if (
+        options.importQuizSessions !== false &&
+        preview.quizSessions &&
+        preview.quizSessions.length > 0
+      ) {
+        const validSessions = preview.quizSessions.filter(
+          (q) => Boolean(q && typeof q.id === 'string' && q.id.trim().length > 0),
+        );
+        for (let i = 0; i < validSessions.length; i += batchSize) {
+          const chunk = validSessions.slice(i, i + batchSize);
+          await database.quizSessions.bulkPut(chunk);
+          quizSessionsImported += chunk.length;
+        }
+      }
+
+      if (preview.draftWords && preview.draftWords.length > 0) {
+        const validDrafts = preview.draftWords.filter(
+          (d) => Boolean(d && typeof d.id === 'string' && d.id.trim().length > 0),
+        );
+        if (validDrafts.length > 0) {
+          await database.draftWords.bulkPut(validDrafts);
+          draftWordsImported = validDrafts.length;
+        }
+      }
+
+      if (preview.checkPlans && preview.checkPlans.length > 0) {
+        const validPlans = preview.checkPlans.filter(
+          (p) => Boolean(p && typeof p.id === 'string' && p.id.trim().length > 0),
+        );
+        if (validPlans.length > 0) {
+          await database.checkPlans.bulkPut(validPlans);
+          checkPlansImported = validPlans.length;
+        }
+      }
+
+      if (preview.importedSettings) {
+        const s = preview.importedSettings;
+        const safePatch: Partial<Omit<AppSettings, 'key'>> = {};
+        if (s.accent === 'uk' || s.accent === 'us') safePatch.accent = s.accent;
+        if (s.theme === 'system' || s.theme === 'light' || s.theme === 'dark') {
+          safePatch.theme = s.theme;
+        }
+        if (s.layoutMode === 'mobile' || s.layoutMode === 'wide') {
+          safePatch.layoutMode = s.layoutMode;
+        }
+        if (
+          typeof s.dailyNewLimit === 'number' &&
+          Number.isFinite(s.dailyNewLimit) &&
+          s.dailyNewLimit >= 1
+        ) {
+          safePatch.dailyNewLimit = Math.round(s.dailyNewLimit);
+        }
+        if (typeof s.autoPlayAudio === 'boolean') safePatch.autoPlayAudio = s.autoPlayAudio;
+        if (typeof s.showPhonetics === 'boolean') safePatch.showPhonetics = s.showPhonetics;
+        // Security: NEVER restore `adminPipeline` from imported JSON backups so an untrusted
+        // backup cannot silently flip the default-OFF admin pipeline switch ON.
+        if (Object.keys(safePatch).length > 0) {
+          await saveSettings(safePatch, database);
+        }
+      }
+    },
+  );
 
   return {
     inserted,
     updated,
-    totalWritten: toWrite.length,
+    totalWritten,
     aiCacheImported,
     quizSessionsImported,
     draftWordsImported,

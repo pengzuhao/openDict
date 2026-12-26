@@ -21,6 +21,10 @@ export interface WordAttributesCardProps {
   showPhonetics?: boolean;
   /** Render the UK/US pronunciation section inside the card (set false when already rendered in parent header). */
   showPronunciation?: boolean;
+  /** Render POS tags next to letterStructure (set false to reduce badge repetition when meanings below already display POS badges). */
+  showPosOverview?: boolean;
+  /** Show desktop keyboard shortcut badges (only in wide desktop layout). */
+  showShortcutHints?: boolean;
   /** Controlled AI deep panel state (optional; falls back to internal state). */
   aiOpen?: boolean;
   onToggleAi?: () => void;
@@ -44,6 +48,8 @@ export function WordAttributesCard({
   preferredAccent,
   showPhonetics = true,
   showPronunciation = true,
+  showPosOverview = true,
+  showShortcutHints = false,
   aiOpen,
   onToggleAi,
   onNavigateSettings,
@@ -111,9 +117,8 @@ export function WordAttributesCard({
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <FrequencyBadge frequency={word.frequency} />
-            {word.pos.map((tag) => (
-              <PosBadge key={tag} pos={tag} size="xs" />
-            ))}
+            {showPosOverview &&
+              word.pos.map((tag) => <PosBadge key={tag} pos={tag} size="xs" />)}
           </div>
         </div>
 
@@ -256,11 +261,11 @@ export function WordAttributesCard({
                   type="button"
                   onClick={() => void handlePlayDerivative(item.word)}
                   aria-label={`播放派生词 ${item.word} 发音`}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-ink)]"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-ink)]"
                 >
                   <Volume2
                     className={`h-4 w-4 ${
-                      playingTerm === item.word ? 'text-[var(--brand-primary)]' : ''
+                      playingTerm === item.word ? 'text-[var(--brand-primary-text)]' : ''
                     }`}
                   />
                 </button>
@@ -309,9 +314,11 @@ export function WordAttributesCard({
           <span className="inline-flex items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
             {isAiOpen ? '收起 AI 深度解析与高分平替' : '展开 AI 深度解析与高分平替'}
-            <kbd className="ml-1 hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[10px] font-normal text-[var(--ink-muted)] md:inline">
-              D
-            </kbd>
+            {showShortcutHints && (
+              <kbd className="ml-1 hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[10px] font-normal text-[var(--ink-muted)] md:inline">
+                D
+              </kbd>
+            )}
           </span>
           {isAiOpen ? (
             <ChevronUp className="h-4 w-4 text-[var(--ink-muted)]" />

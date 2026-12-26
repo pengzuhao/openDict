@@ -402,6 +402,68 @@ describe('aiCacheService', () => {
     expect(serial.payload.episodeNumber).toBe(2);
     expect(fetchSpy).toHaveBeenCalledTimes(4);
   });
+
+  it('caps global_story prompt words via selectGlobalStoryWords (<= 24 learned words across 5 chapters, excluding unlearned)', async () => {
+    const hundredLearned: WordEntry[] = [];
+    for (let ch = 1; ch <= 5; ch++) {
+      for (let i = 1; i <= 20; i++) {
+        hundredLearned.push({
+          ...SAMPLE_WORD,
+          id: `g-ch${ch}-${i}`,
+          word: `gword${ch}n${i}`,
+          chapter: ch,
+          orderInChapter: i,
+          learnedInChapter: true,
+          inWordbook: ch === 5 && i === 20,
+          bookStatus: ch === 5 && i === 20 ? 'forgot' : 'new',
+        });
+      }
+    }
+    const unlearnedWord: WordEntry = {
+      ...SAMPLE_WORD,
+      id: 'g-unlearned',
+      word: 'neverinclude',
+      chapter: 5,
+      orderInChapter: 21,
+      learnedInChapter: false,
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockOpenAiPayload({
+        ...SAMPLE_STORY,
+        title: 'Five-Chapter Synthesis',
+        chapters: [1, 2, 3, 4, 5],
+        targetWords: [], // force fallbackTargetWords from sampled pool
+        paragraphs: ['Cross-chapter review passage covering gword5n20.'],
+      }),
+    );
+
+    const entry = await generateChapterStory(
+      5,
+      [...hundredLearned, unlearnedWord],
+      'global_story',
+      TEST_CONFIG,
+      {
+        learnedWords: [...hundredLearned, unlearnedWord],
+        learnedChapters: [1, 2, 3, 4, 5],
+        database: testDb,
+      },
+    );
+
+    expect(entry.targetKey).toBe('global:1-2-3-4-5');
+    expect(entry.payload.targetWords.length).toBeLessThanOrEqual(24);
+    expect(entry.payload.targetWords).toContain('gword5n20');
+    expect(entry.payload.targetWords).not.toContain('neverinclude');
+
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body));
+    const userPrompt = String(sentBody.messages[1].content);
+    expect(userPrompt).toContain('gword5n20');
+    expect(userPrompt).not.toContain('neverinclude');
+    const promptWordCount = userPrompt
+      .split('\n')
+      .filter((line) => line.startsWith('- gword')).length;
+    expect(promptWordCount).toBe(24);
+  });
 });
 
 describe('enrichWordAttributesWithAi', () => {

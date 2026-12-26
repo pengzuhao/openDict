@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertCircle,
@@ -21,12 +21,13 @@ import {
   Wifi,
   Wrench,
 } from 'lucide-react';
-import { db, ensureSeedData, saveSettings } from '../db';
+import { db, restoreMissingBuiltinWords } from '../db';
 import {
   exportBackupJson,
   exportFile,
   exportWordsToCsv,
   markBackupCompleted,
+  type ExportFileResult,
 } from '../core/exporter';
 import { AiClientError, testAiConnection } from '../core/aiClient';
 import { ImportWizard } from '../components/import/ImportWizard';
@@ -93,6 +94,33 @@ function formatBackupTime(iso?: string): string {
   }
 }
 
+function formatExportFeedback(
+  res: ExportFileResult,
+  fileLabel: string,
+  extraSuffix?: string,
+): string {
+  if (!res.ok) {
+    return res.error || res.message || `导出${fileLabel}失败，请重试。`;
+  }
+  if (res.message) {
+    return extraSuffix ? `${res.message}（${extraSuffix}）` : res.message;
+  }
+  const base =
+    res.method === 'share'
+      ? `已唤起系统分享面板导出${fileLabel}`
+      : res.method === 'clipboard'
+        ? `已将${fileLabel}内容复制到剪贴板，请手动粘贴保存`
+        : `已开始下载${fileLabel}`;
+  return extraSuffix ? `${base}（${extraSuffix}）。` : `${base}。`;
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
 export function SettingsPage({
   settings,
   onUpdateSettings,
@@ -125,8 +153,12 @@ export function SettingsPage({
   } | null>(null);
   const [isExporting, setIsExporting] = useState(false);
 
-  // BYOK AI draft form state
+  // BYOK AI draft form state — protected against external non-AI settings updates via isAiDirtyRef
   const [draftAi, setDraftAi] = useState<AiProviderConfig>({ ...settings.ai });
+  const [isAiDirty, setIsAiDirty] = useState(false);
+  const isAiDirtyRef = useRef(false);
+  const lastSyncedAiJsonRef = useRef(JSON.stringify(settings.ai));
+
   const [showApiKey, setShowApiKey] = useState(false);
   const [aiSavedMsg, setAiSavedMsg] = useState<string | null>(null);
   const [isTestingAi, setIsTestingAi] = useState(false);
@@ -135,14 +167,36 @@ export function SettingsPage({
     message: string;
     hint?: string;
   } | null>(null);
+  const testAiAbortRef = useRef<AbortController | null>(null);
 
   // Restore builtin lexicon state
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
 
   useEffect(() => {
-    setDraftAi({ ...settings.ai });
+    const incomingJson = JSON.stringify(settings.ai);
+    if (incomingJson === lastSyncedAiJsonRef.current) {
+      return;
+    }
+    lastSyncedAiJsonRef.current = incomingJson;
+    // Never clobber unsaved user edits in draftAi when unrelated settings (Dark Mode / Accent / Layout) change
+    if (!isAiDirtyRef.current) {
+      setDraftAi({ ...settings.ai });
+    }
   }, [settings.ai]);
+
+  useEffect(() => {
+    return () => {
+      testAiAbortRef.current?.abort();
+    };
+  }, []);
+
+  const updateDraftAi = (updater: (prev: AiProviderConfig) => AiProviderConfig) => {
+    isAiDirtyRef.current = true;
+    setIsAiDirty(true);
+    setAiSavedMsg(null);
+    setDraftAi(updater);
+  };
 
   const handleExportJson = async () => {
     setIsExporting(true);
@@ -159,18 +213,19 @@ export function SettingsPage({
       if (res.ok) {
         const updated = await markBackupCompleted();
         await onUpdateSettings({ lastBackupAt: updated.lastBackupAt });
-        const methodText =
-          res.method === 'share'
-            ? '已唤起系统分享面板'
-            : res.method === 'clipboard'
-              ? '已将备份 JSON 复制到剪贴板'
-              : '已开始下载 JSON 备份文件';
         setExportStatus({
           ok: true,
-          text: `${methodText}（${includeApiKey ? '包含 API Key，请妥善保管' : '已自动剔除 API Key'}）。`,
+          text: formatExportFeedback(
+            res,
+            ' JSON 备份文件',
+            includeApiKey ? '包含 API Key，请妥善保管' : '已自动剔除 API Key',
+          ),
         });
       } else {
-        setExportStatus({ ok: false, text: res.error || '导出失败，请重试。' });
+        setExportStatus({
+          ok: false,
+          text: formatExportFeedback(res, ' JSON 备份'),
+        });
       }
     } catch (err) {
       setExportStatus({
@@ -198,10 +253,13 @@ export function SettingsPage({
       if (res.ok) {
         setExportStatus({
           ok: true,
-          text: `已导出 ${words.length} 个词条为 CSV 文件。`,
+          text: formatExportFeedback(res, ` CSV 词表`, `共 ${words.length} 词`),
         });
       } else {
-        setExportStatus({ ok: false, text: res.error || 'CSV 导出失败。' });
+        setExportStatus({
+          ok: false,
+          text: formatExportFeedback(res, ' CSV 词表'),
+        });
       }
     } catch (err) {
       setExportStatus({
@@ -214,8 +272,12 @@ export function SettingsPage({
   };
 
   const handleSelectProvider = (provider: AiProviderType) => {
+    testAiAbortRef.current?.abort();
+    testAiAbortRef.current = null;
+    setIsTestingAi(false);
+
     const preset = PROVIDER_PRESETS[provider];
-    setDraftAi((prev) => ({
+    updateDraftAi((prev) => ({
       ...prev,
       provider,
       baseUrl: preset.baseUrl,
@@ -223,7 +285,6 @@ export function SettingsPage({
       label: preset.label,
     }));
     setAiTestResult(null);
-    setAiSavedMsg(null);
   };
 
   const handleSaveAiConfig = async () => {
@@ -235,11 +296,19 @@ export function SettingsPage({
       apiKey: draftAi.apiKey.trim(),
       label: draftAi.label?.trim() || PROVIDER_PRESETS[draftAi.provider].label,
     };
+    isAiDirtyRef.current = false;
+    setIsAiDirty(false);
+    lastSyncedAiJsonRef.current = JSON.stringify(cleaned);
+    setDraftAi(cleaned);
     await onUpdateSettings({ ai: cleaned });
     setAiSavedMsg('AI 配置已保存至本地 IndexedDB');
   };
 
   const handleTestAi = async () => {
+    testAiAbortRef.current?.abort();
+    const controller = new AbortController();
+    testAiAbortRef.current = controller;
+
     setIsTestingAi(true);
     setAiTestResult(null);
     const cleaned: AiProviderConfig = {
@@ -250,12 +319,14 @@ export function SettingsPage({
       label: draftAi.label?.trim() || PROVIDER_PRESETS[draftAi.provider].label,
     };
     try {
-      const res = await testAiConnection(cleaned);
+      const res = await testAiConnection(cleaned, controller.signal);
+      if (controller.signal.aborted) return;
       setAiTestResult({
         ok: res.ok,
         message: res.message || `连通正常（${res.latencyMs}ms · ${res.model}）`,
       });
     } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) return;
       if (err instanceof AiClientError) {
         setAiTestResult({
           ok: false,
@@ -270,7 +341,10 @@ export function SettingsPage({
         });
       }
     } finally {
-      setIsTestingAi(false);
+      if (testAiAbortRef.current === controller) {
+        testAiAbortRef.current = null;
+        setIsTestingAi(false);
+      }
     }
   };
 
@@ -278,15 +352,12 @@ export function SettingsPage({
     setIsRestoring(true);
     setRestoreMsg(null);
     try {
-      await saveSettings({ seedVersion: 0 });
-      const { seededWords, seededAiCache } = await ensureSeedData();
-      if (seededWords === 0 && seededAiCache === 0) {
-        setRestoreMsg('内置 100 核心词与离线示范缓存均完整存在，无需重复补齐。');
-      } else {
-        setRestoreMsg(
-          `已安全补齐内置词条 ${seededWords} 个、离线示范 AI 缓存 ${seededAiCache} 条（原有词库与 SRS 进度完好保留）。`,
-        );
-      }
+      const { added, skipped, seededAiCache } = await restoreMissingBuiltinWords();
+      setRestoreMsg(
+        `已补回 ${added} 个缺失内置词，保留 ${skipped} 个已有词条${
+          seededAiCache > 0 ? `，同步补回离线示范 AI 缓存 ${seededAiCache} 条` : ''
+        }。`,
+      );
     } catch (err) {
       setRestoreMsg(err instanceof Error ? err.message : '恢复内置示范词库失败。');
     } finally {
@@ -300,12 +371,12 @@ export function SettingsPage({
   return (
     <div className="min-w-0 space-y-4 pb-6">
       {/* 0. Admin Word Publishing Console Entry Card */}
-      <section className="rounded-2xl border border-[#1E3A5F]/20 bg-white p-4 shadow-xs dark:border-blue-800/60 dark:bg-[#1B1F23]">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Wrench className="h-4.5 w-4.5 shrink-0 text-[#1E3A5F] dark:text-blue-400" />
-              <h2 className="text-base font-bold text-stone-900 dark:text-slate-100">
+              <Wrench className="h-4.5 w-4.5 shrink-0 text-[var(--brand-ink)]" />
+              <h2 className="text-base font-bold text-[var(--ink-primary)]">
                 后台管理 · 单词发布工作台
               </h2>
               <span
@@ -329,7 +400,7 @@ export function SettingsPage({
                 )}
               </span>
             </div>
-            <p className="text-xs leading-relaxed text-stone-600 dark:text-slate-400">
+            <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
               管理 9 项标准单词属性，支持 GitHub 开源词库检索、三事实源交叉验证与 20 词章节入库发布（默认关闭外部自动检索）。
             </p>
           </div>
@@ -338,7 +409,7 @@ export function SettingsPage({
             type="button"
             data-testid="btn-open-admin"
             onClick={() => onOpenAdmin?.()}
-            className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+            className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
           >
             <span>进入发布工作台</span>
             <ChevronRight className="h-4 w-4 shrink-0" />
@@ -347,36 +418,36 @@ export function SettingsPage({
       </section>
 
       {/* 1. Local Data Safety & Backup Card */}
-      <section className="rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Database className="h-4.5 w-4.5 shrink-0 text-[#1E3A5F] dark:text-blue-400" />
-            <h2 className="text-base font-bold text-stone-900 dark:text-slate-100">
+            <Database className="h-4.5 w-4.5 shrink-0 text-[var(--brand-ink)]" />
+            <h2 className="text-base font-bold text-[var(--ink-primary)]">
               本地数据安全与备份
             </h2>
           </div>
-          <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600 dark:bg-slate-800 dark:text-slate-300">
+          <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
             IndexedDB 纯本地
           </span>
         </div>
 
         {/* Stats strip */}
         <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-xl bg-[#F7F5F0] p-2.5 text-center dark:bg-slate-800/60">
-            <div className="text-[11px] text-stone-500 dark:text-slate-400">词库总数</div>
-            <div className="mt-0.5 text-lg font-bold text-stone-900 dark:text-slate-100">
+          <div className="rounded-xl bg-[var(--bg-subtle)] p-2.5 text-center">
+            <div className="text-[11px] text-[var(--ink-muted)]">词库总数</div>
+            <div className="mt-0.5 text-lg font-bold text-[var(--ink-primary)]">
               {stats.wordCount}
             </div>
           </div>
-          <div className="rounded-xl bg-[#F7F5F0] p-2.5 text-center dark:bg-slate-800/60">
-            <div className="text-[11px] text-stone-500 dark:text-slate-400">章节数</div>
-            <div className="mt-0.5 text-lg font-bold text-stone-900 dark:text-slate-100">
+          <div className="rounded-xl bg-[var(--bg-subtle)] p-2.5 text-center">
+            <div className="text-[11px] text-[var(--ink-muted)]">章节数</div>
+            <div className="mt-0.5 text-lg font-bold text-[var(--ink-primary)]">
               {stats.chapterCount}
             </div>
           </div>
-          <div className="rounded-xl bg-[#F7F5F0] p-2.5 text-center dark:bg-slate-800/60">
-            <div className="text-[11px] text-stone-500 dark:text-slate-400">AI 缓存</div>
-            <div className="mt-0.5 text-lg font-bold text-stone-900 dark:text-slate-100">
+          <div className="rounded-xl bg-[var(--bg-subtle)] p-2.5 text-center">
+            <div className="text-[11px] text-[var(--ink-muted)]">AI 缓存</div>
+            <div className="mt-0.5 text-lg font-bold text-[var(--ink-primary)]">
               {stats.aiCacheCount}
             </div>
           </div>
@@ -406,13 +477,13 @@ export function SettingsPage({
         </div>
 
         {/* Include API Key opt-in toggle */}
-        <label className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-stone-200/80 bg-stone-50/70 px-3 py-2 text-xs text-stone-700 dark:border-slate-700/70 dark:bg-slate-800/40 dark:text-slate-300">
+        <label className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-secondary)]">
           <input
             type="checkbox"
             data-testid="checkbox-include-apikey"
             checked={includeApiKey}
             onChange={(e) => setIncludeApiKey(e.target.checked)}
-            className="h-4 w-4 shrink-0 rounded border-stone-300 text-[#1E3A5F] focus:ring-[#1E3A5F]"
+            className="h-4 w-4 shrink-0 rounded border-[var(--border-strong)] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
           />
           <span className="leading-snug">
             导出 JSON 时包含 API Key（默认关闭，自动剔除密钥防泄露）
@@ -426,7 +497,7 @@ export function SettingsPage({
             data-testid="btn-export-json"
             onClick={handleExportJson}
             disabled={isExporting}
-            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] disabled:opacity-50 dark:bg-blue-700 dark:hover:bg-blue-600"
+            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-50"
           >
             <Download className="h-4 w-4 shrink-0" />
             <span>导出 JSON 完整备份</span>
@@ -437,7 +508,7 @@ export function SettingsPage({
             data-testid="btn-export-csv"
             onClick={handleExportCsv}
             disabled={isExporting}
-            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-xs font-semibold text-stone-800 transition-colors hover:bg-stone-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
           >
             <FileSpreadsheet className="h-4 w-4 shrink-0" />
             <span>导出 CSV 词表</span>
@@ -447,6 +518,7 @@ export function SettingsPage({
         {exportStatus && (
           <div
             role="status"
+            data-testid="export-status-banner"
             className={`mt-2.5 flex items-start gap-2 rounded-xl border p-2.5 text-xs ${
               exportStatus.ok
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200'
@@ -464,26 +536,28 @@ export function SettingsPage({
       </section>
 
       {/* 2. Batch Import Wizard Card */}
-      <section className="rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-stone-900 dark:text-slate-100">
+          <h2 className="text-base font-bold text-[var(--ink-primary)]">
             批量导入词库与备份恢复
           </h2>
-          <span className="text-[11px] text-stone-500 dark:text-slate-400">支持 Dry-Run 预检</span>
+          <span className="text-[11px] text-[var(--ink-muted)]">支持 Dry-Run 预检</span>
         </div>
         <ImportWizard />
       </section>
 
       {/* 3. BYOK AI Provider Configuration Card */}
-      <section className="rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Cpu className="h-4.5 w-4.5 shrink-0 text-[#1E3A5F] dark:text-blue-400" />
-            <h2 className="text-base font-bold text-stone-900 dark:text-slate-100">
+            <Cpu className="h-4.5 w-4.5 shrink-0 text-[var(--brand-ink)]" />
+            <h2 className="text-base font-bold text-[var(--ink-primary)]">
               BYOK AI 模型配置
             </h2>
           </div>
-          <span className="text-[11px] text-stone-500 dark:text-slate-400">密钥仅存本机</span>
+          <span className="text-[11px] text-[var(--ink-muted)]">
+            {isAiDirty ? '有未保存更改' : '密钥仅存本机'}
+          </span>
         </div>
 
         {/* Provider preset selector */}
@@ -499,8 +573,8 @@ export function SettingsPage({
                 onClick={() => handleSelectProvider(key)}
                 className={`flex min-h-[52px] touch-manipulation flex-col items-start justify-center rounded-xl border px-3 py-2 text-left transition-all ${
                   active
-                    ? 'border-[#1E3A5F] bg-blue-50/70 text-[#1E3A5F] dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
-                    : 'border-stone-200 bg-stone-50/60 text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300'
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
                 }`}
               >
                 <span className="text-xs font-bold">{preset.name}</span>
@@ -514,47 +588,47 @@ export function SettingsPage({
 
         {/* Quick DeepSeek shortcut when openai_compatible */}
         {draftAi.provider === 'openai_compatible' && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-500 dark:text-slate-400">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
             <span>常用端点快填：</span>
             <button
               type="button"
               onClick={() =>
-                setDraftAi((prev) => ({
+                updateDraftAi((prev) => ({
                   ...prev,
                   baseUrl: 'https://api.deepseek.com/v1',
                   model: 'deepseek-chat',
                   label: 'DeepSeek',
                 }))
               }
-              className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-medium text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
             >
               DeepSeek
             </button>
             <button
               type="button"
               onClick={() =>
-                setDraftAi((prev) => ({
+                updateDraftAi((prev) => ({
                   ...prev,
                   baseUrl: 'https://api.openai.com/v1',
                   model: 'gpt-4o-mini',
                   label: 'OpenAI',
                 }))
               }
-              className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-medium text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
             >
               OpenAI
             </button>
             <button
               type="button"
               onClick={() =>
-                setDraftAi((prev) => ({
+                updateDraftAi((prev) => ({
                   ...prev,
                   baseUrl: 'https://openrouter.ai/api/v1',
                   model: 'openai/gpt-4o-mini',
                   label: 'OpenRouter',
                 }))
               }
-              className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-medium text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
             >
               OpenRouter
             </button>
@@ -566,7 +640,7 @@ export function SettingsPage({
           <div>
             <label
               htmlFor="ai-base-url"
-              className="mb-1 block text-xs font-semibold text-stone-700 dark:text-slate-300"
+              className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]"
             >
               Base URL（接口地址）
             </label>
@@ -576,18 +650,18 @@ export function SettingsPage({
               type="url"
               value={draftAi.baseUrl}
               onChange={(e) => {
-                setDraftAi((prev) => ({ ...prev, baseUrl: e.target.value }));
-                setAiSavedMsg(null);
+                const value = e.target.value;
+                updateDraftAi((prev) => ({ ...prev, baseUrl: value }));
               }}
               placeholder={PROVIDER_PRESETS[draftAi.provider].baseUrl}
-              className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-white px-3 text-base text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
             />
           </div>
 
           <div>
             <label
               htmlFor="ai-model-name"
-              className="mb-1 block text-xs font-semibold text-stone-700 dark:text-slate-300"
+              className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]"
             >
               Model 名称
             </label>
@@ -597,11 +671,11 @@ export function SettingsPage({
               type="text"
               value={draftAi.model}
               onChange={(e) => {
-                setDraftAi((prev) => ({ ...prev, model: e.target.value }));
-                setAiSavedMsg(null);
+                const value = e.target.value;
+                updateDraftAi((prev) => ({ ...prev, model: value }));
               }}
               placeholder={PROVIDER_PRESETS[draftAi.provider].model}
-              className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-white px-3 font-mono text-base text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 font-mono text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
             />
           </div>
 
@@ -609,11 +683,14 @@ export function SettingsPage({
             <div className="mb-1 flex items-center justify-between gap-2">
               <label
                 htmlFor="ai-api-key"
-                className="text-xs font-semibold text-stone-700 dark:text-slate-300"
+                className="text-xs font-semibold text-[var(--ink-secondary)]"
               >
-                API Key {!requiresKey && <span className="font-normal text-stone-400">（Ollama 可留空）</span>}
+                API Key{' '}
+                {!requiresKey && (
+                  <span className="font-normal text-[var(--ink-muted)]">（Ollama 可留空）</span>
+                )}
               </label>
-              <span className="text-[11px] text-stone-400 dark:text-slate-500">仅保存在本机</span>
+              <span className="text-[11px] text-[var(--ink-muted)]">仅保存在本机</span>
             </div>
             <div className="relative flex items-center">
               <input
@@ -622,18 +699,18 @@ export function SettingsPage({
                 type={showApiKey ? 'text' : 'password'}
                 value={draftAi.apiKey}
                 onChange={(e) => {
-                  setDraftAi((prev) => ({ ...prev, apiKey: e.target.value }));
-                  setAiSavedMsg(null);
+                  const value = e.target.value;
+                  updateDraftAi((prev) => ({ ...prev, apiKey: value }));
                 }}
                 autoComplete="off"
                 placeholder={requiresKey ? 'sk-...' : '本地 Ollama 无需填写'}
-                className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-white py-2 pr-11 pl-3 font-mono text-base text-stone-900 focus:border-[#1E3A5F] focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] py-2 pr-11 pl-3 font-mono text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none sm:text-sm"
               />
               <button
                 type="button"
                 onClick={() => setShowApiKey((v) => !v)}
                 aria-label={showApiKey ? '隐藏 API Key' : '显示 API Key'}
-                className="absolute right-1 inline-flex h-10 w-10 touch-manipulation items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                className="absolute right-1 inline-flex h-10 w-10 touch-manipulation items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
               >
                 {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -648,7 +725,7 @@ export function SettingsPage({
             data-testid="btn-test-ai"
             onClick={handleTestAi}
             disabled={isTestingAi}
-            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-xs font-semibold text-stone-800 transition-colors hover:bg-stone-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
           >
             <Wifi className={`h-4 w-4 shrink-0 ${isTestingAi ? 'animate-pulse' : ''}`} />
             <span>{isTestingAi ? '正在测试连通性...' : '测试连通性'}</span>
@@ -658,7 +735,7 @@ export function SettingsPage({
             type="button"
             data-testid="btn-save-ai"
             onClick={handleSaveAiConfig}
-            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#1E3A5F] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#162d4a] dark:bg-blue-700 dark:hover:bg-blue-600"
+            className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
           >
             <Save className="h-4 w-4 shrink-0" />
             <span>保存 AI 配置</span>
@@ -698,16 +775,16 @@ export function SettingsPage({
       </section>
 
       {/* 4. Learning Preferences & Builtin Lexicon Restore */}
-      <section className="rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#1B1F23]">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
         <div className="mb-3 flex items-center gap-2">
-          <Sliders className="h-4.5 w-4.5 shrink-0 text-[#1E3A5F] dark:text-blue-400" />
-          <h2 className="text-base font-bold text-stone-900 dark:text-slate-100">学习偏好</h2>
+          <Sliders className="h-4.5 w-4.5 shrink-0 text-[var(--brand-ink)]" />
+          <h2 className="text-base font-bold text-[var(--ink-primary)]">学习偏好</h2>
         </div>
 
         <div className="space-y-4">
           {/* Default Accent */}
           <div>
-            <p className="mb-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300">
+            <p className="mb-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
               默认发音口音
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -723,8 +800,8 @@ export function SettingsPage({
                   onClick={() => void onUpdateSettings({ accent: opt.value })}
                   className={`min-h-[44px] touch-manipulation rounded-xl border px-3 text-xs font-semibold transition-colors ${
                     settings.accent === opt.value
-                      ? 'border-[#1E3A5F] bg-blue-50/80 text-[#1E3A5F] dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
-                      : 'border-stone-200 bg-stone-50/70 text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300'
+                      ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
                   }`}
                 >
                   {opt.label}
@@ -735,7 +812,7 @@ export function SettingsPage({
 
           {/* Theme */}
           <div>
-            <p className="mb-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300">
+            <p className="mb-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
               外观主题
             </p>
             <div className="grid grid-cols-3 gap-2">
@@ -752,8 +829,8 @@ export function SettingsPage({
                   onClick={() => void onUpdateSettings({ theme: opt.value })}
                   className={`min-h-[44px] touch-manipulation rounded-xl border px-2 text-xs font-semibold transition-colors ${
                     settings.theme === opt.value
-                      ? 'border-[#1E3A5F] bg-blue-50/80 text-[#1E3A5F] dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
-                      : 'border-stone-200 bg-stone-50/70 text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300'
+                      ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
                   }`}
                 >
                   {opt.label}
@@ -764,7 +841,7 @@ export function SettingsPage({
 
           {/* Desktop Layout Mode */}
           <div>
-            <p className="mb-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300">
+            <p className="mb-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
               桌面端布局视图
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -782,8 +859,8 @@ export function SettingsPage({
                     onClick={() => void onUpdateSettings({ layoutMode: opt.value })}
                     className={`inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
                       settings.layoutMode === opt.value
-                        ? 'border-[#1E3A5F] bg-blue-50/80 text-[#1E3A5F] dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
-                        : 'border-stone-200 bg-stone-50/70 text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300'
+                        ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
@@ -794,61 +871,37 @@ export function SettingsPage({
             </div>
           </div>
 
-          {/* Daily New Words Limit */}
-          <div>
-            <p className="mb-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300">
-              每日新词上限
-            </p>
-            <div className="grid grid-cols-4 gap-2">
-              {[10, 20, 30, 50].map((limit) => (
-                <button
-                  key={limit}
-                  type="button"
-                  data-testid={`daily-limit-${limit}`}
-                  onClick={() => void onUpdateSettings({ dailyNewLimit: limit })}
-                  className={`min-h-[44px] touch-manipulation rounded-xl border px-2 text-xs font-semibold transition-colors ${
-                    settings.dailyNewLimit === limit
-                      ? 'border-[#1E3A5F] bg-blue-50/80 text-[#1E3A5F] dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
-                      : 'border-stone-200 bg-stone-50/70 text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300'
-                  }`}
-                >
-                  {limit} 词
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Daily new words + toggles */}
+          {/* Study toggles */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 px-3 py-2 text-xs text-stone-700 dark:border-slate-700/70 dark:bg-slate-800/40 dark:text-slate-300">
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-secondary)]">
               <span>切词自动播音</span>
               <input
                 type="checkbox"
                 checked={settings.autoPlayAudio}
                 onChange={(e) => void onUpdateSettings({ autoPlayAudio: e.target.checked })}
-                className="h-4 w-4 rounded border-stone-300 text-[#1E3A5F]"
+                className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--brand-primary)]"
               />
             </label>
-            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 px-3 py-2 text-xs text-stone-700 dark:border-slate-700/70 dark:bg-slate-800/40 dark:text-slate-300">
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-secondary)]">
               <span>卡片显示音标</span>
               <input
                 type="checkbox"
                 checked={settings.showPhonetics}
                 onChange={(e) => void onUpdateSettings({ showPhonetics: e.target.checked })}
-                className="h-4 w-4 rounded border-stone-300 text-[#1E3A5F]"
+                className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--brand-primary)]"
               />
             </label>
           </div>
 
-          {/* Safe restore builtin starter lexicon */}
-          <div className="border-t border-stone-200/80 pt-3.5 dark:border-slate-700/80">
+          {/* Safe non-destructive restore builtin starter lexicon */}
+          <div className="border-t border-[var(--border-hairline)] pt-3.5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-stone-800 dark:text-slate-200">
+                <p className="text-xs font-semibold text-[var(--ink-primary)]">
                   恢复内置示范词库与离线 AI 缓存
                 </p>
-                <p className="mt-0.5 text-[11px] text-stone-500 dark:text-slate-400">
-                  仅补齐缺失的内置核心词与示范缓存，绝不覆盖你已有的背词记录或导入词条。
+                <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                  仅补回缺失的内置核心词与示范缓存，绝不覆盖你已编辑的 9 项属性、学习进度或导入词条。
                 </p>
               </div>
               <button
@@ -856,14 +909,17 @@ export function SettingsPage({
                 data-testid="btn-restore-builtin"
                 onClick={handleRestoreBuiltin}
                 disabled={isRestoring}
-                className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 text-xs font-semibold text-stone-800 transition-colors hover:bg-stone-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
               >
                 <RotateCcw className={`h-3.5 w-3.5 shrink-0 ${isRestoring ? 'animate-spin' : ''}`} />
                 <span>{isRestoring ? '正在检查...' : '恢复内置示范词库'}</span>
               </button>
             </div>
             {restoreMsg && (
-              <p className="mt-2 rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-700 ring-1 ring-stone-200/80 dark:bg-slate-800/60 dark:text-slate-300 dark:ring-slate-700">
+              <p
+                data-testid="restore-builtin-status"
+                className="mt-2 rounded-lg bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--ink-secondary)] ring-1 ring-[var(--border-hairline)]"
+              >
                 {restoreMsg}
               </p>
             )}

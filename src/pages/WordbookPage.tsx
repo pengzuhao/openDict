@@ -30,7 +30,7 @@ import {
   toggleWordbookMembership,
 } from '../core/srs';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
-import type { AppSettings, ReviewRating, StoryMode, WordEntry } from '../types';
+import type { AppSettings, LayoutMode, ReviewRating, StoryMode, WordEntry } from '../types';
 
 export type WordbookFilter =
   | 'all'
@@ -43,6 +43,7 @@ export type WordbookFilter =
 export interface WordbookPageProps {
   words: WordEntry[];
   settings: AppSettings;
+  layoutMode?: LayoutMode;
   onGoTodayStudy: () => void;
   onNavigateCheckPlan: () => void;
   onOpenChapterStory: (chapter: number, mode?: StoryMode) => void;
@@ -63,11 +64,14 @@ function formatIntervalPreview(days: number): string {
 export function WordbookPage({
   words,
   settings,
+  layoutMode,
   onGoTodayStudy,
   onNavigateCheckPlan,
   onOpenChapterStory,
   onNavigateSettings,
 }: WordbookPageProps) {
+  const effectiveLayoutMode = layoutMode ?? settings.layoutMode;
+  const isWideLayout = effectiveLayoutMode === 'wide';
   const [filter, setFilter] = useState<WordbookFilter>('all');
   const [detailWordId, setDetailWordId] = useState<string | null>(null);
   const [editingWord, setEditingWord] = useState<WordEntry | null>(null);
@@ -345,7 +349,7 @@ export function WordbookPage({
 
     return (
       <div
-        className="mx-auto flex w-full max-w-2xl flex-col gap-3"
+        className="mx-auto flex min-h-[calc(100dvh-132px)] w-full max-w-2xl flex-1 flex-col gap-3"
         data-testid="wordbook-review-session"
       >
         {/* Review Session Top Strip */}
@@ -355,13 +359,13 @@ export function WordbookPage({
               type="button"
               onClick={exitReviewSession}
               data-testid="btn-exit-wordbook-review"
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
               返回生词本
             </button>
 
-            <span className="text-xs font-semibold text-[var(--ink-primary)]">
+            <span className="truncate text-xs font-semibold text-[var(--ink-primary)]">
               二次打标复习 ({Math.min(reviewIndex, reviewQueue.length)}/{reviewQueue.length})
             </span>
 
@@ -375,16 +379,16 @@ export function WordbookPage({
                 });
               }}
               aria-pressed={defaultExpanded}
-              className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2 text-xs font-medium ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-xs font-medium ${
                 defaultExpanded
                   ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
               }`}
             >
               {defaultExpanded ? (
-                <Eye className="h-3.5 w-3.5" />
+                <Eye className="h-3.5 w-3.5 shrink-0" />
               ) : (
-                <EyeOff className="h-3.5 w-3.5" />
+                <EyeOff className="h-3.5 w-3.5 shrink-0" />
               )}
               <span>默认展开</span>
             </button>
@@ -472,7 +476,9 @@ export function WordbookPage({
                       第 {currentReviewWord.chapter} 章生词
                     </span>
                   )}
-                  <FrequencyBadge frequency={currentReviewWord.frequency} />
+                  {!reviewRevealed && (
+                    <FrequencyBadge frequency={currentReviewWord.frequency} />
+                  )}
                   <BookStatusBadge status={currentReviewWord.bookStatus} inWordbook />
                 </div>
 
@@ -516,9 +522,11 @@ export function WordbookPage({
                       <p className="text-sm font-semibold text-[var(--ink-primary)]">
                         点击此处或按 Space 查看释义，再进行二次打标
                       </p>
-                      <p className="text-xs text-[var(--ink-muted)]">
-                        桌面端快捷键：Space 翻面 · 1 忘记 · 2 模糊 · 3 认识 · A/S 英美音
-                      </p>
+                      {isWideLayout && (
+                        <p className="hidden text-xs text-[var(--ink-muted)] md:block">
+                          桌面端快捷键：Space 翻面 · 1 忘记 · 2 模糊 · 3 认识 · A/S 英美音
+                        </p>
+                      )}
                     </div>
                   </button>
                 ) : (
@@ -527,6 +535,8 @@ export function WordbookPage({
                     preferredAccent={settings.accent}
                     showPhonetics={settings.showPhonetics}
                     showPronunciation={false}
+                    showPosOverview={false}
+                    showShortcutHints={isWideLayout}
                     aiOpen={reviewAiOpen}
                     onToggleAi={() => setReviewAiOpen((prev) => !prev)}
                     onNavigateSettings={onNavigateSettings}
@@ -537,7 +547,7 @@ export function WordbookPage({
 
             {/* Stage B Sticky Single-Hand Secondary Rating Dock (忘记 / 模糊 / 认识) */}
             <section
-              className="sticky bottom-[calc(60px+env(safe-area-inset-bottom,0px))] z-20 -mx-3.5 mt-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 px-3.5 py-2.5 backdrop-blur-md sm:-mx-4 sm:px-4 md:mx-0 md:rounded-2xl md:border md:bg-[var(--bg-card)]/95 md:px-3 md:shadow-sm"
+              className="sticky bottom-[calc(60px+env(safe-area-inset-bottom,0px))] z-20 -mx-3.5 mt-auto -mb-3 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 px-3.5 py-2.5 backdrop-blur-md sm:-mx-4 sm:px-4 md:mx-0 md:mb-0 md:rounded-2xl md:border md:bg-[var(--bg-card)]/95 md:px-3 md:shadow-sm"
               aria-label="生词本二次打标"
               data-testid="wordbook-rating-bar"
             >
@@ -547,13 +557,15 @@ export function WordbookPage({
                   disabled={isSubmitting}
                   onClick={() => void handleReviewRate('forgot')}
                   data-testid="rate-forgot"
-                  className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-2 py-2 text-rose-800 transition-transform hover:border-rose-400 active:scale-[0.98] disabled:opacity-60 dark:border-rose-800/80 dark:bg-rose-950/55 dark:text-rose-200"
+                  className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-2 py-2 text-rose-800 transition-transform hover:border-rose-400 active:scale-[0.98] disabled:opacity-60 dark:border-rose-800/80 dark:bg-rose-950/60 dark:text-rose-200"
                 >
                   <span className="flex items-center gap-1 text-sm font-bold">
                     忘记
-                    <kbd className="hidden rounded bg-rose-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-rose-700 md:inline dark:bg-rose-900/70 dark:text-rose-200">
-                      1
-                    </kbd>
+                    {isWideLayout && (
+                      <kbd className="hidden rounded bg-rose-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-rose-700 md:inline dark:bg-rose-900/70 dark:text-rose-200">
+                        1
+                      </kbd>
+                    )}
                   </span>
                   <span className="mt-0.5 text-[11px] opacity-80">
                     {intervalPreviews.forgot}
@@ -565,13 +577,15 @@ export function WordbookPage({
                   disabled={isSubmitting}
                   onClick={() => void handleReviewRate('fuzzy')}
                   data-testid="rate-fuzzy"
-                  className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-amber-300/90 bg-amber-50 px-2 py-2 text-amber-900 transition-transform hover:border-amber-500 active:scale-[0.98] disabled:opacity-60 dark:border-amber-700/80 dark:bg-amber-950/55 dark:text-amber-200"
+                  className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-amber-300/90 bg-amber-50 px-2 py-2 text-amber-900 transition-transform hover:border-amber-500 active:scale-[0.98] disabled:opacity-60 dark:border-amber-700/80 dark:bg-amber-950/60 dark:text-amber-200"
                 >
                   <span className="flex items-center gap-1 text-sm font-bold">
                     模糊
-                    <kbd className="hidden rounded bg-amber-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-amber-800 md:inline dark:bg-amber-900/70 dark:text-amber-200">
-                      2
-                    </kbd>
+                    {isWideLayout && (
+                      <kbd className="hidden rounded bg-amber-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-amber-800 md:inline dark:bg-amber-900/70 dark:text-amber-200">
+                        2
+                      </kbd>
+                    )}
                   </span>
                   <span className="mt-0.5 text-[11px] opacity-80">
                     {intervalPreviews.fuzzy}
@@ -583,13 +597,15 @@ export function WordbookPage({
                   disabled={isSubmitting}
                   onClick={() => void handleReviewRate('known')}
                   data-testid="rate-known"
-                  className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 px-2 py-2 text-emerald-800 transition-transform hover:border-emerald-400 active:scale-[0.98] disabled:opacity-60 dark:border-emerald-800/80 dark:bg-emerald-950/55 dark:text-emerald-200"
+                  className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 px-2 py-2 text-emerald-800 transition-transform hover:border-emerald-400 active:scale-[0.98] disabled:opacity-60 dark:border-emerald-800/80 dark:bg-emerald-950/60 dark:text-emerald-200"
                 >
                   <span className="flex items-center gap-1 text-sm font-bold">
                     认识
-                    <kbd className="hidden rounded bg-emerald-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-emerald-800 md:inline dark:bg-emerald-900/70 dark:text-emerald-200">
-                      3
-                    </kbd>
+                    {isWideLayout && (
+                      <kbd className="hidden rounded bg-emerald-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-emerald-800 md:inline dark:bg-emerald-900/70 dark:text-emerald-200">
+                        3
+                      </kbd>
+                    )}
                   </span>
                   <span className="mt-0.5 text-[11px] opacity-80">
                     {intervalPreviews.known}
@@ -604,6 +620,50 @@ export function WordbookPage({
   }
 
   // === Standard Filterable Wordbook List View ===
+  if (wordbookWords.length === 0) {
+    return (
+      <div
+        className="flex min-h-[calc(100dvh-160px)] flex-1 flex-col items-center justify-center py-6"
+        data-testid="wordbook-page"
+      >
+        <section
+          className="w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-5 py-10 text-center shadow-xs"
+          data-testid="wordbook-empty-state"
+        >
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
+            <Bookmark className="h-5 w-5" />
+          </div>
+          <h2 className="text-base font-semibold text-[var(--ink-primary)]">
+            生词本暂时为空
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-xs text-xs leading-relaxed text-[var(--ink-muted)]">
+            在「今日学习」中遇到不熟的词点击「加入生词本」，它们会汇总到这里供你进行「忘记 / 模糊 / 认识」二次打标并驱动 AI 抽查计划。
+          </p>
+          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+            <button
+              type="button"
+              onClick={onGoTodayStudy}
+              data-testid="btn-wordbook-go-today"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--brand-hover)]"
+            >
+              <span>去今日学习</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onNavigateCheckPlan}
+              data-testid="btn-wordbook-check-plan"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>直接去 AI 抽查计划</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3.5" data-testid="wordbook-page">
       {/* Top Clear Stage B Header + 2 Prominent CTAs */}
@@ -677,32 +737,8 @@ export function WordbookPage({
         })}
       </div>
 
-      {/* Empty State or Word List */}
-      {wordbookWords.length === 0 ? (
-        <section
-          className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-5 py-10 text-center shadow-xs"
-          data-testid="wordbook-empty-state"
-        >
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
-            <Bookmark className="h-5 w-5" />
-          </div>
-          <h3 className="text-base font-semibold text-[var(--ink-primary)]">
-            生词本暂时为空
-          </h3>
-          <p className="mx-auto mt-1.5 max-w-xs text-xs leading-relaxed text-[var(--ink-muted)]">
-            在「今日学习」中遇到不熟的词点击「加入生词本」，它们会汇总到这里供你进行「忘记 / 模糊 / 认识」二次打标并驱动 AI 抽查计划。
-          </p>
-          <button
-            type="button"
-            onClick={onGoTodayStudy}
-            data-testid="btn-wordbook-go-today"
-            className="mt-5 inline-flex min-h-[46px] items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--brand-hover)]"
-          >
-            <span>去今日学习</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </section>
-      ) : filteredWords.length === 0 ? (
+      {/* Empty Filter State or Word List */}
+      {filteredWords.length === 0 ? (
         <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-5 py-8 text-center">
           <p className="text-sm font-medium text-[var(--ink-primary)]">
             该分类下暂无词条
@@ -860,6 +896,7 @@ export function WordbookPage({
       <WordEditorModal
         isOpen={editingWord !== null}
         initialWord={editingWord}
+        words={words}
         onClose={() => setEditingWord(null)}
       />
     </div>

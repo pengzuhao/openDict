@@ -1,11 +1,25 @@
 import type { AccentType, AudioPlayResult } from '../types';
 
 const DEFAULT_ONLINE_TIMEOUT_MS = 2500;
+const DEFAULT_SPEECH_START_TIMEOUT_MS = 1500;
 
 let activeAudioElement: HTMLAudioElement | null = null;
+let sharedAudioContext: AudioContext | null = null;
 let audioWarmedUp = false;
 let gestureListenersAttached = false;
 let playbackSeq = 0;
+
+/**
+ * Reset module-scoped warm-up state (primarily for deterministic unit testing).
+ */
+export function resetAudioWarmUpState(): void {
+  audioWarmedUp = false;
+  gestureListenersAttached = false;
+  if (sharedAudioContext && typeof sharedAudioContext.close === 'function') {
+    void Promise.resolve(sharedAudioContext.close()).catch(() => {});
+  }
+  sharedAudioContext = null;
+}
 
 /**
  * Build the Youdao online pronunciation URL.
@@ -43,8 +57,9 @@ export function stopWordAudio(): void {
 }
 
 /**
- * Silently prime Audio and SpeechSynthesis on the first user touch/click gesture.
- * Prevents iOS Safari / Capacitor WKWebView autoplay blocking.
+ * Unlock a shared Web AudioContext (playing a 1-sample silent buffer inside the first
+ * user pointer/touch/click gesture) and warm up SpeechSynthesis voices so iOS Safari /
+ * Capacitor WKWebView actually unlocks audio playback.
  */
 export function warmUpAudio(): void {
   if (audioWarmedUp || typeof window === 'undefined') {
@@ -56,29 +71,51 @@ export function warmUpAudio(): void {
     audioWarmedUp = true;
 
     try {
-      if (typeof Audio !== 'undefined') {
-        const silent = new Audio();
-        silent.muted = true;
-        silent.preload = 'none';
+      const AudioCtx =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        if (!sharedAudioContext) {
+          sharedAudioContext = new AudioCtx();
+        }
+        if (
+          sharedAudioContext.state === 'suspended' &&
+          typeof sharedAudioContext.resume === 'function'
+        ) {
+          void Promise.resolve(sharedAudioContext.resume()).catch(() => {});
+        }
+        if (
+          typeof sharedAudioContext.createBuffer === 'function' &&
+          typeof sharedAudioContext.createBufferSource === 'function'
+        ) {
+          const silentBuffer = sharedAudioContext.createBuffer(1, 1, 22050);
+          const source = sharedAudioContext.createBufferSource();
+          source.buffer = silentBuffer;
+          source.connect(sharedAudioContext.destination);
+          source.start(0);
+        }
       }
     } catch {
-      // Ignore environments without Audio constructor
+      // Ignore environments without Web AudioContext support
     }
 
     try {
-      if ('speechSynthesis' in window && window.speechSynthesis) {
+      if ('speechSynthesis' in window && window.speechSynthesis?.getVoices) {
         window.speechSynthesis.getVoices();
       }
     } catch {
       // Ignore speechSynthesis init errors
     }
 
+    window.removeEventListener('pointerdown', doWarmUp);
     window.removeEventListener('touchstart', doWarmUp);
     window.removeEventListener('click', doWarmUp);
+    gestureListenersAttached = false;
   };
 
   if (!gestureListenersAttached) {
     gestureListenersAttached = true;
+    window.addEventListener('pointerdown', doWarmUp, { once: true, passive: true });
     window.addEventListener('touchstart', doWarmUp, { once: true, passive: true });
     window.addEventListener('click', doWarmUp, { once: true, passive: true });
   }
@@ -104,6 +141,13 @@ function playOnlineYoudao(
     activeAudioElement = audio;
 
     let settled = false;
+    const onEndedCleanup = () => {
+      if (activeAudioElement === audio) {
+        activeAudioElement = null;
+      }
+      audio.removeEventListener('ended', onEndedCleanup);
+    };
+
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
@@ -111,14 +155,17 @@ function playOnlineYoudao(
       audio.removeEventListener('playing', onPlaying);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
-      if (!ok && activeAudioElement === audio) {
-        try {
-          audio.pause();
-          audio.src = '';
-        } catch {
-          // ignore
+      if (!ok) {
+        audio.removeEventListener('ended', onEndedCleanup);
+        if (activeAudioElement === audio) {
+          try {
+            audio.pause();
+            audio.src = '';
+          } catch {
+            // ignore
+          }
+          activeAudioElement = null;
         }
-        activeAudioElement = null;
       }
       resolve(ok);
     };
@@ -136,6 +183,7 @@ function playOnlineYoudao(
 
     audio.addEventListener('playing', onPlaying);
     audio.addEventListener('ended', onEnded);
+    audio.addEventListener('ended', onEndedCleanup);
     audio.addEventListener('error', onError);
 
     try {
@@ -149,7 +197,11 @@ function playOnlineYoudao(
   });
 }
 
-function playWebSpeech(word: string, accent: AccentType): Promise<boolean> {
+function playWebSpeech(
+  word: string,
+  accent: AccentType,
+  startTimeoutMs: number = DEFAULT_SPEECH_START_TIMEOUT_MS,
+): Promise<boolean> {
   return new Promise((resolve) => {
     if (
       typeof window === 'undefined' ||
@@ -170,7 +222,7 @@ function playWebSpeech(word: string, accent: AccentType): Promise<boolean> {
       utterance.lang = targetLang;
       utterance.rate = 0.95;
 
-      const voices = synth.getVoices ? synth.getVoices() : [];
+      const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
       const exactVoice = voices.find(
         (v) => v.lang.toLowerCase() === targetLang.toLowerCase(),
       );
@@ -193,8 +245,17 @@ function playWebSpeech(word: string, accent: AccentType): Promise<boolean> {
       utterance.onend = () => done(true);
       utterance.onerror = () => done(false);
 
-      // Some browsers never fire onstart synchronously; resolve optimistically if queued
-      const guardTimer = setTimeout(() => done(true), 600);
+      // Honest timeout: if neither onstart nor onend fires (e.g., silent Android WebView /
+      // blocked autoplay on iOS WKWebView), cancel and report false instead of faking success.
+      const guardTimer = setTimeout(() => {
+        try {
+          synth.cancel();
+        } catch {
+          // ignore
+        }
+        done(false);
+      }, startTimeoutMs);
+
       synth.speak(utterance);
     } catch {
       resolve(false);
@@ -209,7 +270,7 @@ function playWebSpeech(word: string, accent: AccentType): Promise<boolean> {
 export async function playWordAudio(
   word: string,
   accent: AccentType = 'uk',
-  options: { timeoutMs?: number; preferSpeech?: boolean } = {},
+  options: { timeoutMs?: number; speechTimeoutMs?: number; preferSpeech?: boolean } = {},
 ): Promise<AudioPlayResult> {
   const cleanWord = word.trim();
   if (!cleanWord) {
@@ -225,6 +286,7 @@ export async function playWordAudio(
   stopWordAudio();
   const seq = playbackSeq;
   const timeoutMs = options.timeoutMs ?? DEFAULT_ONLINE_TIMEOUT_MS;
+  const speechTimeoutMs = options.speechTimeoutMs ?? DEFAULT_SPEECH_START_TIMEOUT_MS;
 
   if (!options.preferSpeech) {
     const onlineOk = await playOnlineYoudao(cleanWord, accent, timeoutMs);
@@ -257,7 +319,7 @@ export async function playWordAudio(
     };
   }
 
-  const speechOk = await playWebSpeech(cleanWord, accent);
+  const speechOk = await playWebSpeech(cleanWord, accent, speechTimeoutMs);
   if (seq !== playbackSeq) {
     return {
       ok: false,

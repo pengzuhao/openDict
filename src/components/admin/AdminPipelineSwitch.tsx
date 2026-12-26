@@ -20,13 +20,13 @@ export function AdminPipelineSwitch({
       className={`rounded-2xl border p-4 shadow-xs transition-colors ${
         isEnabled
           ? 'border-emerald-300/90 bg-emerald-50/50 dark:border-emerald-800/70 dark:bg-emerald-950/25'
-          : 'border-stone-200/90 bg-white dark:border-slate-700/80 dark:bg-[#1B1F23]'
+          : 'border-[var(--border-hairline)] bg-[var(--bg-card)]'
       }`}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-bold text-stone-900 dark:text-slate-100">
+            <h2 className="text-sm font-bold text-[var(--ink-primary)]">
               启用 GitHub 词库检索与多事实源交叉验证
             </h2>
             <span
@@ -51,7 +51,7 @@ export function AdminPipelineSwitch({
             </span>
           </div>
 
-          <p className="text-xs leading-relaxed text-stone-600 dark:text-slate-400">
+          <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
             {isEnabled
               ? '已解锁第 1 步 GitHub 开源词库检索与第 2 步 Free Dictionary / Wiktionary / Datamuse 三源交叉验证。开关状态自动持久化保存，刷新页面后保持开启。'
               : '默认关闭。关闭状态下系统将严格拦截所有 GitHub 与外部词典网络请求（零外部请求），你仍可在本地手动新建、编辑并发布 9 项标准属性词条。'}
@@ -69,14 +69,14 @@ export function AdminPipelineSwitch({
           onClick={() => void onChange({ enabled: !isEnabled })}
           className={`inline-flex min-h-[44px] shrink-0 touch-manipulation items-center gap-2.5 self-start rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all disabled:opacity-50 sm:self-center ${
             isEnabled
-              ? 'border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700 dark:border-emerald-500 dark:bg-emerald-600'
-              : 'border-stone-300 bg-stone-100 text-stone-800 hover:bg-stone-200 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200'
+              ? 'border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700'
+              : 'border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]'
           }`}
         >
           <span
             aria-hidden="true"
             className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-              isEnabled ? 'bg-white/30' : 'bg-stone-300 dark:bg-slate-600'
+              isEnabled ? 'bg-white/30' : 'bg-[var(--border-strong)]'
             }`}
           >
             <span
@@ -90,23 +90,23 @@ export function AdminPipelineSwitch({
       </div>
 
       {/* Pipeline capability strip */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-2.5 text-[11px] dark:border-slate-700/70">
-        <div className="flex flex-wrap items-center gap-2 text-stone-500 dark:text-slate-400">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2 text-[var(--ink-muted)]">
           <span className="inline-flex items-center gap-1">
             <Globe className="h-3.5 w-3.5 shrink-0" />
             <span>数据源：GitHub Search · Free Dictionary · Wiktionary · Datamuse</span>
           </span>
         </div>
 
-        <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 text-stone-600 dark:text-slate-300">
+        <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 text-[var(--ink-secondary)]">
           <input
             type="checkbox"
             checked={Boolean(config.autoEnrichWithAi)}
             disabled={disabled}
             onChange={(e) => void onChange({ autoEnrichWithAi: e.target.checked })}
-            className="h-4 w-4 rounded border-stone-300 text-[#1E3A5F]"
+            className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--brand-primary)]"
           />
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#1E3A5F] dark:text-blue-400" />
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--brand-ink)]" />
           <span>验证后自动尝试 AI 补全缺失属性</span>
         </label>
       </div>

@@ -30,6 +30,7 @@ import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import {
   TOPIC_LABELS,
   type AppSettings,
+  type LayoutMode,
   type StoryMode,
   type WordEntry,
 } from '../types';
@@ -37,6 +38,7 @@ import {
 export interface TodayStudyPageProps {
   words: WordEntry[];
   settings: AppSettings;
+  layoutMode?: LayoutMode;
   selectedChapter: number | null;
   onSelectChapter: (chapter: number | null) => void;
   onOpenChapterStory: (chapter: number, mode: StoryMode) => void;
@@ -45,18 +47,27 @@ export interface TodayStudyPageProps {
 }
 
 function isWordLearned(word: WordEntry): boolean {
-  return Boolean(word.learnedInChapter) || word.bookStatus !== 'new';
+  return Boolean(word.learnedInChapter) || (word.inWordbook && word.bookStatus !== 'new');
+}
+
+function compactChapterTitle(title: string): string {
+  const cleaned = title.replace(/^第\s*\d+\s*章\s*[·:：-]?\s*/, '').trim();
+  const lead = cleaned.split(/[与&·、/／\s]/)[0] ?? cleaned;
+  return lead.slice(0, 4);
 }
 
 export function TodayStudyPage({
   words,
   settings,
+  layoutMode,
   selectedChapter,
   onSelectChapter,
   onOpenChapterStory,
   onOpenWordbook,
   onNavigateSettings,
 }: TodayStudyPageProps) {
+  const effectiveLayoutMode = layoutMode ?? settings.layoutMode;
+  const isWideLayout = effectiveLayoutMode === 'wide';
   const chapterSummaries = useMemo(() => buildChapterSummaries(words), [words]);
 
   // Pin active chapter so finishing the 20th word keeps the Chapter Completion Gate visible
@@ -334,10 +345,13 @@ export function TodayStudyPage({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3" data-testid="today-study-page">
+    <div
+      className="mx-auto flex min-h-[calc(100dvh-132px)] w-full max-w-2xl flex-1 flex-col gap-3"
+      data-testid="today-study-page"
+    >
       {/* Top Concise Chapter Progress & Control Strip */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-2.5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div
             className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)]"
             data-testid="today-progress-strip"
@@ -361,20 +375,25 @@ export function TodayStudyPage({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0">
             <select
               aria-label="切换学习章节"
               value={selectedChapter === null ? 'auto' : String(selectedChapter)}
               onChange={(e) => handleChapterChange(e.target.value)}
               data-testid="today-chapter-select"
-              className="min-h-[36px] max-w-[152px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 text-base sm:text-xs font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+              className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-[13px] font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none sm:w-auto sm:flex-initial"
             >
               <option value="auto">自动推进章节</option>
-              {chapterSummaries.map((ch) => (
-                <option key={ch.chapter} value={ch.chapter}>
-                  第 {ch.chapter} 章 ({ch.learnedCount}/{ch.total})
-                </option>
-              ))}
+              {chapterSummaries.map((ch) => {
+                const shortTitle = compactChapterTitle(ch.title);
+                return (
+                  <option key={ch.chapter} value={ch.chapter}>
+                    {shortTitle
+                      ? `第 ${ch.chapter} 章 · ${shortTitle} (${ch.learnedCount}/${ch.total})`
+                      : `第 ${ch.chapter} 章 (${ch.learnedCount}/${ch.total})`}
+                  </option>
+                );
+              })}
             </select>
 
             <button
@@ -383,16 +402,16 @@ export function TodayStudyPage({
               aria-pressed={defaultExpanded}
               data-testid="toggle-default-expanded"
               title={defaultExpanded ? '已开启默认展开详情' : '默认隐藏详情以主动回忆'}
-              className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-3 text-xs font-medium transition-colors ${
                 defaultExpanded
                   ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
               }`}
             >
               {defaultExpanded ? (
-                <Eye className="h-3.5 w-3.5" />
+                <Eye className="h-3.5 w-3.5 shrink-0" />
               ) : (
-                <EyeOff className="h-3.5 w-3.5" />
+                <EyeOff className="h-3.5 w-3.5 shrink-0" />
               )}
               <span>默认展开</span>
             </button>
@@ -574,7 +593,7 @@ export function TodayStudyPage({
                   第 {currentWord.chapter} 章 · {safeIndex + 1}/{chapterWords.length}
                 </span>
 
-                <FrequencyBadge frequency={currentWord.frequency} />
+                {!isRevealed && <FrequencyBadge frequency={currentWord.frequency} />}
 
                 {isWordLearned(currentWord) && (
                   <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300">
@@ -594,7 +613,7 @@ export function TodayStudyPage({
                 type="button"
                 onClick={() => setEditingWord(currentWord)}
                 aria-label="编辑当前词条"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
               >
                 <Pencil className="h-4 w-4" />
               </button>
@@ -649,6 +668,8 @@ export function TodayStudyPage({
                     preferredAccent={settings.accent}
                     showPhonetics={settings.showPhonetics}
                     showPronunciation={false}
+                    showPosOverview={false}
+                    showShortcutHints={isWideLayout}
                     aiOpen={aiOpen}
                     onToggleAi={() => setAiOpen((prev) => !prev)}
                     onNavigateSettings={onNavigateSettings}
@@ -661,7 +682,7 @@ export function TodayStudyPage({
                         onOpenChapterStory(currentWord.chapter, 'chapter_story')
                       }
                       data-testid="btn-goto-chapter-story"
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"
                     >
                       <BookOpen className="h-3.5 w-3.5" />
                       第 {currentWord.chapter} 章用法故事
@@ -671,7 +692,7 @@ export function TodayStudyPage({
                       <button
                         type="button"
                         onClick={() => setBrowsingCompleted(false)}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2.5 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-xl px-3 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
                       >
                         返回完成页
                       </button>
@@ -682,42 +703,47 @@ export function TodayStudyPage({
             </div>
           </article>
 
-          {/* Subtle Prev/Next + Desktop Keyboard Legend */}
-          <div className="flex items-center justify-between px-1 text-[11px] text-[var(--ink-muted)]">
+          {/* Subtle Prev/Next + Wide-Mode Desktop Keyboard Legend */}
+          <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-[var(--ink-muted)]">
             <button
               type="button"
               disabled={safeIndex <= 0}
               onClick={() => handleStep(-1)}
               data-testid="study-prev-word"
-              className="inline-flex min-h-[36px] items-center gap-0.5 rounded-lg px-2 hover:bg-[var(--bg-subtle)] disabled:opacity-35"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xl px-2.5 hover:bg-[var(--bg-subtle)] disabled:opacity-35"
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
+              <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
               上一词
             </button>
 
-            <div className="hidden items-center gap-2.5 md:flex">
-              <span>Space 翻面</span>
-              <span>Enter/→ 下一个</span>
-              <span>B 生词本</span>
-              <span>A/S 英美音</span>
-              <span>D AI解析</span>
-            </div>
+            {isWideLayout && (
+              <div
+                className="hidden items-center gap-2.5 whitespace-nowrap md:flex"
+                data-testid="study-keyboard-legend"
+              >
+                <span>Space 翻面</span>
+                <span>Enter/→ 下一个</span>
+                <span>B 生词本</span>
+                <span>A/S 英美音</span>
+                <span>D AI解析</span>
+              </div>
+            )}
 
             <button
               type="button"
               disabled={safeIndex >= chapterWords.length - 1}
               onClick={() => handleStep(1)}
               data-testid="study-next-skip"
-              className="inline-flex min-h-[36px] items-center gap-0.5 rounded-lg px-2 hover:bg-[var(--bg-subtle)] disabled:opacity-35"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xl px-2.5 hover:bg-[var(--bg-subtle)] disabled:opacity-35"
             >
               下一词
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
             </button>
           </div>
 
           {/* Stage A Sticky Single-Hand Bottom Action Dock (NO forgot/fuzzy/known here!) */}
           <section
-            className="sticky bottom-[calc(60px+env(safe-area-inset-bottom,0px))] z-20 -mx-3.5 mt-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 px-3.5 py-2.5 backdrop-blur-md sm:-mx-4 sm:px-4 md:mx-0 md:rounded-2xl md:border md:bg-[var(--bg-card)]/95 md:px-3 md:shadow-sm"
+            className="sticky bottom-[calc(60px+env(safe-area-inset-bottom,0px))] z-20 -mx-3.5 mt-auto -mb-3 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 px-3.5 py-2.5 backdrop-blur-md sm:-mx-4 sm:px-4 md:mx-0 md:mb-0 md:rounded-2xl md:border md:bg-[var(--bg-card)]/95 md:px-3 md:shadow-sm"
             aria-label="章节学习操作栏"
             data-testid="study-action-bar"
           >
@@ -766,7 +792,8 @@ export function TodayStudyPage({
       <WordEditorModal
         isOpen={editingWord !== null}
         initialWord={editingWord}
-        defaultChapter={activeChapter ?? 1}
+        words={words}
+        defaultChapter={activeChapter ?? undefined}
         onClose={() => setEditingWord(null)}
       />
     </div>

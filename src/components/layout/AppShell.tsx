@@ -23,8 +23,8 @@ const TAB_META: Array<{
   { id: 'today', label: '今日学习', pageTitle: '今日学习', icon: BookOpen },
   { id: 'chapters', label: '章节词库', pageTitle: '章节词库', icon: Layers },
   { id: 'wordbook', label: '生词本', pageTitle: '生词本', icon: Bookmark },
-  { id: 'studio', label: '故事抽查', pageTitle: '故事与抽查', icon: Sparkles },
-  { id: 'settings', label: '设置管理', pageTitle: '设置与管理', icon: Settings },
+  { id: 'studio', label: '故事抽查', pageTitle: '故事抽查', icon: Sparkles },
+  { id: 'settings', label: '设置管理', pageTitle: '设置管理', icon: Settings },
 ];
 
 export interface AppShellProps {
@@ -58,7 +58,7 @@ export function AppShell({
 }: AppShellProps) {
   const pageTitle =
     activeTab === 'admin'
-      ? '后台词库发布台'
+      ? '后台发布'
       : (TAB_META.find((t) => t.id === activeTab)?.pageTitle ?? TAB_META[0].pageTitle);
   const isMobileFrame = layoutMode === 'mobile';
 
@@ -80,7 +80,7 @@ export function AppShell({
       >
         {/* Sticky Compact Top Header */}
         <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/92 backdrop-blur-md safe-top">
-          <div className="flex min-h-[52px] items-center justify-between gap-2 px-3.5 sm:px-4">
+          <div className="flex min-h-[54px] items-center justify-between gap-2 px-3 sm:px-4">
             {/* Left: Minimal Brand + Page Title */}
             <div className="flex min-w-0 items-center gap-2">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-primary)] font-oxford text-sm font-bold text-white shadow-xs">
@@ -88,28 +88,30 @@ export function AppShell({
               </span>
               <div className="min-w-0">
                 <div className="flex items-baseline gap-1.5">
-                  <h1 className="truncate text-[15px] font-semibold tracking-tight text-[var(--ink-primary)]">
+                  <h1 className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-[var(--ink-primary)]">
                     {pageTitle}
                   </h1>
-                  <span className="hidden text-[11px] font-medium text-[var(--ink-muted)] sm:inline">
-                    OpenDict
-                  </span>
+                  {!isMobileFrame && (
+                    <span className="hidden text-[11px] font-medium text-[var(--ink-muted)] sm:inline">
+                      OpenDict
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
             {/* Right: Accent Pill + Theme Toggle + Subtle Admin Button + Desktop Viewport Switch */}
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
               {/* UK / US Accent Toggle */}
               <button
                 type="button"
                 onClick={onToggleAccent}
                 aria-label={`切换默认口音，当前${accent === 'uk' ? '英音 UK' : '美音 US'}`}
                 data-testid="header-accent-toggle"
-                className="inline-flex min-h-[36px] items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] p-0.5 text-[11px] font-semibold"
+                className="inline-flex min-h-[40px] items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] p-0.5 text-[11px] font-semibold"
               >
                 <span
-                  className={`rounded-md px-2 py-1 transition-colors ${
+                  className={`rounded-md px-2 py-1.5 leading-none transition-colors ${
                     accent === 'uk'
                       ? 'bg-[var(--brand-primary)] text-white'
                       : 'text-[var(--ink-muted)]'
@@ -118,7 +120,7 @@ export function AppShell({
                   UK
                 </span>
                 <span
-                  className={`rounded-md px-2 py-1 transition-colors ${
+                  className={`rounded-md px-2 py-1.5 leading-none transition-colors ${
                     accent === 'us'
                       ? 'bg-[var(--brand-primary)] text-white'
                       : 'text-[var(--ink-muted)]'
@@ -135,7 +137,7 @@ export function AppShell({
                 title={`主题：${themeLabel}（点击切换）`}
                 aria-label={`切换主题，当前${themeLabel}`}
                 data-testid="header-theme-toggle"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
               >
                 {theme === 'light' ? (
                   <Sun className="h-4 w-4" />
@@ -154,7 +156,7 @@ export function AppShell({
                   title="后台词库发布台"
                   aria-label="进入后台词库发布台"
                   data-testid="header-admin-btn"
-                  className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                  className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors ${
                     activeTab === 'admin'
                       ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
@@ -166,38 +168,44 @@ export function AppShell({
 
               {/* Desktop Mobile-Preview vs Wide-Workbench Switch */}
               <div
-                className="hidden items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] p-0.5 md:inline-flex"
+                className="hidden min-h-[40px] items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] p-0.5 md:inline-flex"
                 data-testid="header-layout-toggle"
               >
                 <button
                   type="button"
                   onClick={() => onChangeLayoutMode('mobile')}
                   aria-pressed={isMobileFrame}
+                  aria-label="手机视图"
                   title="手机视图"
                   data-testid="layout-btn-mobile"
-                  className={`inline-flex h-8 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors ${
+                  className={`inline-flex h-9 items-center justify-center gap-1 rounded-md text-[11px] font-medium transition-colors ${
+                    isMobileFrame ? 'w-8' : 'px-2'
+                  } ${
                     isMobileFrame
                       ? 'bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  <Smartphone className="h-3.5 w-3.5" />
-                  <span>手机</span>
+                  <Smartphone className="h-3.5 w-3.5 shrink-0" />
+                  <span className={isMobileFrame ? 'sr-only' : ''}>手机</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onChangeLayoutMode('wide')}
                   aria-pressed={!isMobileFrame}
+                  aria-label="宽屏视图"
                   title="宽屏视图"
                   data-testid="layout-btn-wide"
-                  className={`inline-flex h-8 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors ${
+                  className={`inline-flex h-9 items-center justify-center gap-1 rounded-md text-[11px] font-medium transition-colors ${
+                    isMobileFrame ? 'w-8' : 'px-2'
+                  } ${
                     !isMobileFrame
                       ? 'bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  <Monitor className="h-3.5 w-3.5" />
-                  <span>宽屏</span>
+                  <Monitor className="h-3.5 w-3.5 shrink-0" />
+                  <span className={isMobileFrame ? 'sr-only' : ''}>宽屏</span>
                 </button>
               </div>
             </div>
@@ -205,7 +213,7 @@ export function AppShell({
         </header>
 
         {/* Main Content */}
-        <main className="min-w-0 flex-1 px-3.5 pt-3 pb-[calc(80px+env(safe-area-inset-bottom,0px))] sm:px-4">
+        <main className="flex min-w-0 flex-1 flex-col px-3.5 pt-3 pb-[calc(72px+env(safe-area-inset-bottom,0px))] sm:px-4">
           {children}
         </main>
 
@@ -240,12 +248,12 @@ export function AppShell({
                   data-testid={`nav-tab-${tab.id}`}
                   className={`relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition-colors ${
                     isActive
-                      ? 'text-[var(--brand-primary)]'
+                      ? 'text-[var(--brand-primary-text)]'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]'
                   }`}
                 >
                   {isActive && (
-                    <span className="absolute top-0 left-1/2 h-0.5 w-8 -translate-x-1/2 rounded-full bg-[var(--brand-primary)]" />
+                    <span className="absolute top-0 left-1/2 h-0.5 w-8 -translate-x-1/2 rounded-full bg-[var(--brand-primary-text)]" />
                   )}
                   <span className="relative flex items-center justify-center">
                     <Icon

@@ -207,11 +207,67 @@ export async function saveSettings(
   return next;
 }
 
+function isProtectedFromSeedOverwrite(existing: WordEntry): boolean {
+  if (existing.source !== 'builtin') return true;
+  if (
+    existing.publishedBy === 'admin_manual' ||
+    existing.publishedBy === 'admin_pipeline' ||
+    existing.publishedBy === 'import'
+  ) {
+    return true;
+  }
+  if (existing.createdAt && existing.updatedAt && existing.updatedAt > existing.createdAt) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Non-destructively restore only MISSING built-in words (and missing curated AI cache).
+ * NEVER modifies or overwrites any existing word or user-edited 9-attribute fields.
+ */
+export async function restoreMissingBuiltinWords(
+  database: OpenDictDB = db,
+): Promise<{ added: number; skipped: number; seededAiCache: number }> {
+  let added = 0;
+  let skipped = 0;
+  let seededAiCache = 0;
+
+  await database.transaction('rw', database.words, database.aiCache, async () => {
+    const existingIds = new Set(await database.words.toCollection().primaryKeys());
+    const missingWords: WordEntry[] = [];
+
+    for (const builtin of BUILTIN_WORDS) {
+      if (existingIds.has(builtin.id)) {
+        skipped += 1;
+      } else {
+        missingWords.push(builtin);
+        added += 1;
+      }
+    }
+
+    if (missingWords.length > 0) {
+      await database.words.bulkPut(missingWords);
+    }
+
+    const existingCacheIds = new Set(await database.aiCache.toCollection().primaryKeys());
+    const missingCache = CURATED_AI_CACHE.filter((c) => !existingCacheIds.has(c.id));
+    if (missingCache.length > 0) {
+      await database.aiCache.bulkPut(missingCache);
+      seededAiCache = missingCache.length;
+    }
+  });
+
+  return { added, skipped, seededAiCache };
+}
+
 /**
  * Idempotently seed or upgrade the 100 built-in IELTS core words (full 9 attributes)
  * and curated offline AI cache.
  * Strictly preserves existing user learning progress (`learnedInChapter`, `inWordbook`,
- * `bookStatus`, `srs`, `notes`) across seed version upgrades.
+ * `bookStatus`, `srs`, `notes`) AND never overwrites user-edited words
+ * (`publishedBy === 'admin_manual' | 'admin_pipeline'`, `source !== 'builtin'`,
+ * or `updatedAt > createdAt`).
  */
 export async function ensureSeedData(
   database: OpenDictDB = db,
@@ -242,8 +298,8 @@ export async function ensureSeedData(
         if (!existing) {
           wordsToWrite.push(builtin);
           seededWords += 1;
-        } else if (existing.source === 'builtin') {
-          // Upgrade built-in 9-attribute metadata while strictly preserving user progress
+        } else if (!isProtectedFromSeedOverwrite(existing)) {
+          // Upgrade untouched built-in 9-attribute metadata while preserving user progress
           wordsToWrite.push({
             ...builtin,
             learnedInChapter:

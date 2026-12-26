@@ -29,6 +29,18 @@ export function AudioButton({
   const [playing, setPlaying] = useState(false);
   const [fallbackSource, setFallbackSource] = useState<AudioPlaybackSource | null>(null);
   const resetTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setFallbackSource(null);
@@ -36,6 +48,7 @@ export function AudioButton({
     return () => {
       if (resetTimerRef.current !== null) {
         window.clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
       }
     };
   }, [word, accent]);
@@ -46,10 +59,12 @@ export function AudioButton({
     }
     if (resetTimerRef.current !== null) {
       window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
     }
     setPlaying(true);
     try {
       const result = await playWordAudio(word, accent);
+      if (!mountedRef.current) return;
       if (result.source === 'speech') {
         setFallbackSource('speech');
       } else if (!result.ok) {
@@ -58,9 +73,14 @@ export function AudioButton({
         setFallbackSource(null);
       }
     } finally {
-      resetTimerRef.current = window.setTimeout(() => {
-        setPlaying(false);
-      }, 450);
+      if (mountedRef.current) {
+        resetTimerRef.current = window.setTimeout(() => {
+          resetTimerRef.current = null;
+          if (mountedRef.current) {
+            setPlaying(false);
+          }
+        }, 450);
+      }
     }
   };
 

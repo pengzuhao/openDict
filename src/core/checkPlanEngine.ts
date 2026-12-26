@@ -1,4 +1,4 @@
-import { db, saveCheckPlan, type OpenDictDB } from '../db';
+import { db, normalizeWordId, saveCheckPlan, type OpenDictDB } from '../db';
 import type {
   AiCheckPlan,
   AiProviderConfig,
@@ -317,7 +317,7 @@ function validateAiCheckPlanPayload(
         '请点击重新生成。',
       );
     }
-    const matchedWord = wordsById.get(wordId);
+    const matchedWord = wordsById.get(wordId) ?? wordsById.get(normalizeWordId(wordId));
     if (!matchedWord) {
       throw new AiClientError(
         'SCHEMA_MISMATCH',
@@ -366,10 +366,10 @@ function validateAiCheckPlanPayload(
       );
     }
 
-    if (seenWordIds.has(wordId)) {
+    if (seenWordIds.has(matchedWord.id)) {
       continue;
     }
-    seenWordIds.add(wordId);
+    seenWordIds.add(matchedWord.id);
 
     items.push({
       id: `item:${items.length}:${matchedWord.id}`,
@@ -484,7 +484,8 @@ function deterministicHash(input: string): number {
 
 /**
  * Generate distinct plausible Chinese meanings from other words for the `en_to_meaning`
- * 4-option quick-review mode. Never includes the target word's own meaning.
+ * 4-option quick-review mode. Safely handles small vocabularies (`allWords.length < 4`),
+ * never loops infinitely, and never duplicates any meaning of the target word.
  */
 export function buildDistractorMeanings(
   targetWord: WordEntry,
@@ -492,16 +493,24 @@ export function buildDistractorMeanings(
   count = 3,
 ): string[] {
   const desired = Math.max(0, Math.trunc(count));
-  if (desired === 0) return [];
-
-  const targetMeaning = extractPrimaryMeaning(targetWord);
-  const usedMeanings = new Set<string>();
-  if (targetMeaning) {
-    usedMeanings.add(targetMeaning.toLowerCase());
+  if (desired === 0 || !Array.isArray(allWords) || allWords.length <= 1) {
+    return [];
   }
 
-  const targetPosSet = new Set(targetWord.pos);
-  const targetTopicSet = new Set(targetWord.topics);
+  const usedMeanings = new Set<string>();
+  const targetPrimary = extractPrimaryMeaning(targetWord);
+  if (targetPrimary) {
+    usedMeanings.add(targetPrimary.toLowerCase());
+  }
+  for (const pm of targetWord.posMeanings ?? []) {
+    const m = pm.meaning?.trim();
+    if (m && !m.includes('待补全')) {
+      usedMeanings.add(m.toLowerCase());
+    }
+  }
+
+  const targetPosSet = new Set(targetWord.pos ?? []);
+  const targetTopicSet = new Set(targetWord.topics ?? []);
   const targetWordLower = targetWord.word.trim().toLowerCase();
 
   const scored = allWords
@@ -510,9 +519,9 @@ export function buildDistractorMeanings(
       const meaning = extractPrimaryMeaning(w);
       if (!meaning) return null;
 
-      const samePos = w.pos.some((p) => targetPosSet.has(p));
+      const samePos = (w.pos ?? []).some((p) => targetPosSet.has(p));
       const sameChapter = w.chapter === targetWord.chapter;
-      const sameTopic = w.topics.some((t) => targetTopicSet.has(t));
+      const sameTopic = (w.topics ?? []).some((t) => targetTopicSet.has(t));
 
       let plausibility = 0;
       if (samePos) plausibility += 4;
@@ -524,23 +533,65 @@ export function buildDistractorMeanings(
     })
     .filter((entry): entry is { meaning: string; plausibility: number; tieBreak: number } => entry !== null);
 
+  if (scored.length === 0) {
+    return [];
+  }
+
   scored.sort((a, b) => {
     if (b.plausibility !== a.plausibility) return b.plausibility - a.plausibility;
     return a.tieBreak - b.tieBreak;
   });
 
+  const maxAvailable = Math.min(desired, scored.length);
   const distractors: string[] = [];
   for (const item of scored) {
     const key = item.meaning.toLowerCase();
     if (usedMeanings.has(key)) continue;
     usedMeanings.add(key);
     distractors.push(item.meaning);
-    if (distractors.length >= desired) {
+    if (distractors.length >= maxAvailable) {
       break;
     }
   }
 
   return distractors;
+}
+
+/**
+ * Reset all per-item completion/accuracy flags and plan-level `completedAt` timestamp
+ * in `db.checkPlans` so rerunning a plan starts from a completely clean slate.
+ */
+export async function resetCheckPlanProgress(
+  planId: string,
+  database: OpenDictDB = db,
+): Promise<AiCheckPlan | undefined> {
+  let resetPlan: AiCheckPlan | undefined;
+
+  await database.transaction('rw', database.checkPlans, async () => {
+    const existing = await database.checkPlans.get(planId);
+    if (!existing) {
+      resetPlan = undefined;
+      return;
+    }
+
+    const nextItems: CheckPlanItem[] = existing.items.map((item) => {
+      const { isCorrect: _clearedIsCorrect, ...rest } = item;
+      return {
+        ...rest,
+        completed: false,
+      };
+    });
+
+    const { completedAt: _clearedCompletedAt, ...planRest } = existing;
+    resetPlan = {
+      ...planRest,
+      items: nextItems,
+    };
+
+    await database.checkPlans.put(resetPlan);
+  });
+
+  return resetPlan;
 }
 
 /**

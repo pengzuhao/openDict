@@ -8,11 +8,18 @@ import {
   OpenDictDB,
   ensureSeedData,
   getSettings,
+  restoreMissingBuiltinWords,
   saveSettings,
 } from '../../../src/db';
 import { BUILTIN_WORDS } from '../../../src/data/builtinWords';
 import { CURATED_AI_CACHE } from '../../../src/data/curatedAiCache';
-import { getYoudaoAudioUrl, playWordAudio, stopWordAudio } from '../../../src/core/audio';
+import {
+  getYoudaoAudioUrl,
+  playWordAudio,
+  resetAudioWarmUpState,
+  stopWordAudio,
+  warmUpAudio,
+} from '../../../src/core/audio';
 import { applyReviewToWord } from '../../../src/core/srs';
 
 let testDb: OpenDictDB;
@@ -23,6 +30,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   stopWordAudio();
+  resetAudioWarmUpState();
   vi.restoreAllMocks();
   await testDb.delete();
 });
@@ -103,38 +111,98 @@ describe('Built-in 100-word 9-attribute lexicon & curated AI cache seeding', () 
     expect(paraphrases.length).toBeGreaterThanOrEqual(20);
   });
 
-  it('seeds IndexedDB idempotently and upgrades v1 built-in words without overwriting user progress', async () => {
+  it('seeds IndexedDB idempotently, upgrades untouched v1 words, and NEVER overwrites user-edited words', async () => {
     const first = await ensureSeedData(testDb);
     expect(first.seededWords).toBe(100);
     expect(first.seededAiCache).toBe(CURATED_AI_CACHE.length);
 
-    // Mutate one word's SRS progress and simulate an older v1 seed version with missing enrichment
+    // 1. Untouched v1 built-in word (createdAt === updatedAt) with SRS progress -> gets metadata upgrade
     const alleviate = (await testDb.words.get('alleviate'))!;
-    const { updated } = applyReviewToWord(alleviate, 'known', new Date(2025, 5, 1));
+    const { updated: reviewedAlleviate } = applyReviewToWord(
+      alleviate,
+      'known',
+      new Date(2025, 5, 1),
+    );
     await testDb.words.put({
-      ...updated,
+      ...reviewedAlleviate,
       letterStructure: 'alleviate',
       derivatives: [],
       aiExplanation: undefined,
+      updatedAt: alleviate.createdAt,
     });
+
+    // 2. User-edited built-in word (updatedAt > createdAt) -> MUST NOT be overwritten
+    const mitigate = (await testDb.words.get('mitigate'))!;
+    await testDb.words.put({
+      ...mitigate,
+      aiExplanation: '我的自定义精校记忆法',
+      updatedAt: '2026-01-15T10:00:00.000Z',
+    });
+
+    // 3. Admin-published built-in word -> MUST NOT be overwritten
+    const comply = (await testDb.words.get('comply'))!;
+    await testDb.words.put({
+      ...comply,
+      publishedBy: 'admin_manual',
+      aiExplanation: '管理员手动精校释义',
+    });
+
     await saveSettings({ seedVersion: 1 }, testDb);
 
-    // Running ensureSeedData upgrades metadata while preserving user progress
     const upgraded = await ensureSeedData(testDb);
-    expect(upgraded.upgradedWords).toBe(100);
+    expect(upgraded.upgradedWords).toBe(98);
 
-    const after = await testDb.words.get('alleviate');
-    expect(after?.bookStatus).toBe('known');
-    expect(after?.learnedInChapter).toBe(true);
-    expect(after?.srs.reps).toBe(1);
-    expect(after?.letterStructure).toContain('levis');
-    expect(after?.derivatives.length).toBeGreaterThan(0);
-    expect(after?.aiExplanation).toBeTruthy();
+    const afterAlleviate = await testDb.words.get('alleviate');
+    expect(afterAlleviate?.bookStatus).toBe('known');
+    expect(afterAlleviate?.learnedInChapter).toBe(true);
+    expect(afterAlleviate?.srs.reps).toBe(1);
+    expect(afterAlleviate?.letterStructure).toContain('levis');
+    expect(afterAlleviate?.derivatives.length).toBeGreaterThan(0);
+    expect(afterAlleviate?.aiExplanation).toBeTruthy();
+
+    const afterMitigate = await testDb.words.get('mitigate');
+    expect(afterMitigate?.aiExplanation).toBe('我的自定义精校记忆法');
+
+    const afterComply = await testDb.words.get('comply');
+    expect(afterComply?.aiExplanation).toBe('管理员手动精校释义');
 
     // Third call is a no-op once at CURRENT_SEED_VERSION
     const third = await ensureSeedData(testDb);
     expect(third).toEqual({ seededWords: 0, upgradedWords: 0, seededAiCache: 0 });
     expect((await getSettings(testDb)).seedVersion).toBe(CURRENT_SEED_VERSION);
+  });
+
+  it('restoreMissingBuiltinWords only inserts missing starter words and never overwrites user-edited 9 attributes', async () => {
+    await ensureSeedData(testDb);
+
+    // Edit an existing built-in word
+    const alleviate = (await testDb.words.get('alleviate'))!;
+    await testDb.words.put({
+      ...alleviate,
+      letterStructure: 'custom-structure',
+      aiExplanation: '自定义 AI 释义不可被覆盖',
+      collocations: [{ phrase: 'custom phrase', meaning: '自定义搭配' }],
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    });
+
+    // Delete 2 built-in words
+    await testDb.words.delete('mitigate');
+    await testDb.words.delete('scarce');
+
+    const result = await restoreMissingBuiltinWords(testDb);
+    expect(result.added).toBe(2);
+    expect(result.skipped).toBe(98);
+    expect(await testDb.words.count()).toBe(100);
+
+    // Missing words restored
+    expect(await testDb.words.get('mitigate')).toBeDefined();
+    expect(await testDb.words.get('scarce')).toBeDefined();
+
+    // User-edited word untouched
+    const afterAlleviate = await testDb.words.get('alleviate');
+    expect(afterAlleviate?.letterStructure).toBe('custom-structure');
+    expect(afterAlleviate?.aiExplanation).toBe('自定义 AI 释义不可被覆盖');
+    expect(afterAlleviate?.collocations).toEqual([{ phrase: 'custom phrase', meaning: '自定义搭配' }]);
   });
 
   it('allows Dexie liveQuery(() => getSettings()) on an empty cold-start DB with adminPipeline default OFF', async () => {
@@ -300,5 +368,95 @@ describe('Audio playback engine', () => {
     expect(firstResult.ok).toBe(false);
     expect(firstResult.source).toBe('unavailable');
     expect(speak).not.toHaveBeenCalled();
+  });
+
+  it('unlocks shared AudioContext with 1-sample silent buffer and warms voices on first gesture', () => {
+    const resume = vi.fn().mockResolvedValue(undefined);
+    const start = vi.fn();
+    const connect = vi.fn();
+    const createBuffer = vi.fn().mockReturnValue({ length: 1 });
+    const createBufferSource = vi.fn().mockReturnValue({
+      buffer: null,
+      connect,
+      start,
+    });
+    const getVoices = vi.fn().mockReturnValue([]);
+
+    class FakeAudioContext {
+      state = 'suspended';
+      destination = {};
+      resume = resume;
+      createBuffer = createBuffer;
+      createBufferSource = createBufferSource;
+      close = vi.fn().mockResolvedValue(undefined);
+    }
+
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: { getVoices, cancel: vi.fn(), speak: vi.fn() },
+      configurable: true,
+    });
+
+    warmUpAudio();
+    window.dispatchEvent(new Event('touchstart'));
+
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(createBuffer).toHaveBeenCalledWith(1, 1, 22050);
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(0);
+    expect(getVoices).toHaveBeenCalledTimes(1);
+  });
+
+  it('honestly returns unavailable when SpeechSynthesis is missing or never fires onstart/onend', async () => {
+    class FailingAudio {
+      preload = '';
+      src = '';
+      currentTime = 0;
+      addEventListener() {}
+      removeEventListener() {}
+      pause() {}
+      play = vi.fn().mockRejectedValue(new Error('offline'));
+    }
+
+    vi.stubGlobal('Audio', FailingAudio);
+
+    // Case 1: Android WebView without SpeechSynthesisUtterance
+    vi.stubGlobal('SpeechSynthesisUtterance', undefined);
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: undefined,
+      configurable: true,
+    });
+
+    const missingRes = await playWordAudio('mitigate', 'uk', { timeoutMs: 50, speechTimeoutMs: 50 });
+    expect(missingRes.ok).toBe(false);
+    expect(missingRes.source).toBe('unavailable');
+
+    // Case 2: Silent WebView where speak() is queued but onstart/onend NEVER fires
+    const cancel = vi.fn();
+    const speak = vi.fn(); // intentionally never invokes onstart or onend
+    class SilentUtterance {
+      text: string;
+      lang = '';
+      rate = 1;
+      voice: unknown = null;
+      onstart?: () => void;
+      onend?: () => void;
+      onerror?: () => void;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+
+    vi.stubGlobal('SpeechSynthesisUtterance', SilentUtterance);
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: { speak, cancel, getVoices: () => [] },
+      configurable: true,
+    });
+
+    const silentRes = await playWordAudio('mitigate', 'uk', { timeoutMs: 50, speechTimeoutMs: 60 });
+    expect(silentRes.ok).toBe(false);
+    expect(silentRes.source).toBe('unavailable');
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalled();
   });
 });

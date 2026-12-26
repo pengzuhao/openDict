@@ -31,6 +31,7 @@ const IRREGULAR_INFLECTIONS: Record<string, string[]> = {
   bind: ['bound'],
   breed: ['bred'],
   bear: ['bore', 'borne'],
+  break: ['broke', 'broken'],
   crisis: ['crises'],
   phenomenon: ['phenomena'],
   criterion: ['criteria'],
@@ -174,13 +175,37 @@ export function buildInflectionMatcher(word: string): string[] {
   return Array.from(forms);
 }
 
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+interface ScannedWordSpan {
+  start: number;
+  end: number;
+  lower: string;
+}
+
+/**
+ * Pure forward-scanning word tokenizer (zero regex lookbehind assertions for full
+ * iOS < 16.4 WKWebView compatibility). Matches alphanumeric/hyphenated word units
+ * plus internal apostrophes while leaving surrounding punctuation & whitespace intact.
+ */
+function scanWordSpans(content: string): ScannedWordSpan[] {
+  const spans: ScannedWordSpan[] = [];
+  const wordRegex = /[A-Za-z0-9-]+(?:'[A-Za-z0-9-]+)*/g;
+  let match: RegExpExecArray | null = wordRegex.exec(content);
+  while (match !== null) {
+    const text = match[0];
+    spans.push({
+      start: match.index,
+      end: match.index + text.length,
+      lower: text.toLowerCase(),
+    });
+    match = wordRegex.exec(content);
+  }
+  return spans;
 }
 
 /**
  * Tokenize a passage into alternating plain text and matched target-word tokens,
- * preserving punctuation, capitalization, and whole-word boundaries.
+ * preserving punctuation, capitalization, and whole-word boundaries without using
+ * ES2018 regex lookbehind assertions.
  */
 export function tokenizePassageWithTargets(
   content: string,
@@ -194,20 +219,32 @@ export function tokenizePassageWithTargets(
   // Map surface form -> WordEntry, prioritizing exact base forms over derived inflections
   const formToWord = new Map<string, WordEntry>();
   const baseForms = new Set<string>();
+  let maxPhraseWords = 1;
+
+  const registerForm = (form: string, entry: WordEntry, isBase: boolean): void => {
+    if (!form) return;
+    if (isBase) {
+      formToWord.set(form, entry);
+      baseForms.add(form);
+    } else if (!baseForms.has(form) && !formToWord.has(form)) {
+      formToWord.set(form, entry);
+    }
+    const wordCount = form.split(' ').length;
+    if (wordCount > maxPhraseWords) {
+      maxPhraseWords = wordCount;
+    }
+  };
 
   for (const entry of targetWords) {
     const base = entry.word.trim().toLowerCase().replace(/\s+/g, ' ');
     if (!base) continue;
-    formToWord.set(base, entry);
-    baseForms.add(base);
+    registerForm(base, entry, true);
   }
 
   for (const entry of targetWords) {
     const forms = buildInflectionMatcher(entry.word);
     for (const form of forms) {
-      if (!baseForms.has(form) && !formToWord.has(form)) {
-        formToWord.set(form, entry);
-      }
+      registerForm(form, entry, false);
     }
   }
 
@@ -215,49 +252,90 @@ export function tokenizePassageWithTargets(
     return [{ kind: 'text', text: content }];
   }
 
-  // Longest forms first so multi-word phrases and longer inflections match before shorter stems
-  const sortedForms = Array.from(formToWord.keys()).sort((a, b) => b.length - a.length);
-  const pattern = sortedForms.map((f) => escapeRegExp(f).replace(/\\ /g, '\\s+')).join('|');
-  const regex = new RegExp(`(?<![A-Za-z0-9-])(${pattern})(?![A-Za-z0-9-])`, 'gi');
+  const spans = scanWordSpans(content);
+  if (spans.length === 0) {
+    return [{ kind: 'text', text: content }];
+  }
 
   const tokens: PassageToken[] = [];
   let lastIndex = 0;
   let blankIndex = 0;
+  let i = 0;
 
-  let match: RegExpExecArray | null = regex.exec(content);
-  while (match !== null) {
-    const matchText = match[0];
-    const matchStart = match.index;
-    const matchEnd = matchStart + matchText.length;
+  while (i < spans.length) {
+    let matchedEntry: WordEntry | undefined;
+    let matchStart = 0;
+    let matchEnd = 0;
+    let consumedSpans = 1;
 
-    if (matchStart > lastIndex) {
-      tokens.push({
-        kind: 'text',
-        text: content.slice(lastIndex, matchStart),
-      });
+    const maxLen = Math.min(maxPhraseWords, spans.length - i);
+    for (let len = maxLen; len >= 1; len--) {
+      if (len > 1) {
+        let whitespaceOnlyBetween = true;
+        for (let k = 0; k < len - 1; k++) {
+          const between = content.slice(spans[i + k]!.end, spans[i + k + 1]!.start);
+          if (!/^\s+$/.test(between)) {
+            whitespaceOnlyBetween = false;
+            break;
+          }
+        }
+        if (!whitespaceOnlyBetween) {
+          continue;
+        }
+      }
+
+      const candidateKey =
+        len === 1
+          ? spans[i]!.lower
+          : spans
+              .slice(i, i + len)
+              .map((s) => s.lower)
+              .join(' ');
+
+      const direct = formToWord.get(candidateKey);
+      if (direct) {
+        matchedEntry = direct;
+        matchStart = spans[i]!.start;
+        matchEnd = spans[i + len - 1]!.end;
+        consumedSpans = len;
+        break;
+      }
+
+      // Support English possessive suffix ('s) on single target words without breaking contractions
+      if (len === 1 && candidateKey.endsWith("'s") && candidateKey.length > 2) {
+        const stem = candidateKey.slice(0, -2);
+        const possessiveMatch = formToWord.get(stem);
+        if (possessiveMatch) {
+          matchedEntry = possessiveMatch;
+          matchStart = spans[i]!.start;
+          matchEnd = spans[i]!.end - 2;
+          consumedSpans = 1;
+          break;
+        }
+      }
     }
 
-    const key = matchText.toLowerCase().replace(/\s+/g, ' ');
-    const matchedEntry = formToWord.get(key);
-
     if (matchedEntry) {
+      if (matchStart > lastIndex) {
+        tokens.push({
+          kind: 'text',
+          text: content.slice(lastIndex, matchStart),
+        });
+      }
+
       tokens.push({
         kind: 'target',
-        text: matchText,
+        text: content.slice(matchStart, matchEnd),
         wordId: matchedEntry.id,
         baseWord: matchedEntry.word,
         blankIndex,
       });
       blankIndex += 1;
+      lastIndex = matchEnd;
+      i += consumedSpans;
     } else {
-      tokens.push({
-        kind: 'text',
-        text: matchText,
-      });
+      i += 1;
     }
-
-    lastIndex = matchEnd;
-    match = regex.exec(content);
   }
 
   if (lastIndex < content.length) {

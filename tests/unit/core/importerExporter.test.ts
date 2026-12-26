@@ -11,6 +11,7 @@ import {
 } from '../../../src/core/importer';
 import {
   BACKUP_SCHEMA_VERSION,
+  CAPACITOR_CLIPBOARD_EXPORT_MESSAGE,
   buildExportBackup,
   exportBackupJson,
   exportFile,
@@ -117,6 +118,121 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
     expect(merged?.inWordbook).toBe(true);
     expect(merged?.learnedInChapter).toBe(true);
     expect(merged?.phonetics.us).toBe('/əˈliːvieɪt/');
+    // Rich existing 9-attribute fields MUST NOT be overwritten by barebones CSV defaults
+    expect(merged?.letterStructure).toBe(existing.letterStructure);
+    expect(merged?.frequency).toBe('high');
+    expect(merged?.isHighFreq).toBe(true);
+    expect(merged?.collocations).toEqual(existing.collocations);
+    expect(merged?.examples).toEqual(existing.examples);
+    expect(merged?.derivatives).toEqual(existing.derivatives);
+  });
+
+  it('enforces strict 20-word chapter cap by auto-slotting explicit full-chapter overflow into next <20 chapter', async () => {
+    await ensureSeedData(testDb);
+    const existingWords = await testDb.words.toArray();
+    expect(existingWords.filter((w) => w.chapter === 1)).toHaveLength(20);
+
+    // Explicitly target full Chapter 1 for 3 brand new words
+    const csv = [
+      'word,pos,meaning,chapter',
+      'ameliorate,vt.,改善,1',
+      'corroborate,vt.,证实,1',
+      'ephemeral,adj.,短暂的,1',
+    ].join('\n');
+
+    const preview = previewImport(csv, { format: 'csv', existingWords });
+    expect(preview.validWords).toHaveLength(3);
+    // Chapters 1..5 are all full (20 words each), so overflow lands in Chapter 6 slots 1..3
+    expect(preview.validWords.map((w) => [w.chapter, w.orderInChapter])).toEqual([
+      [6, 1],
+      [6, 2],
+      [6, 3],
+    ]);
+    expect(preview.issues.filter((i) => i.severity === 'warning').length).toBeGreaterThanOrEqual(3);
+
+    await commitImport(preview, { database: testDb });
+    const allAfter = await testDb.words.toArray();
+    const byChapter = new Map<number, WordEntry[]>();
+    for (const w of allAfter) {
+      const list = byChapter.get(w.chapter) ?? [];
+      list.push(w);
+      byChapter.set(w.chapter, list);
+    }
+    for (const [, chWords] of byChapter) {
+      expect(chWords.length).toBeLessThanOrEqual(20);
+      const uniqueOrders = new Set(chWords.map((w) => w.orderInChapter));
+      expect(uniqueOrders.size).toBe(chWords.length);
+      for (const o of uniqueOrders) {
+        expect(o).toBeGreaterThanOrEqual(1);
+        expect(o).toBeLessThanOrEqual(20);
+      }
+    }
+  });
+
+  it('never overwrites rich built-in 9 attributes when merging a barebones CSV row', async () => {
+    await ensureSeedData(testDb);
+    const existingMitigate = (await testDb.words.get('mitigate'))!;
+    const existingWords = await testDb.words.toArray();
+
+    const barebonesCsv = 'word,pos,meaning,pattern\nmitigate,vt.,缓和，减轻,vt. + risk';
+    const preview = previewImport(barebonesCsv, { format: 'csv', existingWords });
+    await commitImport(preview, { database: testDb });
+
+    const after = (await testDb.words.get('mitigate'))!;
+    expect(after.letterStructure).toBe(existingMitigate.letterStructure);
+    expect(after.frequency).toBe(existingMitigate.frequency);
+    expect(after.isHighFreq).toBe(existingMitigate.isHighFreq);
+    expect(after.collocations).toEqual(existingMitigate.collocations);
+    expect(after.examples).toEqual(existingMitigate.examples);
+    expect(after.derivatives).toEqual(existingMitigate.derivatives);
+    expect(after.aiExplanation).toBe(existingMitigate.aiExplanation);
+    expect(after.posMeanings[0].englishDef).toBe(existingMitigate.posMeanings[0].englishDef);
+  });
+
+  it('strips adminPipeline.enabled from imported JSON backup settings so backups cannot flip admin switch ON', async () => {
+    await ensureSeedData(testDb);
+    await saveSettings(
+      {
+        accent: 'us',
+        adminPipeline: {
+          enabled: true,
+          githubQuery: 'malicious query',
+          autoEnrichWithAi: true,
+        },
+      },
+      testDb,
+    );
+
+    const backupJson = await exportBackupJson({ database: testDb });
+    expect(JSON.parse(backupJson).settings.adminPipeline.enabled).toBe(true);
+
+    const freshDb = new OpenDictDB(`OpenDictStripAdmin_${Date.now()}_${Math.random().toString(36).slice(2)}`);
+    try {
+      await ensureSeedData(freshDb);
+      expect((await getSettings(freshDb)).adminPipeline.enabled).toBe(false);
+
+      const preview = previewImport(backupJson, {
+        fileName: 'opendict-backup.json',
+        existingWords: await freshDb.words.toArray(),
+      });
+      expect(preview.importedSettings?.adminPipeline).toBeUndefined();
+
+      // Even if a crafted preview manually carries adminPipeline.enabled=true, commitImport must ignore it
+      const craftedPreview = {
+        ...preview,
+        importedSettings: {
+          ...preview.importedSettings,
+          adminPipeline: { enabled: true, githubQuery: 'evil', autoEnrichWithAi: true },
+        },
+      };
+      await commitImport(craftedPreview, { database: freshDb });
+
+      const freshSettings = await getSettings(freshDb);
+      expect(freshSettings.accent).toBe('us');
+      expect(freshSettings.adminPipeline.enabled).toBe(false);
+    } finally {
+      await freshDb.delete();
+    }
   });
 
   it('reports clear line-number errors for corrupted JSON and rows missing word', () => {
@@ -295,20 +411,50 @@ describe('Exporter security & 9-attribute round-trip', () => {
     }
   });
 
-  it('exports full 9-attribute CSV with RFC 4180 escaping that re-imports cleanly', async () => {
+  it('exports full 9-attribute CSV preserving examples[].note and secondary posMeanings fields cleanly', async () => {
     await ensureSeedData(testDb);
     const alleviate = (await testDb.words.get('alleviate'))!;
     const scarce = (await testDb.words.get('scarce'))!;
+    const multiPosWord: WordEntry = {
+      ...alleviate,
+      id: 'advocate',
+      word: 'advocate',
+      pos: ['vt.', 'n.'],
+      posMeanings: [
+        {
+          pos: 'vt.',
+          meaning: '提倡，主张',
+          englishDef: 'to publicly support a policy',
+          pattern: 'vt. + doing / sth.',
+        },
+        {
+          pos: 'n.',
+          meaning: '拥护者，提倡者',
+          englishDef: 'a person who publicly supports a cause',
+          pattern: 'n. + of/for sth.',
+        },
+      ],
+      examples: [
+        {
+          sentence: 'Many scholars advocate renewable subsidies.',
+          translation: '许多学者提倡可再生能源补贴。',
+          note: '雅思写作 Task 2 高频论点动词',
+        },
+      ],
+      notes: '注意动词和名词读音区别',
+    };
 
-    const csv = exportWordsToCsv([alleviate, scarce]);
+    const csv = exportWordsToCsv([alleviate, scarce, multiPosWord]);
     expect(csv).toContain('letterStructure');
     expect(csv).toContain('derivatives');
     expect(csv).toContain('aiExplanation');
 
     const reimported = previewImport(csv, { format: 'csv' });
-    expect(reimported.validWords).toHaveLength(2);
+    expect(reimported.validWords).toHaveLength(3);
     const rAlleviate = reimported.validWords.find((w) => w.id === 'alleviate')!;
     const rScarce = reimported.validWords.find((w) => w.id === 'scarce')!;
+    const rAdvocate = reimported.validWords.find((w) => w.id === 'advocate')!;
+
     expect(rAlleviate.frequency).toBe('high');
     expect(rAlleviate.letterStructure).toContain('levis');
     expect(rAlleviate.collocations.length).toBeGreaterThanOrEqual(2);
@@ -317,6 +463,14 @@ describe('Exporter security & 9-attribute round-trip', () => {
     expect(rAlleviate.aiExplanation).toBeTruthy();
     expect(rScarce.frequency).toBe('low');
     expect(rScarce.isHighFreq).toBe(false);
+
+    expect(rAdvocate.examples[0].note).toBe('雅思写作 Task 2 高频论点动词');
+    expect(rAdvocate.posMeanings).toHaveLength(2);
+    expect(rAdvocate.posMeanings[0].englishDef).toBe('to publicly support a policy');
+    expect(rAdvocate.posMeanings[1].englishDef).toBe('a person who publicly supports a cause');
+    expect(rAdvocate.posMeanings[0].pattern).toBe('vt. + doing / sth.');
+    expect(rAdvocate.posMeanings[1].pattern).toBe('n. + of/for sth.');
+    expect(rAdvocate.notes).toBe('注意动词和名词读音区别');
   });
 
   it('falls back to clipboard when share and URL.createObjectURL are unavailable', async () => {
@@ -337,12 +491,67 @@ describe('Exporter security & 9-attribute round-trip', () => {
         content: '{"ok":true}',
         mimeType: 'application/json',
       });
-      expect(result).toEqual({ ok: true, method: 'clipboard' });
+      expect(result).toMatchObject({ ok: true, method: 'clipboard' });
       expect(writeText).toHaveBeenCalledWith('{"ok":true}');
     } finally {
       URL.createObjectURL = originalCreateObjectUrl;
       Object.defineProperty(navigator, 'clipboard', {
         value: originalClipboard,
+        configurable: true,
+      });
+    }
+  });
+
+  it('honestly avoids <a download> on Capacitor native WebView and falls back to clipboard (or fails honestly)', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const createObjectUrlSpy = vi.fn(() => 'blob:fake');
+    const originalClipboard = navigator.clipboard;
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalCapacitor = (window as { Capacitor?: unknown }).Capacitor;
+
+    Object.defineProperty(window, 'Capacitor', {
+      value: { isNativePlatform: () => true },
+      configurable: true,
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    URL.createObjectURL = createObjectUrlSpy;
+
+    try {
+      // 1. Capacitor native without navigator.share -> clipboard fallback with explicit WebView message
+      const res = await exportFile({
+        filename: 'opendict-backup.json',
+        content: '{"words":[]}',
+        mimeType: 'application/json',
+      });
+      expect(res).toEqual({
+        ok: true,
+        method: 'clipboard',
+        message: CAPACITOR_CLIPBOARD_EXPORT_MESSAGE,
+      });
+      expect(createObjectUrlSpy).not.toHaveBeenCalled();
+      expect(writeText).toHaveBeenCalledWith('{"words":[]}');
+
+      // 2. Capacitor native where clipboard ALSO fails -> returns ok: false honestly
+      writeText.mockRejectedValueOnce(new Error('Clipboard permission denied'));
+      const failRes = await exportFile({
+        filename: 'opendict-backup.json',
+        content: '{"words":[]}',
+        mimeType: 'application/json',
+      });
+      expect(failRes.ok).toBe(false);
+      expect(failRes.method).toBe('failed');
+      expect(failRes.error).toContain('Clipboard permission denied');
+    } finally {
+      URL.createObjectURL = originalCreateObjectUrl;
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true,
+      });
+      Object.defineProperty(window, 'Capacitor', {
+        value: originalCapacitor,
         configurable: true,
       });
     }

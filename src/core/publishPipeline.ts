@@ -1,4 +1,4 @@
-import { db, normalizeWordId, type OpenDictDB } from '../db';
+import { OpenDictDB, db, normalizeWordId } from '../db';
 import type {
   AdminDraftWord,
   AdminDraftWordAttributes,
@@ -16,6 +16,14 @@ import { createInitialSrs, formatLocalDate } from './srs';
 
 export const ADMIN_PIPELINE_DISABLED_ERROR =
   '后台 GitHub 检索与多源验证开关当前处于关闭状态，请先开启开关后再执行';
+
+export const PIPELINE_HEADER_NAME = 'X-OpenDict-Pipeline';
+export const PIPELINE_HEADER_VALUE = 'enabled';
+
+const MAX_GITHUB_QUERY_LENGTH = 120;
+const VALID_WORD_REGEX = /^[a-zA-Z][a-zA-Z\-' ]{0,48}$/;
+const SAFE_REPO_FULL_NAME_REGEX = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const IPA_SYMBOL_HINT_REGEX = /[ˈˌəɪʊɔɑæɛɜʌɒʃʒθðŋːɹɾʔɫɐɵʉɯɤɞɘɚɝ]/;
 
 export interface GithubRepoSummary {
   fullName: string;
@@ -127,20 +135,230 @@ const COMMON_SUFFIXES = [
   'ly',
 ];
 
-const STATIC_FALLBACK_IELTS_CANDIDATES = [
-  'ameliorate',
-  'paradigm',
-  'pragmatic',
-  'corroborate',
-  'disseminate',
-  'equitable',
-  'expedite',
-  'fluctuate',
-  'imminent',
-  'indigenous',
-  'lucrative',
-  'meticulous',
-];
+const WEB_GITHUB_STOPWORDS = new Set([
+  'about', 'above', 'actions', 'action', 'added', 'admin', 'advanced', 'after', 'again',
+  'against', 'align', 'allow', 'almost', 'already', 'always', 'among', 'android', 'angular',
+  'another', 'answer', 'apache', 'around', 'array', 'assets', 'asset', 'async', 'audio',
+  'author', 'authors', 'await', 'awesome', 'backend', 'backup', 'badge', 'badges', 'based',
+  'basic', 'batch', 'because', 'before', 'being', 'below', 'between', 'bilibili', 'black',
+  'blank', 'block', 'boolean', 'bootstrap', 'branch', 'branches', 'browser', 'buffer',
+  'build', 'built', 'bundle', 'button', 'cache', 'cancel', 'cards', 'category', 'center',
+  'change', 'changed', 'changelog', 'chapter', 'chapters', 'chart', 'check', 'checks',
+  'chinese', 'choose', 'chrome', 'chunk', 'class', 'clean', 'clear', 'click', 'client',
+  'clone', 'close', 'cloud', 'color', 'command', 'commands', 'commit', 'commits', 'common',
+  'community', 'compile', 'complete', 'config', 'configuration', 'console', 'contact',
+  'content', 'contents', 'context', 'contribute', 'contribution', 'contributions',
+  'contributor', 'contributors', 'cookie', 'copyright', 'could', 'count', 'coverage',
+  'create', 'created', 'current', 'custom', 'database', 'debug', 'default', 'definition',
+  'definitions', 'delete', 'deploy', 'desktop', 'detail', 'details', 'dialog', 'dictionary',
+  'directory', 'disable', 'discord', 'docker', 'document', 'documentation', 'double',
+  'download', 'downloads', 'during', 'editor', 'either', 'email', 'empty', 'enable',
+  'enabled', 'english', 'entries', 'entry', 'error', 'errors', 'eslint', 'event', 'events',
+  'every', 'example', 'examples', 'exams', 'export', 'extension', 'failing', 'false',
+  'feature', 'features', 'fetch', 'field', 'fields', 'files', 'filter', 'finish', 'firefox',
+  'first', 'fixed', 'flashcard', 'flashcards', 'focus', 'folder', 'forks', 'format',
+  'formats', 'found', 'framework', 'front', 'frontend', 'function', 'general', 'getting',
+  'github', 'global', 'grade', 'grant', 'graph', 'graphql', 'great', 'green', 'group',
+  'groups', 'guest', 'guide', 'guidelines', 'header', 'headers', 'heavy', 'height', 'hello',
+  'helper', 'history', 'homepage', 'hover', 'however', 'https', 'human', 'icons', 'ielts',
+  'image', 'images', 'import', 'improved', 'index', 'initial', 'input', 'install',
+  'installation', 'interface', 'iphone', 'issue', 'issues', 'items', 'javascript', 'label',
+  'labels', 'language', 'large', 'latest', 'layout', 'learn', 'learning', 'level',
+  'library', 'license', 'licenses', 'light', 'limit', 'links', 'linux', 'listening', 'lists',
+  'local', 'login', 'logout', 'macos', 'maintainer', 'maintainers', 'manual', 'markdown',
+  'master', 'maybe', 'meaning', 'meanings', 'media', 'member', 'memory', 'merge', 'method',
+  'metric', 'micro', 'million', 'mobile', 'modal', 'model', 'models', 'modern', 'module',
+  'month', 'multiple', 'music', 'narrow', 'neither', 'never', 'nodejs', 'nodes', 'notes',
+  'number', 'oauth', 'object', 'offline', 'offset', 'often', 'online', 'opensource',
+  'option', 'options', 'orange', 'order', 'other', 'output', 'overview', 'owner', 'package',
+  'pages', 'panel', 'param', 'params', 'parse', 'parser', 'parts', 'passing', 'paste',
+  'patch', 'paths', 'people', 'perhaps', 'phone', 'phonetic', 'phonetics', 'photo', 'place',
+  'plain', 'platform', 'player', 'please', 'plugin', 'point', 'popup', 'power', 'powered',
+  'practice', 'press', 'prettier', 'preview', 'previous', 'print', 'private', 'profile',
+  'project', 'projects', 'promise', 'pronunciation', 'props', 'provider', 'proxy', 'public',
+  'publish', 'purple', 'python', 'query', 'queue', 'quick', 'quite', 'rather', 'react',
+  'reading', 'readme', 'ready', 'really', 'record', 'records', 'register', 'release',
+  'releases', 'remove', 'removed', 'render', 'report', 'repos', 'repository', 'repositories',
+  'request', 'requests', 'reserved', 'reset', 'responsive', 'restore', 'result', 'results',
+  'return', 'review', 'right', 'rights', 'roadmap', 'route', 'router', 'rules', 'safari',
+  'sample', 'saved', 'scale', 'schema', 'score', 'screen', 'screenshot', 'screenshots',
+  'script', 'scripts', 'scroll', 'search', 'second', 'secret', 'section', 'select',
+  'sentence', 'sentences', 'serve', 'server', 'service', 'session', 'settings', 'setup',
+  'share', 'sheet', 'shell', 'shields', 'short', 'should', 'shown', 'signin', 'signup',
+  'simple', 'since', 'single', 'small', 'smart', 'sometimes', 'sound', 'source', 'space',
+  'speak', 'speaking', 'special', 'speech', 'speed', 'spell', 'split', 'sponsor', 'sponsors',
+  'stack', 'stage', 'standard', 'stars', 'start', 'started', 'starter', 'state', 'static',
+  'stats', 'status', 'still', 'storage', 'store', 'story', 'stream', 'string', 'study',
+  'style', 'styles', 'submit', 'super', 'support', 'swipe', 'switch', 'system', 'table',
+  'tailwind', 'target', 'tasks', 'telegram', 'template', 'terminal', 'terms', 'testing',
+  'tests', 'thank', 'thanks', 'their', 'theme', 'there', 'therefore', 'these', 'thing',
+  'think', 'third', 'those', 'though', 'thousand', 'thread', 'three', 'through', 'title',
+  'toast', 'today', 'toefl', 'toggle', 'token', 'toolkit', 'tools', 'topic', 'topics',
+  'total', 'touch', 'trace', 'track', 'train', 'translate', 'translation', 'translations',
+  'trees', 'twitter', 'types', 'typescript', 'ubuntu', 'ultra', 'undefined', 'under',
+  'unicode', 'union', 'units', 'unless', 'until', 'update', 'updated', 'upload', 'usage',
+  'users', 'using', 'usually', 'utility', 'utils', 'valid', 'validate', 'value', 'values',
+  'various', 'verify', 'version', 'versions', 'video', 'views', 'vitest', 'vocab',
+  'vocabulary', 'voice', 'warning', 'warnings', 'watch', 'watching', 'water', 'webpack',
+  'website', 'wechat', 'welcome', 'where', 'whether', 'which', 'while', 'white', 'whole',
+  'whose', 'width', 'windows', 'within', 'without', 'wordbook', 'wordlist', 'words',
+  'worker', 'workflow', 'workflows', 'world', 'would', 'write', 'writing', 'wrong', 'years',
+  'yellow', 'young', 'youtube', 'zhihu',
+]);
+
+/**
+ * Strip Markdown/HTML/code/URLs/badges and extract clean English candidate words (5-16 letters).
+ */
+export function extractCleanCandidatesFromText(text: string, limit = 14): string[] {
+  const cleaned = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/~~~[\s\S]*?~~~/g, ' ')
+    .replace(/`[^`\n]+`/g, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, ' $1 ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/www\.\S+/gi, ' ')
+    .replace(
+      /\b[a-z0-9_-]+\.(?:png|svg|jpg|jpeg|gif|webp|ico|json|csv|txt|md|yml|yaml|js|ts|tsx|jsx|css|html|xml|sh|py|io|com|org|net|edu|gov)\b/gi,
+      ' ',
+    )
+    .replace(/&[a-z0-9#]+;/gi, ' ');
+
+  const matches = cleaned.match(/\b[a-zA-Z]{5,16}\b/g) ?? [];
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of matches) {
+    const lower = raw.toLowerCase();
+    if (seen.has(lower) || WEB_GITHUB_STOPWORDS.has(lower)) continue;
+    seen.add(lower);
+    unique.push(lower);
+    if (unique.length >= limit) break;
+  }
+  return unique;
+}
+
+/**
+ * Extract UK/US IPA phonetic transcriptions (`/..../` or `[....]`) from Wiktionary HTML/text.
+ */
+export function extractIpaFromText(text: string): { ukPhonetic?: string; usPhonetic?: string } {
+  if (!text) return {};
+  let ukPhonetic: string | undefined;
+  let usPhonetic: string | undefined;
+
+  const isPlausibleIpa = (raw: string): boolean => {
+    const trimmed = raw.trim();
+    if (trimmed.length < 3 || trimmed.length > 48) return false;
+    const inner = trimmed.slice(1, -1);
+    if (!inner || /https?:|www\.|\.com|\/|\\|<|>|=/.test(inner)) return false;
+    return IPA_SYMBOL_HINT_REGEX.test(inner);
+  };
+
+  const classifyAccent = (rawContext: string): 'uk' | 'us' | null => {
+    const tail = rawContext.split(/<\/li>|<br\s*\/?>|\n/i).pop() ?? rawContext;
+    const plainCtx = stripHtmlTags(tail).toLowerCase();
+    const ukMatches = Array.from(plainCtx.matchAll(/\b(uk|rp|received pronunciation|british)\b/g));
+    const usMatches = Array.from(plainCtx.matchAll(/\b(us|ga|general american|american)\b/g));
+    const lastUk = ukMatches.length > 0 ? (ukMatches[ukMatches.length - 1].index ?? -1) : -1;
+    const lastUs = usMatches.length > 0 ? (usMatches[usMatches.length - 1].index ?? -1) : -1;
+    if (lastUk === -1 && lastUs === -1) return null;
+    return lastUs > lastUk ? 'us' : 'uk';
+  };
+
+  // 1. Prefer structured Wiktionary `<span class="IPA">...</span>` with nearby UK/US labels
+  const ipaSpanRegex = /<span[^>]*class="[^"]*\bIPA\b[^"]*"[^>]*>([\s\S]*?)<\/span>/gi;
+  let spanMatch: RegExpExecArray | null;
+  while ((spanMatch = ipaSpanRegex.exec(text)) !== null) {
+    const candidate = stripHtmlTags(spanMatch[1] ?? '').trim();
+    if (!/^[\/\[][^\/\]]+[\/\]]$/.test(candidate) || !isPlausibleIpa(candidate)) {
+      continue;
+    }
+    const accent = classifyAccent(
+      text.slice(Math.max(0, spanMatch.index - 120), spanMatch.index),
+    );
+    if (accent === 'uk') {
+      ukPhonetic = ukPhonetic ?? candidate;
+    } else if (accent === 'us') {
+      usPhonetic = usPhonetic ?? candidate;
+    } else if (!ukPhonetic) {
+      ukPhonetic = candidate;
+    } else if (!usPhonetic) {
+      usPhonetic = candidate;
+    }
+    if (ukPhonetic && usPhonetic) break;
+  }
+
+  // 2. Plain text / stripped fallback for `/.../` or `[...]` IPA tokens
+  if (!ukPhonetic || !usPhonetic) {
+    const plain = stripHtmlTags(text);
+    const ipaRegex = /(\/[^/\s<>]{2,44}\/|\[[^\[\]\s<>]{2,44}\])/g;
+    let m: RegExpExecArray | null;
+    while ((m = ipaRegex.exec(plain)) !== null) {
+      const token = m[1];
+      if (!isPlausibleIpa(token)) continue;
+      const accent = classifyAccent(plain.slice(Math.max(0, m.index - 60), m.index));
+      if (accent === 'uk') {
+        ukPhonetic = ukPhonetic ?? token;
+      } else if (accent === 'us') {
+        usPhonetic = usPhonetic ?? token;
+      } else if (!ukPhonetic) {
+        ukPhonetic = token;
+      } else if (!usPhonetic && token !== ukPhonetic) {
+        usPhonetic = token;
+      }
+      if (ukPhonetic && usPhonetic) break;
+    }
+  }
+
+  return {
+    ukPhonetic,
+    usPhonetic: usPhonetic ?? ukPhonetic,
+  };
+}
+
+/**
+ * Detect empty or unedited placeholder Chinese meanings (e.g. '待补全中文释义', '待补全').
+ */
+export function isPlaceholderMeaning(meaning: string): boolean {
+  const trimmed = (meaning ?? '').trim();
+  if (!trimmed) return true;
+  return (
+    trimmed.includes('待补全') ||
+    /^(todo|tbd|placeholder|暂无释义|待补充)$/i.test(trimmed)
+  );
+}
+
+export interface ExistingWordConflict {
+  exists: boolean;
+  existingWord?: WordEntry;
+  chapter?: number;
+  orderInChapter?: number;
+}
+
+/**
+ * Check whether a word with the same normalized ID already exists in `db.words`.
+ */
+export async function checkExistingWordConflict(
+  word: string,
+  database: OpenDictDB = db,
+): Promise<ExistingWordConflict> {
+  const wordId = normalizeWordId(word);
+  if (!wordId) {
+    return { exists: false };
+  }
+  const existing = await database.words.get(wordId);
+  if (!existing) {
+    return { exists: false };
+  }
+  return {
+    exists: true,
+    existingWord: existing,
+    chapter: existing.chapter,
+    orderInChapter: existing.orderInChapter,
+  };
+}
 
 /**
  * Strictly enforce that the persistent Admin Pipeline switch is ON before any network call.
@@ -313,34 +531,43 @@ export async function searchGithubCandidates(
   assertAdminPipelineEnabled(pipelineConfig);
 
   const fetchImpl = options.fetchImpl ?? fetch;
-  const effectiveQuery = query.trim() || pipelineConfig.githubQuery || 'ielts vocabulary json OR csv';
+  const effectiveQuery = (
+    query.trim() ||
+    pipelineConfig.githubQuery ||
+    'ielts vocabulary json OR csv'
+  ).slice(0, MAX_GITHUB_QUERY_LENGTH);
 
-  // 1. Try Vite dev/preview middleware first (avoids browser CORS and enriches README extraction)
+  // 1. Try Vite dev/preview middleware first (avoids browser CORS and enriches repo file / README extraction)
+  let middlewareHttpError: Error | null = null;
   try {
     const localRes = await fetchJsonWithTimeout(
       `/api/admin/github-search?q=${encodeURIComponent(effectiveQuery)}`,
       fetchImpl,
       9000,
+      {
+        Accept: 'application/json',
+        [PIPELINE_HEADER_NAME]: PIPELINE_HEADER_VALUE,
+      },
     );
     const contentType = localRes.headers?.get?.('content-type') ?? '';
     if (localRes.status !== 404 && contentType.includes('application/json')) {
       const data = (await localRes.json()) as GithubSearchResponse & { error?: string };
       if (!localRes.ok) {
-        throw new Error(data.error ?? `GitHub 检索失败（HTTP ${localRes.status}）`);
-      }
-      return data;
-    }
-  } catch (err) {
-    // Re-throw explicit API errors from local middleware; only fall back on missing endpoint / 404
-    if (err instanceof Error && !err.message.includes('Failed to parse URL')) {
-      // If it's a TypeError (relative URL in Node/Vitest or network unavailable), fall through to direct fetch
-      if (!(err instanceof TypeError)) {
-        throw err;
+        middlewareHttpError = new Error(data.error ?? `GitHub 检索失败（HTTP ${localRes.status}）`);
+      } else {
+        return data;
       }
     }
+  } catch {
+    // Middleware unavailable (pure static / Capacitor / Node unit test) -> fall through to direct GitHub REST API
   }
 
-  // 2. Direct GitHub REST API fallback (for pure static / Capacitor builds)
+  if (middlewareHttpError) {
+    throw middlewareHttpError;
+  }
+
+  // 2. Direct GitHub REST API fallback (pure static / Capacitor builds).
+  //    NEVER fabricates hardcoded fake candidates: extracts real words from matched repos or reports honestly.
   const directUrl = `https://api.github.com/search/repositories?q=${encodeURIComponent(
     effectiveQuery,
   )}&sort=stars&order=desc&per_page=8`;
@@ -349,7 +576,7 @@ export async function searchGithubCandidates(
   });
 
   if (res.status === 403 || res.status === 429) {
-    throw new Error('GitHub API 触发速率限制，请稍后重试');
+    throw new Error('GitHub API 触发速率限制（未认证约 10 次/分钟），请稍后重试');
   }
   if (!res.ok) {
     throw new Error(`GitHub 检索失败（HTTP ${res.status}）`);
@@ -366,7 +593,8 @@ export async function searchGithubCandidates(
     }>;
   };
 
-  const repos: GithubRepoSummary[] = (payload.items ?? []).map((item) => ({
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  const repos: GithubRepoSummary[] = items.map((item) => ({
     fullName: item.full_name ?? 'unknown/repo',
     description: item.description ?? '暂无仓库简介',
     htmlUrl: item.html_url ?? 'https://github.com',
@@ -375,22 +603,58 @@ export async function searchGithubCandidates(
     updatedAt: item.updated_at,
   }));
 
-  const topRepo = repos[0];
-  const candidates: GithubCandidateWord[] = topRepo
-    ? STATIC_FALLBACK_IELTS_CANDIDATES.map((w) => ({
-        word: w,
-        sourceRepo: topRepo.fullName,
-        sourceUrl: topRepo.htmlUrl,
-        snippet: `静态模式主题候选词（来源参考：${topRepo.fullName}）`,
-        extractedFrom: 'topic_match',
-      }))
-    : [];
+  const candidates: GithubCandidateWord[] = [];
+  const seenWords = new Set<string>();
+  let rateLimitedOnContent = false;
+
+  for (const item of items.slice(0, 2)) {
+    const fullName = item.full_name ?? '';
+    if (!SAFE_REPO_FULL_NAME_REGEX.test(fullName)) continue;
+
+    try {
+      const readmeRes = await fetchJsonWithTimeout(
+        `https://api.github.com/repos/${fullName}/readme`,
+        fetchImpl,
+        4000,
+        { Accept: 'application/vnd.github.raw+json' },
+      );
+      if (readmeRes.status === 403 || readmeRes.status === 429) {
+        rateLimitedOnContent = true;
+        break;
+      }
+      if (readmeRes.ok) {
+        const rawText = (await readmeRes.text()).slice(0, 18000);
+        const extracted = extractCleanCandidatesFromText(rawText, 10);
+        for (const w of extracted) {
+          if (seenWords.has(w)) continue;
+          seenWords.add(w);
+          candidates.push({
+            word: w,
+            sourceRepo: fullName,
+            sourceUrl: item.html_url ?? `https://github.com/${fullName}`,
+            snippet: item.description ?? undefined,
+            extractedFrom: 'readme',
+          });
+        }
+      }
+    } catch {
+      // Non-fatal per-repo README fetch error
+    }
+  }
+
+  const warning = rateLimitedOnContent
+    ? 'GitHub 内容读取触发匿名速率限制，部分仓库未能解析候选词，可稍后重试或直接手动输入单词核验'
+    : candidates.length === 0 && repos.length > 0
+      ? '已检索到相关仓库，但未从仓库 README 中提取到干净英文候选词，请调整检索词或手动输入单词核验'
+      : undefined;
 
   return {
     query: effectiveQuery,
     repos,
     candidates,
     fetchedAt: new Date().toISOString(),
+    rateLimited: rateLimitedOnContent || undefined,
+    warning,
   };
 }
 
@@ -481,7 +745,8 @@ async function directVerifyWiktionary(
     if (!res.ok) {
       return { source: 'wiktionary', ok: false, wordFound: false, error: `HTTP ${res.status}` };
     }
-    const data = (await res.json()) as {
+    const rawBodyText = await res.text();
+    const data = JSON.parse(rawBodyText) as {
       en?: Array<{
         partOfSpeech?: string;
         definitions?: Array<{
@@ -509,10 +774,13 @@ async function directVerifyWiktionary(
         }
       }
     }
+    const inlineIpa = extractIpaFromText(rawBodyText);
     return {
       source: 'wiktionary',
       ok: true,
       wordFound: true,
+      ukPhonetic: inlineIpa.ukPhonetic,
+      usPhonetic: inlineIpa.usPhonetic,
       pos: Array.from(posSet),
       definitions,
       examples,
@@ -587,6 +855,25 @@ async function directVerifyDatamuse(
   }
 }
 
+async function fetchWiktionaryIpaFallback(
+  word: string,
+  fetchImpl: typeof fetch,
+): Promise<{ ukPhonetic?: string; usPhonetic?: string }> {
+  try {
+    const res = await fetchJsonWithTimeout(
+      `https://en.wiktionary.org/api/rest_v1/page/html/${encodeURIComponent(word)}`,
+      fetchImpl,
+      4000,
+      { Accept: 'text/html' },
+    );
+    if (!res.ok) return {};
+    const html = (await res.text()).slice(0, 60000);
+    return extractIpaFromText(html);
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Cross-verify a candidate word across 3 real fact sources (Free Dictionary, Wiktionary, Datamuse).
  * Strictly blocked when `pipelineConfig.enabled` is `false`.
@@ -598,32 +885,41 @@ export async function verifyWordMultiSource(
 ): Promise<VerifyWordResponse> {
   assertAdminPipelineEnabled(pipelineConfig);
 
-  const normalized = word.trim().toLowerCase();
-  if (!normalized || !/^[a-z][a-z\s'-]{0,48}$/i.test(normalized)) {
+  const trimmed = word.trim();
+  if (!trimmed || !VALID_WORD_REGEX.test(trimmed)) {
     throw new Error('请输入有效的英文单词后再进行多源验证');
   }
+  const normalized = trimmed.toLowerCase();
 
   const fetchImpl = options.fetchImpl ?? fetch;
 
   // 1. Try local Vite middleware first
+  let middlewareHttpError: Error | null = null;
   try {
     const localRes = await fetchJsonWithTimeout(
       `/api/admin/verify-word?word=${encodeURIComponent(normalized)}`,
       fetchImpl,
       7000,
+      {
+        Accept: 'application/json',
+        [PIPELINE_HEADER_NAME]: PIPELINE_HEADER_VALUE,
+      },
     );
     const contentType = localRes.headers?.get?.('content-type') ?? '';
     if (localRes.status !== 404 && contentType.includes('application/json')) {
       const data = (await localRes.json()) as VerifyWordResponse & { error?: string };
       if (!localRes.ok) {
-        throw new Error(data.error ?? `多源验证失败（HTTP ${localRes.status}）`);
+        middlewareHttpError = new Error(data.error ?? `多源验证失败（HTTP ${localRes.status}）`);
+      } else {
+        return data;
       }
-      return data;
     }
-  } catch (err) {
-    if (err instanceof Error && !(err instanceof TypeError) && !err.message.includes('Failed to parse URL')) {
-      throw err;
-    }
+  } catch {
+    // Middleware unavailable -> fall back cleanly to direct 3-source verification
+  }
+
+  if (middlewareHttpError) {
+    throw middlewareHttpError;
   }
 
   // 2. Direct concurrent 3-source fallback (pure static / Capacitor / unit test environments)
@@ -632,6 +928,17 @@ export async function verifyWordMultiSource(
     directVerifyWiktionary(normalized, fetchImpl),
     directVerifyDatamuse(normalized, fetchImpl),
   ]);
+
+  const freeDict = sources[0];
+  const wiktionary = sources[1];
+  const hasAnyIpa = Boolean(
+    freeDict.ukPhonetic || freeDict.usPhonetic || wiktionary.ukPhonetic || wiktionary.usPhonetic,
+  );
+  if (!hasAnyIpa && wiktionary.ok && wiktionary.wordFound) {
+    const fallbackIpa = await fetchWiktionaryIpaFallback(normalized, fetchImpl);
+    if (fallbackIpa.ukPhonetic) wiktionary.ukPhonetic = fallbackIpa.ukPhonetic;
+    if (fallbackIpa.usPhonetic) wiktionary.usPhonetic = fallbackIpa.usPhonetic;
+  }
 
   return buildVerifyWordResponse(normalized, sources);
 }
@@ -773,10 +1080,14 @@ export function computeNextChapterSlot(words: WordEntry[]): {
 
   const lastChapterWords = byChapter.get(maxChapter) ?? [];
   if (lastChapterWords.length < CHAPTER_SIZE) {
-    const maxOrder = lastChapterWords.reduce((max, w) => Math.max(max, w.orderInChapter), 0);
+    const usedOrders = new Set(lastChapterWords.map((w) => w.orderInChapter));
+    let nextOrder = 1;
+    while (nextOrder <= CHAPTER_SIZE && usedOrders.has(nextOrder)) {
+      nextOrder += 1;
+    }
     return {
       chapter: maxChapter,
-      orderInChapter: Math.max(lastChapterWords.length + 1, maxOrder + 1),
+      orderInChapter: Math.min(CHAPTER_SIZE, nextOrder),
     };
   }
 
@@ -786,17 +1097,29 @@ export function computeNextChapterSlot(words: WordEntry[]): {
   };
 }
 
+export interface PublishDraftOptions {
+  overwriteExisting?: boolean;
+  database?: OpenDictDB;
+  publishedBy?: 'admin_pipeline' | 'admin_manual';
+  now?: Date;
+}
+
 /**
  * Validate and publish an AdminDraftWord into the active 20-word chapter lexicon (`db.words`).
+ * Blocks placeholder meanings (e.g. '待补全中文释义') and prevents silent overwrites of
+ * existing words unless `{ overwriteExisting: true }` is explicitly provided.
  */
 export async function publishDraftToLexicon(
   draftId: string,
-  database: OpenDictDB = db,
-  options: {
-    publishedBy?: 'admin_pipeline' | 'admin_manual';
-    now?: Date;
-  } = {},
+  dbOrOptions?: OpenDictDB | PublishDraftOptions,
+  legacyOptions: Omit<PublishDraftOptions, 'database'> = {},
 ): Promise<WordEntry> {
+  const isDbInstance = dbOrOptions instanceof OpenDictDB;
+  const options: PublishDraftOptions = isDbInstance
+    ? legacyOptions
+    : ((dbOrOptions as PublishDraftOptions | undefined) ?? {});
+  const database: OpenDictDB = isDbInstance ? dbOrOptions : (options.database ?? db);
+
   const draft = await database.draftWords.get(draftId);
   if (!draft) {
     throw new Error(`未找到指定的词条草稿：${draftId}`);
@@ -817,12 +1140,21 @@ export async function publishDraftToLexicon(
     throw new Error(`词条 "${cleanWord}" 缺少词性标注（pos），请补全后再发布`);
   }
 
-  const validMeanings = (attrs.posMeanings ?? []).filter(
-    (m) => typeof m.meaning === 'string' && m.meaning.trim().length > 0,
-  );
-  if (validMeanings.length === 0) {
+  const rawMeanings = Array.isArray(attrs.posMeanings) ? attrs.posMeanings : [];
+  if (rawMeanings.length === 0) {
     throw new Error(`词条 "${cleanWord}" 缺少有效中文释义（posMeanings），请补全后再发布`);
   }
+
+  if (rawMeanings.some((m) => isPlaceholderMeaning(m.meaning))) {
+    throw new Error(
+      `词条 "${cleanWord}" 包含未补全或占位中文释义（如「待补全中文释义」），请填写准确释义后再发布`,
+    );
+  }
+
+  const validMeanings = rawMeanings.map((m) => ({
+    ...m,
+    meaning: m.meaning.trim(),
+  }));
 
   const now = options.now ?? new Date();
   const nowIso = now.toISOString();
@@ -833,6 +1165,12 @@ export async function publishDraftToLexicon(
   await database.transaction('rw', database.words, database.draftWords, async () => {
     const allWords = await database.words.toArray();
     const existing = allWords.find((w) => w.id === wordId);
+    if (existing && options.overwriteExisting !== true) {
+      throw new Error(
+        `WORD_EXISTS:词条「${existing.word}」已存在于第 ${existing.chapter} 章（第 ${existing.orderInChapter}/20 词），如需覆盖更新其 9 项属性请先明确确认`,
+      );
+    }
+
     const slot = existing
       ? { chapter: existing.chapter, orderInChapter: existing.orderInChapter }
       : computeNextChapterSlot(allWords);

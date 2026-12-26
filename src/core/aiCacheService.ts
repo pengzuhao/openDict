@@ -16,11 +16,14 @@ import {
   buildStoryPassagePrompt,
   buildWordAnalysisPrompt,
   buildWordParaphrasePrompt,
+  selectGlobalStoryWords,
   validateAdminWordEnrichPayload,
   validateStoryPassagePayload,
   validateWordAnalysisPayload,
   validateWordParaphrasePayload,
 } from './aiPrompts';
+
+export { selectGlobalStoryWords };
 
 export function buildProviderLabel(config: AiProviderConfig): string {
   const custom = config.label?.trim();
@@ -300,6 +303,7 @@ export async function generateChapterStory(
     previousTitle?: string;
     force?: boolean;
     topicHint?: string;
+    maxGlobalWords?: number;
     signal?: AbortSignal;
     database?: OpenDictDB;
   },
@@ -307,65 +311,66 @@ export async function generateChapterStory(
   const database = options?.database ?? db;
   const learnedWords = options?.learnedWords ?? [];
   const previousWords = options?.previousWords ?? [];
+  const isCrossChapterMode = mode === 'global_story' || mode === 'serial_story';
+
+  const sampledGlobalWords = isCrossChapterMode
+    ? selectGlobalStoryWords(
+        learnedWords.length > 0 ? learnedWords : [...previousWords, ...words],
+        options?.maxGlobalWords,
+      )
+    : [];
 
   const effectiveLearnedChapters =
     options?.learnedChapters !== undefined
       ? options.learnedChapters
-      : learnedWords.length > 0
-        ? Array.from(new Set(learnedWords.map((w) => w.chapter))).sort((a, b) => a - b)
+      : sampledGlobalWords.length > 0
+        ? Array.from(new Set(sampledGlobalWords.map((w) => w.chapter))).sort((a, b) => a - b)
         : undefined;
 
   const targetKey = getStoryTargetKey(mode, chapter, effectiveLearnedChapters);
   const { systemPrompt, userPrompt } = buildStoryPassagePrompt(chapter, words, mode, {
-    learnedWords: options?.learnedWords,
+    learnedWords: isCrossChapterMode ? sampledGlobalWords : options?.learnedWords,
     learnedChapters: effectiveLearnedChapters,
     previousWords: options?.previousWords,
     previousTitle: options?.previousTitle,
     topicHint: options?.topicHint,
+    maxGlobalWords: options?.maxGlobalWords,
   });
 
-  const fallbackChapters =
-    mode === 'global_story'
-      ? (() => {
-          const fromLearned = Array.from(
-            new Set(
-              (effectiveLearnedChapters ?? [])
-                .map((c) => Math.trunc(c))
-                .filter((c) => Number.isFinite(c) && c > 0),
-            ),
-          ).sort((a, b) => a - b);
-          if (fromLearned.length > 0) return fromLearned;
-          const fromWords = Array.from(
-            new Set(
-              [...learnedWords, ...previousWords, ...words]
-                .map((w) => w.chapter)
-                .filter((c) => Number.isFinite(c) && c > 0),
-            ),
-          ).sort((a, b) => a - b);
-          return fromWords.length > 0 ? fromWords : [1, 2];
-        })()
-      : Array.from(
-          new Set([
-            ...previousWords.map((w) => w.chapter),
-            ...words.map((w) => w.chapter),
-            chapter,
-          ]),
-        )
-          .filter((c) => Number.isFinite(c) && c > 0)
-          .sort((a, b) => a - b);
-
-  const fallbackTargetWords =
-    mode === 'global_story'
-      ? Array.from(
+  const fallbackChapters = isCrossChapterMode
+    ? (() => {
+        const fromLearned = Array.from(
           new Set(
-            (learnedWords.length > 0 ? learnedWords : [...previousWords, ...words]).map(
-              (w) => w.word,
-            ),
+            (effectiveLearnedChapters ?? [])
+              .map((c) => Math.trunc(c))
+              .filter((c) => Number.isFinite(c) && c > 0),
           ),
-        )
-      : Array.from(
-          new Set([...words.map((w) => w.word), ...previousWords.map((w) => w.word)]),
-        );
+        ).sort((a, b) => a - b);
+        if (fromLearned.length > 0) return fromLearned;
+        const fromWords = Array.from(
+          new Set(
+            sampledGlobalWords
+              .map((w) => w.chapter)
+              .filter((c) => Number.isFinite(c) && c > 0),
+          ),
+        ).sort((a, b) => a - b);
+        return fromWords.length > 0 ? fromWords : [1, 2];
+      })()
+    : Array.from(
+        new Set([
+          ...previousWords.map((w) => w.chapter),
+          ...words.map((w) => w.chapter),
+          chapter,
+        ]),
+      )
+        .filter((c) => Number.isFinite(c) && c > 0)
+        .sort((a, b) => a - b);
+
+  const fallbackTargetWords = isCrossChapterMode
+    ? Array.from(new Set(sampledGlobalWords.map((w) => w.word)))
+    : Array.from(
+        new Set([...words.map((w) => w.word), ...previousWords.map((w) => w.word)]),
+      );
 
   return generateAndCacheArtifact<StoryPassagePayload>({
     type: mode,

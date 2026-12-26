@@ -4,6 +4,8 @@ import {
   buildStoryPassagePrompt,
   buildWordAnalysisPrompt,
   buildWordParaphrasePrompt,
+  DEFAULT_GLOBAL_STORY_MAX_WORDS,
+  selectGlobalStoryWords,
   validateAdminWordEnrichPayload,
   validateStoryPassagePayload,
   validateWordAnalysisPayload,
@@ -109,13 +111,111 @@ describe('aiPrompts builders & validators', () => {
     expect(globalStory.userPrompt).toContain('comply');
     expect(globalStory.systemPrompt).toContain('[1,4]');
 
+    // Legacy serial_story alias delegates cleanly onto unified global_story prompt without dead duplicate branches
     const serial = buildStoryPassagePrompt(2, [WORD], 'serial_story', {
       previousWords: [CH1_WORD],
       previousTitle: 'Episode 1',
     });
+    expect(serial.userPrompt).toContain('全局故事');
     expect(serial.userPrompt).toContain('Episode 1');
     expect(serial.userPrompt).toContain('alleviate');
     expect(serial.userPrompt).toContain('comply');
+    expect(serial.systemPrompt).not.toContain('episodeNumber');
+  });
+
+  it('selectGlobalStoryWords strictly filters learned words, prioritizes forgot/fuzzy, and caps 100 words across 5 chapters to <= 24 evenly', () => {
+    const fiveChapterPool: WordEntry[] = [];
+    for (let ch = 1; ch <= 5; ch++) {
+      for (let order = 1; order <= 20; order++) {
+        const isForgot = ch === 2 && (order === 18 || order === 19);
+        const isFuzzy = ch === 4 && (order === 17 || order === 20);
+        fiveChapterPool.push({
+          ...WORD,
+          id: `ch${ch}-w${order}`,
+          word: `wordc${ch}n${order}`,
+          chapter: ch,
+          orderInChapter: order,
+          learnedInChapter: true,
+          inWordbook: isForgot || isFuzzy,
+          bookStatus: isForgot ? 'forgot' : isFuzzy ? 'fuzzy' : 'new',
+          frequency: order <= 5 ? 'high' : 'medium',
+          isHighFreq: order <= 5,
+        });
+      }
+    }
+
+    // Add 10 unlearned words in Chapter 6 -> must be strictly excluded because learned words exist
+    for (let order = 1; order <= 10; order++) {
+      fiveChapterPool.push({
+        ...WORD,
+        id: `ch6-unlearned-${order}`,
+        word: `unlearned${order}`,
+        chapter: 6,
+        orderInChapter: order,
+        learnedInChapter: false,
+        inWordbook: true,
+        bookStatus: 'forgot',
+      });
+    }
+
+    const selected = selectGlobalStoryWords(fiveChapterPool);
+    expect(selected.length).toBe(DEFAULT_GLOBAL_STORY_MAX_WORDS);
+    expect(selected.length).toBeLessThanOrEqual(24);
+
+    // Deterministic output on repeated calls
+    expect(selectGlobalStoryWords(fiveChapterPool).map((w) => w.id)).toEqual(
+      selected.map((w) => w.id),
+    );
+
+    // Strictly learned words only (zero unlearned ch6 words)
+    expect(selected.every((w) => w.learnedInChapter === true)).toBe(true);
+    expect(selected.some((w) => w.chapter === 6)).toBe(false);
+
+    // All 5 learned chapters represented evenly (4-5 words per chapter)
+    const perChapterCounts = new Map<number, number>();
+    for (const w of selected) {
+      perChapterCounts.set(w.chapter, (perChapterCounts.get(w.chapter) ?? 0) + 1);
+    }
+    expect(Array.from(perChapterCounts.keys()).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
+    for (const count of perChapterCounts.values()) {
+      expect(count).toBeGreaterThanOrEqual(4);
+      expect(count).toBeLessThanOrEqual(5);
+    }
+
+    // All Wordbook forgot/fuzzy words from learned chapters prioritized first
+    const selectedIds = new Set(selected.map((w) => w.id));
+    expect(selectedIds.has('ch2-w18')).toBe(true);
+    expect(selectedIds.has('ch2-w19')).toBe(true);
+    expect(selectedIds.has('ch4-w17')).toBe(true);
+    expect(selectedIds.has('ch4-w20')).toBe(true);
+
+    // buildStoryPassagePrompt uses the sampled cap and never embeds unlearned ch6 words
+    const prompt = buildStoryPassagePrompt(5, [], 'global_story', {
+      learnedWords: fiveChapterPool,
+      learnedChapters: [1, 2, 3, 4, 5],
+    });
+    expect(prompt.userPrompt).toContain('精选 24 词');
+    expect(prompt.userPrompt).not.toContain('unlearned1');
+    const listedWordLines = prompt.userPrompt
+      .split('\n')
+      .filter((line) => line.startsWith('- wordc'));
+    expect(listedWordLines).toHaveLength(24);
+  });
+
+  it('selectGlobalStoryWords falls back to curated demo words only when 0 words are learned', () => {
+    const demoWords: WordEntry[] = Array.from({ length: 30 }, (_, idx) => ({
+      ...WORD,
+      id: `demo-${idx + 1}`,
+      word: `demoword${idx + 1}`,
+      chapter: idx < 15 ? 1 : 2,
+      orderInChapter: (idx % 15) + 1,
+      learnedInChapter: false,
+    }));
+
+    const selected = selectGlobalStoryWords(demoWords, 12);
+    expect(selected).toHaveLength(12);
+    expect(selected.filter((w) => w.chapter === 1)).toHaveLength(6);
+    expect(selected.filter((w) => w.chapter === 2)).toHaveLength(6);
   });
 
   it('validates every built-in curated AI cache payload against strict runtime schemas', () => {

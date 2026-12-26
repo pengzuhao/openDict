@@ -57,7 +57,7 @@ export function WordDetailSheet({
     return null;
   }
 
-  const isLearned = Boolean(word.learnedInChapter) || word.bookStatus !== 'new';
+  const isLearned = Boolean(word.learnedInChapter) || (word.inWordbook && word.bookStatus !== 'new');
 
   const handleToggleWordbook = async () => {
     if (togglingWordbook) return;
@@ -257,6 +257,7 @@ export function WordDetailSheet({
             preferredAccent={preferredAccent}
             showPhonetics={showPhonetics}
             showPronunciation
+            showPosOverview={false}
             onNavigateSettings={onNavigateSettings}
           />
 
@@ -269,7 +270,7 @@ export function WordDetailSheet({
                   onClose();
                   onOpenChapterStory(word.chapter, 'chapter_story');
                 }}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"
               >
                 <BookOpen className="h-3.5 w-3.5" />
                 去第 {word.chapter} 章用法故事
