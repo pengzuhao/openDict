@@ -33,6 +33,13 @@ import {
 } from '../core/exporter';
 import { AI_PROVIDER_PRESETS, AiClientError, testAiConnection } from '../core/aiClient';
 import { pullSyncFromGist, syncWithGist } from '../core/gistSync';
+import {
+  fetchLocalConfig,
+  isLocalConfigDevEnv,
+  LOCAL_CONFIG_FILENAME,
+  persistSettingsToLocalFile,
+  reloadSettingsFromLocalFile,
+} from '../core/localConfigSync';
 import { ImportWizard } from '../components/import/ImportWizard';
 import { CloudSyncCard } from '../components/settings/CloudSyncCard';
 import { GenerateInviteModal } from '../components/settings/EncryptedInviteModal';
@@ -259,6 +266,122 @@ export function SettingsPage({
   // Restore builtin lexicon state
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
+
+  // Dev-server gitignored local config file (`opendict.local.json`) status
+  const [localFileState, setLocalFileState] = useState<{
+    available: boolean;
+    exists: boolean;
+    fileName: string;
+    updatedAt: string | null;
+    busy: boolean;
+    feedback: { ok: boolean; text: string } | null;
+  }>({
+    available: false,
+    exists: false,
+    fileName: LOCAL_CONFIG_FILENAME,
+    updatedAt: null,
+    busy: false,
+    feedback: null,
+  });
+
+  useEffect(() => {
+    if (!isLocalConfigDevEnv()) return;
+    let cancelled = false;
+    const refreshStatus = () => {
+      void fetchLocalConfig().then((res) => {
+        if (cancelled) return;
+        setLocalFileState((prev) => ({
+          ...prev,
+          available: res.available,
+          exists: res.exists,
+          fileName: res.fileName,
+          updatedAt: res.updatedAt,
+          feedback: res.error ? { ok: false, text: res.error } : prev.feedback,
+        }));
+      });
+    };
+    refreshStatus();
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ ok?: boolean; updatedAt?: string; fileName?: string }>)
+        .detail;
+      if (!cancelled && detail?.ok) {
+        setLocalFileState((prev) => ({
+          ...prev,
+          available: true,
+          exists: true,
+          fileName: detail.fileName || prev.fileName,
+          updatedAt: detail.updatedAt ?? prev.updatedAt,
+        }));
+      }
+    };
+    window.addEventListener('opendict-local-config-updated', onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('opendict-local-config-updated', onUpdated);
+    };
+  }, []);
+
+  const handlePersistLocalFileNow = async () => {
+    setLocalFileState((prev) => ({ ...prev, busy: true, feedback: null }));
+    try {
+      const normalizedAi = normalizeDraftAi(draftAi);
+      if (isAiDirtyRef.current) {
+        await onUpdateSettings({ ai: normalizedAi });
+        isAiDirtyRef.current = false;
+        setIsAiDirty(false);
+      }
+      const mergedToSave: AppSettings = {
+        ...settings,
+        ai: normalizedAi,
+      };
+      const res = await persistSettingsToLocalFile(mergedToSave);
+      setLocalFileState((prev) => ({
+        ...prev,
+        busy: false,
+        exists: res.ok ? true : prev.exists,
+        updatedAt: res.updatedAt ?? prev.updatedAt,
+        feedback: res.ok
+          ? { ok: true, text: `已写入仓库根目录 ${res.fileName}（.gitignore 保护）` }
+          : { ok: false, text: res.error || '写入本地配置文件失败' },
+      }));
+    } catch (err) {
+      setLocalFileState((prev) => ({
+        ...prev,
+        busy: false,
+        feedback: {
+          ok: false,
+          text: err instanceof Error ? err.message : '写入本地配置文件失败',
+        },
+      }));
+    }
+  };
+
+  const handleReloadFromLocalFile = async () => {
+    setLocalFileState((prev) => ({ ...prev, busy: true, feedback: null }));
+    try {
+      const res = await reloadSettingsFromLocalFile();
+      if (res.ok) {
+        isAiDirtyRef.current = false;
+        setIsAiDirty(false);
+      }
+      setLocalFileState((prev) => ({
+        ...prev,
+        busy: false,
+        exists: res.ok ? true : prev.exists,
+        updatedAt: res.updatedAt ?? prev.updatedAt,
+        feedback: { ok: res.ok, text: res.message },
+      }));
+    } catch (err) {
+      setLocalFileState((prev) => ({
+        ...prev,
+        busy: false,
+        feedback: {
+          ok: false,
+          text: err instanceof Error ? err.message : '从本地配置文件恢复失败',
+        },
+      }));
+    }
+  };
 
   useEffect(() => {
     const normalizedIncoming = normalizeDraftAi(settings.ai);
@@ -855,9 +978,74 @@ export function SettingsPage({
             </h2>
           </div>
           <span className="text-[11px] text-[var(--ink-muted)]">
-            {isAiDirty ? '有未保存更改' : '密钥仅存本机'}
+            {isAiDirty
+              ? '有未保存更改'
+              : localFileState.available
+                ? '本机 IndexedDB + 本地文件双存'
+                : '密钥仅存本机'}
           </span>
         </div>
+
+        {/* Local dev-server gitignored file persistence banner (only on localhost dev) */}
+        {localFileState.available && (
+          <div
+            data-testid="local-config-file-banner"
+            className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+          >
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    本地仓库持久化：<code className="font-mono">{localFileState.fileName}</code>
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed opacity-85">
+                  已由 <code className="font-mono">.gitignore</code> 忽略不上传 Git，仅限本机回环访问；清浏览器缓存后刷新自动恢复。
+                  {localFileState.exists && localFileState.updatedAt
+                    ? ` 最近写入：${formatBackupTime(localFileState.updatedAt)}`
+                    : ' 保存 AI 配置后将自动写入文件。'}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="btn-write-local-config"
+                  disabled={localFileState.busy}
+                  onClick={() => void handlePersistLocalFileNow()}
+                  className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-emerald-300 bg-[var(--bg-card)] px-2.5 text-[11px] font-semibold text-emerald-900 transition-colors hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-700 dark:text-emerald-200 dark:hover:bg-emerald-950/60"
+                >
+                  <Save className="h-3 w-3 shrink-0" />
+                  <span>写入本地文件</span>
+                </button>
+                {localFileState.exists && (
+                  <button
+                    type="button"
+                    data-testid="btn-reload-local-config"
+                    disabled={localFileState.busy}
+                    onClick={() => void handleReloadFromLocalFile()}
+                    className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-emerald-300 bg-[var(--bg-card)] px-2.5 text-[11px] font-semibold text-emerald-900 transition-colors hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-700 dark:text-emerald-200 dark:hover:bg-emerald-950/60"
+                  >
+                    <RotateCcw className="h-3 w-3 shrink-0" />
+                    <span>从文件恢复</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            {localFileState.feedback && (
+              <p
+                data-testid="local-config-file-feedback"
+                className={`mt-2 text-[11px] font-medium ${
+                  localFileState.feedback.ok
+                    ? 'text-emerald-800 dark:text-emerald-300'
+                    : 'text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                {localFileState.feedback.text}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Quick Free Presets for Primary Channel */}
         <div className="mb-3">

@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { publishPipelinePlugin } from './server/publishPipelinePlugin';
+import { localConfigPlugin } from './server/localConfigPlugin';
 
 const PRODUCTION_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' https://dict.youdao.com blob: data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self';";
@@ -22,7 +23,7 @@ function strictCspPlugin(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), publishPipelinePlugin(), strictCspPlugin()],
+  plugins: [react(), tailwindcss(), publishPipelinePlugin(), localConfigPlugin(), strictCspPlugin()],
   server: {
     host: true,
     port: 5173,

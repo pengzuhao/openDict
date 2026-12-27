@@ -13,6 +13,7 @@ import { AppShell } from './components/layout/AppShell';
 import { UnlockInviteModal } from './components/settings/EncryptedInviteModal';
 import { warmUpAudio } from './core/audio';
 import { checkInviteRevoked, revokeActiveInviteGrant } from './core/inviteRevocation';
+import { isLocalConfigDevEnv, syncLocalConfigOnBoot } from './core/localConfigSync';
 import {
   extractEncryptedHashPayload,
   type EncryptedShareBundle,
@@ -226,6 +227,13 @@ function OpenDictApp() {
     setBootError(null);
     try {
       await ensureSeedData();
+      if (isLocalConfigDevEnv()) {
+        try {
+          await syncLocalConfigOnBoot();
+        } catch {
+          // Local file sync is best-effort and must never block app boot
+        }
+      }
       setBootState('ready');
     } catch (err) {
       setBootError(

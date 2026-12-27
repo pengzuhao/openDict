@@ -1,5 +1,9 @@
 import { useCallback, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  isLocalConfigDevEnv,
+  persistSettingsToLocalFile,
+} from '../core/localConfigSync';
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from '../db';
 import type { AccentType, AppSettings, LayoutMode, ThemeMode } from '../types';
 
@@ -57,7 +61,21 @@ export function useAppSettings(): UseAppSettingsResult {
   const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
     const { key: _ignored, ...rest } = patch;
     void _ignored;
-    await saveSettings(rest);
+    const saved = await saveSettings(rest);
+    if (
+      isLocalConfigDevEnv() &&
+      ('ai' in rest ||
+        'cloudSync' in rest ||
+        'issuedInvites' in rest ||
+        'inviteRevocation' in rest)
+    ) {
+      const writeRes = await persistSettingsToLocalFile(saved);
+      if (typeof window !== 'undefined' && writeRes.ok) {
+        window.dispatchEvent(
+          new CustomEvent('opendict-local-config-updated', { detail: writeRes }),
+        );
+      }
+    }
   }, []);
 
   const toggleAccent = useCallback(async () => {
