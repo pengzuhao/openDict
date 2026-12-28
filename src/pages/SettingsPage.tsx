@@ -41,9 +41,12 @@ import {
   reloadSettingsFromLocalFile,
 } from '../core/localConfigSync';
 import { ImportWizard } from '../components/import/ImportWizard';
+import { AppUpdateCard } from '../components/settings/AppUpdateCard';
 import { CloudSyncCard } from '../components/settings/CloudSyncCard';
 import { GenerateInviteModal } from '../components/settings/EncryptedInviteModal';
 import { InviteManagerCard } from '../components/settings/InviteManagerCard';
+import { checkForAppUpdate, type AppUpdateCheckResult } from '../core/appUpdate';
+import { extractEncryptedPayloadFromInput } from '../core/shareConfigCrypto';
 import type {
   CloudSyncStatus,
   ManualPullResult,
@@ -204,6 +207,11 @@ export function SettingsPage({
   cloudSyncStatus = 'idle',
   onTriggerCloudSync,
   onTriggerCloudPull,
+  updateInfo,
+  checkingUpdate,
+  updateCheckError,
+  onCheckUpdate,
+  onImportInvitePayload,
 }: {
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
@@ -212,6 +220,11 @@ export function SettingsPage({
   cloudSyncStatus?: CloudSyncStatus;
   onTriggerCloudSync?: (overrideConfig?: CloudSyncConfig) => Promise<ManualSyncResult>;
   onTriggerCloudPull?: (overrideConfig?: CloudSyncConfig) => Promise<ManualPullResult>;
+  updateInfo?: AppUpdateCheckResult | null;
+  checkingUpdate?: boolean;
+  updateCheckError?: string | null;
+  onCheckUpdate?: () => Promise<void>;
+  onImportInvitePayload?: (payload: string) => void;
 }) {
   const stats = useLiveQuery(async () => {
     const [words, aiCacheCount, quizCount] = await Promise.all([
@@ -262,6 +275,47 @@ export function SettingsPage({
   const testFallbackAbortRef = useRef<AbortController | null>(null);
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [importInviteOpen, setImportInviteOpen] = useState(false);
+  const [importInviteText, setImportInviteText] = useState('');
+  const [importInviteError, setImportInviteError] = useState<string | null>(null);
+
+  // Local fallback update-check state when SettingsPage is rendered standalone
+  const [localUpdateInfo, setLocalUpdateInfo] = useState<AppUpdateCheckResult | null>(null);
+  const [localCheckingUpdate, setLocalCheckingUpdate] = useState(false);
+  const [localUpdateError, setLocalUpdateError] = useState<string | null>(null);
+
+  const handleCheckUpdateAction = async () => {
+    if (onCheckUpdate) {
+      await onCheckUpdate();
+      return;
+    }
+    setLocalCheckingUpdate(true);
+    setLocalUpdateError(null);
+    try {
+      const result = await checkForAppUpdate();
+      setLocalUpdateInfo(result);
+    } catch (err) {
+      setLocalUpdateError(err instanceof Error ? err.message : '检查更新失败，请稍后重试。');
+    } finally {
+      setLocalCheckingUpdate(false);
+    }
+  };
+
+  const handleImportInviteSubmit = () => {
+    setImportInviteError(null);
+    const payload = extractEncryptedPayloadFromInput(importInviteText);
+    if (!payload) {
+      setImportInviteError('未识别到有效的 #cfg= 激活链接或密文，请粘贴完整链接后重试。');
+      return;
+    }
+    setImportInviteText('');
+    setImportInviteOpen(false);
+    if (onImportInvitePayload) {
+      onImportInvitePayload(payload);
+    } else if (typeof window !== 'undefined') {
+      window.location.hash = `cfg=${payload}`;
+    }
+  };
 
   // Restore builtin lexicon state
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
@@ -828,6 +882,14 @@ export function SettingsPage({
           </button>
         </div>
       </section>
+
+      {/* 0.25 App Version & Manual Update Check Card */}
+      <AppUpdateCard
+        updateInfo={updateInfo !== undefined ? updateInfo : localUpdateInfo}
+        checking={checkingUpdate !== undefined ? checkingUpdate : localCheckingUpdate}
+        error={updateCheckError !== undefined ? updateCheckError : localUpdateError}
+        onCheckUpdate={handleCheckUpdateAction}
+      />
 
       {/* 0.5 GitHub Private Secret Gist Cloud Sync Card */}
       <CloudSyncCard
@@ -1493,23 +1555,91 @@ export function SettingsPage({
               <div className="flex items-center gap-1.5">
                 <Link2 className="h-3.5 w-3.5 shrink-0 text-[var(--brand-ink)]" />
                 <span className="text-xs font-bold text-[var(--ink-primary)]">
-                  同步到我的 iPhone / 好友设备
+                  同步到我的手机 / 好友设备
                 </span>
               </div>
               <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
-                采用 PBKDF2 60万轮 + AES-256-GCM AAD 浏览器本地加密，# 井号后绝不发给服务器；发给 iPhone 或好友打开输口令即可免手敲激活，并支持在下方随时吊销。
+                采用 PBKDF2 60万轮 + AES-256-GCM AAD 浏览器本地加密，# 井号后绝不发给服务器；Android App 内可直接点击「粘贴激活链接」免手敲启用 AI。
               </p>
             </div>
-            <button
-              type="button"
-              data-testid="btn-open-share-link"
-              onClick={() => setShareModalOpen(true)}
-              className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
-            >
-              <Link2 className="h-4 w-4 shrink-0 text-[var(--brand-ink)]" />
-              <span>生成私密激活链接</span>
-            </button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="btn-open-import-invite"
+                onClick={() => {
+                  setImportInviteOpen((v) => !v);
+                  setImportInviteError(null);
+                }}
+                className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+              >
+                <Download className="h-4 w-4 shrink-0 text-[var(--brand-ink)]" />
+                <span>粘贴激活链接</span>
+              </button>
+              <button
+                type="button"
+                data-testid="btn-open-share-link"
+                onClick={() => setShareModalOpen(true)}
+                className="inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+              >
+                <Link2 className="h-4 w-4 shrink-0 text-[var(--brand-ink)]" />
+                <span>生成私密激活链接</span>
+              </button>
+            </div>
           </div>
+
+          {importInviteOpen && (
+            <div
+              data-testid="import-invite-panel"
+              className="mt-3 space-y-2 border-t border-[var(--border-hairline)] pt-3"
+            >
+              <label
+                htmlFor="import-invite-input"
+                className="block text-[11px] font-semibold text-[var(--ink-secondary)]"
+              >
+                粘贴收到的私密激活链接（含 #cfg=...）或密文：
+              </label>
+              <textarea
+                id="import-invite-input"
+                data-testid="input-import-invite"
+                rows={2}
+                value={importInviteText}
+                onChange={(e) => {
+                  setImportInviteText(e.target.value);
+                  setImportInviteError(null);
+                }}
+                placeholder="https://pengzuhao.github.io/openDict/#cfg=..."
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 py-2 font-mono text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none"
+              />
+              {importInviteError && (
+                <p
+                  data-testid="import-invite-error"
+                  className="text-[11px] font-medium text-rose-600 dark:text-rose-400"
+                >
+                  {importInviteError}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportInviteOpen(false);
+                    setImportInviteError(null);
+                  }}
+                  className="inline-flex min-h-[38px] touch-manipulation items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)]"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-submit-import-invite"
+                  onClick={handleImportInviteSubmit}
+                  className="inline-flex min-h-[38px] touch-manipulation items-center justify-center rounded-lg bg-[var(--brand-primary)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--brand-hover)]"
+                >
+                  解析并输入口令解锁
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

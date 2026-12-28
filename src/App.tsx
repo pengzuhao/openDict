@@ -8,12 +8,22 @@ import {
   type ReactNode,
 } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AlertTriangle, RotateCw, ShieldOff, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpCircle, RotateCw, ShieldOff, X } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import { UnlockInviteModal } from './components/settings/EncryptedInviteModal';
+import {
+  checkForAppUpdate,
+  dismissUpdateVersion,
+  formatVersionBadge,
+  isUpdateVersionDismissed,
+  recordUpdateCheckTimestamp,
+  shouldAutoCheckUpdate,
+  type AppUpdateCheckResult,
+} from './core/appUpdate';
 import { warmUpAudio } from './core/audio';
 import { checkInviteRevoked, revokeActiveInviteGrant } from './core/inviteRevocation';
 import { isLocalConfigDevEnv, syncLocalConfigOnBoot } from './core/localConfigSync';
+import { isCapacitorNativePlatform } from './core/pwa';
 import {
   extractEncryptedHashPayload,
   type EncryptedShareBundle,
@@ -127,6 +137,10 @@ function OpenDictApp() {
   );
   const [pendingInvitePayload, setPendingInvitePayload] = useState<string | null>(null);
   const [inviteRevokedNotice, setInviteRevokedNotice] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckError, setUpdateCheckError] = useState<string | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
 
   const localRevokedIds = useMemo(
     () =>
@@ -162,6 +176,44 @@ function OpenDictApp() {
     window.addEventListener('hashchange', consumeEncryptedHash);
     return () => window.removeEventListener('hashchange', consumeEncryptedHash);
   }, []);
+
+  const handleCheckForUpdate = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      setCheckingUpdate(true);
+      setUpdateCheckError(null);
+    }
+    try {
+      const result = await checkForAppUpdate();
+      recordUpdateCheckTimestamp();
+      setUpdateInfo(result);
+      if (result.hasUpdate) {
+        if (!silent) {
+          setUpdateBannerDismissed(false);
+        } else {
+          setUpdateBannerDismissed(isUpdateVersionDismissed(result.latestVersion));
+        }
+      }
+    } catch (err) {
+      if (!silent) {
+        setUpdateCheckError(
+          err instanceof Error ? err.message : '检查更新失败，请稍后重试。',
+        );
+      }
+    } finally {
+      if (!silent) {
+        setCheckingUpdate(false);
+      }
+    }
+  }, []);
+
+  // Gentle 24h auto-check on native Android/iOS app startup (silent offline; zero traffic on web boot)
+  useEffect(() => {
+    if (bootState !== 'ready') return;
+    if (!isCapacitorNativePlatform()) return;
+    if (!shouldAutoCheckUpdate()) return;
+    void handleCheckForUpdate({ silent: true });
+  }, [bootState, handleCheckForUpdate]);
 
   // Boot-time revocation check for devices activated via a revocable invite grant
   useEffect(() => {
@@ -354,6 +406,42 @@ function OpenDictApp() {
       cloudSyncStatus={headerCloudSyncStatus}
       onTriggerCloudSync={() => void cloudSync.triggerManualSync()}
     >
+      {updateInfo?.hasUpdate && !updateBannerDismissed && activeTab !== 'settings' && (
+        <div
+          role="status"
+          data-testid="app-update-banner"
+          className="mb-3 flex items-center justify-between gap-2.5 rounded-2xl border border-amber-300 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-950 shadow-xs dark:border-amber-700/70 dark:bg-amber-950/45 dark:text-amber-100"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <ArrowUpCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="truncate font-semibold">
+              发现新版本 {formatVersionBadge(updateInfo.latestVersion)}，可手动下载更新
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="btn-banner-goto-update"
+              onClick={() => setActiveTab('settings')}
+              className="inline-flex min-h-[34px] touch-manipulation items-center justify-center rounded-lg bg-[var(--brand-primary)] px-2.5 text-[11px] font-semibold text-white hover:bg-[var(--brand-hover)]"
+            >
+              前往更新
+            </button>
+            <button
+              type="button"
+              aria-label="关闭更新提示"
+              onClick={() => {
+                dismissUpdateVersion(updateInfo.latestVersion);
+                setUpdateBannerDismissed(true);
+              }}
+              className="inline-flex h-8 w-8 touch-manipulation items-center justify-center rounded-lg text-amber-800 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/50"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {inviteRevokedNotice && (
         <div
           role="alert"
@@ -453,6 +541,11 @@ function OpenDictApp() {
           cloudSyncStatus={cloudSync.syncStatus}
           onTriggerCloudSync={cloudSync.triggerManualSync}
           onTriggerCloudPull={cloudSync.triggerManualPull}
+          updateInfo={updateInfo}
+          checkingUpdate={checkingUpdate}
+          updateCheckError={updateCheckError}
+          onCheckUpdate={() => handleCheckForUpdate({ silent: false })}
+          onImportInvitePayload={(payload) => setPendingInvitePayload(payload)}
         />
       )}
 

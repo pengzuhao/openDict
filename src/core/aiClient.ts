@@ -3,6 +3,7 @@ import {
   type AiFallbackConfig,
   type AiProviderConfig,
 } from '../types';
+import { HttpAbortedError, HttpTimeoutError, httpFetch } from './nativeHttp';
 
 export { AI_PROVIDER_PRESETS };
 
@@ -263,37 +264,24 @@ async function fetchWithTimeout(
   timeoutMs: number,
   externalSignal?: AbortSignal,
 ): Promise<Response> {
-  const controller = new AbortController();
-  let timedOut = false;
-
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-
-  const onExternalAbort = (): void => {
-    controller.abort();
-  };
-
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      clearTimeout(timer);
-      throw new AiClientError(
-        'TIMEOUT',
-        'AI 请求已取消',
-        '本次生成已被主动中止，可随时点击重新生成。',
-      );
-    }
-    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  if (externalSignal?.aborted) {
+    throw new AiClientError(
+      'TIMEOUT',
+      'AI 请求已取消',
+      '本次生成已被主动中止，可随时点击重新生成。',
+    );
   }
 
   try {
-    return await fetch(url, {
-      ...init,
-      signal: controller.signal,
+    return await httpFetch(url, {
+      method: init.method ?? 'GET',
+      headers: (init.headers ?? {}) as Record<string, string>,
+      body: typeof init.body === 'string' ? init.body : undefined,
+      timeoutMs,
+      signal: externalSignal,
     });
   } catch (err: unknown) {
-    if (timedOut) {
+    if (err instanceof HttpTimeoutError) {
       const sec = Math.max(1, Math.round(timeoutMs / 1000));
       throw new AiClientError(
         'TIMEOUT',
@@ -301,7 +289,7 @@ async function fetchWithTimeout(
         '请检查网络连接、切换响应更快的模型，或稍后重试。',
       );
     }
-    if (externalSignal?.aborted) {
+    if (err instanceof HttpAbortedError || externalSignal?.aborted) {
       throw new AiClientError(
         'TIMEOUT',
         'AI 请求已取消',
@@ -313,11 +301,6 @@ async function fetchWithTimeout(
       '无法连接到 AI 接口（网络异常或浏览器 CORS 跨域拦截）',
       '请检查网络与接口地址是否正确；若目标接口未开放浏览器 CORS，可改用支持跨域的中转接口或切换本地 Ollama。',
     );
-  } finally {
-    clearTimeout(timer);
-    if (externalSignal) {
-      externalSignal.removeEventListener('abort', onExternalAbort);
-    }
   }
 }
 

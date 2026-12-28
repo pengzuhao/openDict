@@ -1577,4 +1577,82 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       await activeFriendCtx.close();
     }
   });
+
+  test('13. manual update check (positive + rate-limit negative) and in-app paste invite import', async ({
+    page,
+  }) => {
+    await bootApp(page);
+    await page.getByTestId('nav-tab-settings').click();
+
+    // Verify update card renders current version
+    await expect(page.getByTestId('app-update-card')).toBeVisible();
+    await expect(page.getByTestId('app-current-version')).toContainText('v1.1.0');
+
+    // Positive path: GitHub Releases reports newer v9.9.0 with Android APK asset
+    await page.route('https://api.github.com/repos/pengzuhao/openDict/releases/latest', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          tag_name: 'v9.9.0',
+          name: 'openDict v9.9.0',
+          html_url: 'https://github.com/pengzuhao/openDict/releases/tag/v9.9.0',
+          published_at: '2026-12-28T06:00:00Z',
+          body: '- Native Android AI HTTP transport\n- Manual APK update checker',
+          assets: [
+            {
+              name: 'openDict-v9.9.0-android.apk',
+              browser_download_url:
+                'https://github.com/pengzuhao/openDict/releases/download/v9.9.0/openDict-v9.9.0-android.apk',
+              size: 3_670_016,
+            },
+          ],
+        }),
+      }),
+    );
+
+    await page.getByTestId('btn-check-update').click();
+    await expect(page.getByTestId('app-update-available')).toBeVisible();
+    await expect(page.getByTestId('app-update-available')).toContainText('v1.1.0 → v9.9.0');
+    const downloadLink = page.getByTestId('link-download-update');
+    await expect(downloadLink).toBeVisible();
+    await expect(downloadLink).toHaveAttribute(
+      'href',
+      'https://github.com/pengzuhao/openDict/releases/download/v9.9.0/openDict-v9.9.0-android.apk',
+    );
+    await assertNoHorizontalOverflow(page, 'settings-update-available');
+
+    // Negative path: GitHub API returns 403 rate limit -> explicit error + fallback Releases link
+    tracker.allowNetworkErrorUrls.push('https://api.github.com/repos/pengzuhao/openDict/releases/latest');
+    await page.unroute('https://api.github.com/repos/pengzuhao/openDict/releases/latest');
+    await page.route('https://api.github.com/repos/pengzuhao/openDict/releases/latest', (route) =>
+      route.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"rate limit"}' }),
+    );
+    await page.getByTestId('btn-check-update').click();
+    await expect(page.getByTestId('app-update-error')).toBeVisible();
+    await expect(page.getByTestId('app-update-error')).toContainText('频率限制');
+    await expect(page.getByTestId('link-fallback-releases')).toHaveAttribute(
+      'href',
+      'https://github.com/pengzuhao/openDict/releases/latest',
+    );
+
+    // In-app paste invite link import (for Android APK without URL bar)
+    await page.getByTestId('btn-open-import-invite').click();
+    await expect(page.getByTestId('import-invite-panel')).toBeVisible();
+
+    // Negative: invalid text shows validation message
+    await page.getByTestId('input-import-invite').fill('invalid-text');
+    await page.getByTestId('btn-submit-import-invite').click();
+    await expect(page.getByTestId('import-invite-error')).toBeVisible();
+
+    // Positive: pasting #cfg=... opens UnlockInviteModal
+    const fakePayload = 'AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    await page
+      .getByTestId('input-import-invite')
+      .fill(`https://pengzuhao.github.io/openDict/#cfg=${fakePayload}`);
+    await page.getByTestId('btn-submit-import-invite').click();
+    await expect(page.getByTestId('invite-unlock-modal')).toBeVisible();
+    await page.getByTestId('btn-dismiss-invite').click();
+    await assertNoHorizontalOverflow(page, 'settings-import-invite');
+  });
 });

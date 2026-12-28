@@ -604,6 +604,33 @@ export function extractEncryptedHashPayload(hash: string): string | null {
 }
 
 /**
+ * Extract an encrypted `#cfg=` payload from arbitrary user-pasted text:
+ * - Full invite URL (`https://.../#cfg=...`)
+ * - Hash fragment (`#cfg=...` or `cfg=...`)
+ * - Raw Base64url payload string
+ */
+export function extractEncryptedPayloadFromInput(input: string): string | null {
+  const trimmed = (input ?? '').trim();
+  if (!trimmed) return null;
+
+  const hashIdx = trimmed.indexOf('#');
+  if (hashIdx >= 0) {
+    const fromHash = extractEncryptedHashPayload(trimmed.slice(hashIdx));
+    if (fromHash) return fromHash;
+  }
+
+  const fromParam = extractEncryptedHashPayload(trimmed);
+  if (fromParam) return fromParam;
+
+  // Fallback: direct Base64url payload string (v1/v2/v3 payloads are >= 60 chars)
+  if (trimmed.length >= 40 && /^[A-Za-z0-9_-]+$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+}
+
+/**
  * Decrypt and strictly validate an `AiProviderConfig` from a Base64url `#cfg=` payload.
  * Rejects wrong passphrases, tampered bytes/headers, unsupported versions, and unsafe URLs.
  * Backward-compatible with v1, v2, and v3 payloads.

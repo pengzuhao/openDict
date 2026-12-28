@@ -38,8 +38,9 @@ Environment overrides:
   ANDROID_HOME             Path to Android SDK (default: $HOME/Library/Android/sdk or $HOME/Android/Sdk)
   JAVA_HOME                JDK 21+ home required by Capacitor 7 Android builds
   DEVELOPER_DIR            Xcode developer directory (default: /Applications/Xcode.app/Contents/Developer)
-  ANDROID_KEYSTORE_PATH    Optional existing PKCS12/JKS keystore (otherwise an ephemeral temp keystore in /tmp is used)
+  ANDROID_KEYSTORE_PATH    Optional existing PKCS12/JKS keystore (default: persistent ~/.config/opendict/android-release.keystore for seamless in-place APK upgrades)
   ANDROID_KEYSTORE_PASS    Keystore password when ANDROID_KEYSTORE_PATH is set
+  ANDROID_EPHEMERAL_KEYSTORE  Set to 1 to force an ephemeral temp keystore in /tmp (breaks in-place upgrade)
   ANDROID_KEY_ALIAS        Key alias (default: opendict-release)
   ANDROID_KEY_PASS         Key password (defaults to ANDROID_KEYSTORE_PASS)
   ANDROID_COMPILE_SDK      Android compileSdk/targetSdk version (default: 36)
@@ -169,6 +170,38 @@ fs.writeFileSync(p, s);
 ' "${REPO_ROOT}/android/variables.gradle" "${ANDROID_COMPILE_SDK}"
   fi
 
+  # Sync Android versionName & monotonic versionCode from package.json
+  ANDROID_VERSION_CODE="$(node -e '
+const v = (process.argv[1] || "1.0.0").replace(/^v/i, "").split("-")[0];
+const [maj = 1, min = 0, pat = 0] = v.split(".").map((n) => parseInt(n, 10) || 0);
+console.log(maj * 10000 + min * 100 + pat);
+' "${APP_VERSION}")"
+  if [[ -f "${REPO_ROOT}/android/app/build.gradle" ]]; then
+    node -e '
+const fs = require("fs");
+const p = process.argv[1];
+const vName = process.argv[2];
+const vCode = process.argv[3];
+let s = fs.readFileSync(p, "utf8");
+s = s.replace(/versionCode\s+\d+/, `versionCode ${vCode}`);
+s = s.replace(/versionName\s+"[^"]*"/, `versionName "${vName}"`);
+fs.writeFileSync(p, s);
+' "${REPO_ROOT}/android/app/build.gradle" "${APP_VERSION}" "${ANDROID_VERSION_CODE}"
+  fi
+
+  # Allow local LAN HTTP endpoints (e.g. local Ollama) in Android WebView / native HTTP
+  if [[ -f "${REPO_ROOT}/android/app/src/main/AndroidManifest.xml" ]]; then
+    node -e '
+const fs = require("fs");
+const p = process.argv[1];
+let s = fs.readFileSync(p, "utf8");
+if (!s.includes("android:usesCleartextTraffic")) {
+  s = s.replace("<application", "<application\n        android:usesCleartextTraffic=\"true\"");
+  fs.writeFileSync(p, s);
+}
+' "${REPO_ROOT}/android/app/src/main/AndroidManifest.xml"
+  fi
+
   log "Compiling Android Release APK"
   (
     cd "${REPO_ROOT}/android"
@@ -199,7 +232,7 @@ fs.writeFileSync(p, s);
     KS_PATH="${ANDROID_KEYSTORE_PATH}"
     KS_PASS="${ANDROID_KEYSTORE_PASS:?ANDROID_KEYSTORE_PASS is required when ANDROID_KEYSTORE_PATH is set}"
     KEY_PASS="${ANDROID_KEY_PASS:-${KS_PASS}}"
-  else
+  elif [[ "${ANDROID_EPHEMERAL_KEYSTORE:-0}" == "1" ]]; then
     TEMP_KS="$(mktemp -t opendict-release).keystore"
     rm -f "${TEMP_KS}"
     KS_PATH="${TEMP_KS}"
@@ -215,6 +248,35 @@ fs.writeFileSync(p, s);
       -storepass "${KS_PASS}" \
       -keypass "${KEY_PASS}" \
       -dname "CN=openDict, OU=Mobile, O=openDict, L=Local, S=Local, C=US" >/dev/null 2>&1
+  else
+    PERSIST_KS_DIR="${HOME}/.config/opendict"
+    KS_PATH="${PERSIST_KS_DIR}/android-release.keystore"
+    KS_PASS_FILE="${PERSIST_KS_DIR}/android-release.pass"
+    mkdir -p "${PERSIST_KS_DIR}"
+    chmod 700 "${PERSIST_KS_DIR}"
+    if [[ -f "${KS_PATH}" && -f "${KS_PASS_FILE}" ]]; then
+      KS_PASS="$(cat "${KS_PASS_FILE}")"
+      KEY_PASS="${KS_PASS}"
+      log "Reusing persistent signing keystore: ${KS_PATH}"
+    else
+      KS_PASS="$(openssl rand -hex 24)"
+      KEY_PASS="${KS_PASS}"
+      printf "%s" "${KS_PASS}" > "${KS_PASS_FILE}"
+      chmod 600 "${KS_PASS_FILE}"
+      rm -f "${KS_PATH}"
+      "${JAVA_HOME}/bin/keytool" -genkeypair -v \
+        -keystore "${KS_PATH}" \
+        -storetype PKCS12 \
+        -alias "${KEY_ALIAS}" \
+        -keyalg RSA \
+        -keysize 2048 \
+        -validity 10000 \
+        -storepass "${KS_PASS}" \
+        -keypass "${KEY_PASS}" \
+        -dname "CN=openDict, OU=Mobile, O=openDict, L=Local, S=Local, C=US" >/dev/null 2>&1
+      chmod 600 "${KS_PATH}"
+      log "Created persistent signing keystore for future in-place APK upgrades: ${KS_PATH}"
+    fi
   fi
 
   log "Zipaligning and signing Android APK"
@@ -247,6 +309,24 @@ if [[ "${BUILD_IOS}" == "true" ]]; then
   log "Preparing iOS Capacitor SPM project"
   ensure_ios_spm_project
   pnpm exec cap sync ios
+
+  IOS_BUILD_NUM="$(node -e '
+const v = (process.argv[1] || "1.0.0").replace(/^v/i, "").split("-")[0];
+const [maj = 1, min = 0, pat = 0] = v.split(".").map((n) => parseInt(n, 10) || 0);
+console.log(maj * 10000 + min * 100 + pat);
+' "${APP_VERSION}")"
+  if [[ -f "${REPO_ROOT}/ios/App/App.xcodeproj/project.pbxproj" ]]; then
+    node -e '
+const fs = require("fs");
+const p = process.argv[1];
+const vName = process.argv[2];
+const vCode = process.argv[3];
+let s = fs.readFileSync(p, "utf8");
+s = s.replace(/MARKETING_VERSION = [^;]+;/g, `MARKETING_VERSION = ${vName};`);
+s = s.replace(/CURRENT_PROJECT_VERSION = [^;]+;/g, `CURRENT_PROJECT_VERSION = ${vCode};`);
+fs.writeFileSync(p, s);
+' "${REPO_ROOT}/ios/App/App.xcodeproj/project.pbxproj" "${APP_VERSION}" "${IOS_BUILD_NUM}"
+  fi
 
   IOS_DD="$(mktemp -d -t opendict-ios-dd)"
   IPA_STAGE="$(mktemp -d -t opendict-ipa-stage)"
