@@ -56,6 +56,77 @@ export function isLocalConfigDevEnv(): boolean {
   return Boolean(import.meta.env?.DEV);
 }
 
+export function getEmbeddedLocalConfig(): LocalConfigPayload | null {
+  try {
+    if (
+      typeof __EMBEDDED_LOCAL_CONFIG__ !== 'undefined' &&
+      __EMBEDDED_LOCAL_CONFIG__ &&
+      typeof __EMBEDDED_LOCAL_CONFIG__ === 'object'
+    ) {
+      return __EMBEDDED_LOCAL_CONFIG__;
+    }
+  } catch {
+    // Undefined in test or non-Vite environments
+  }
+  return null;
+}
+
+/**
+ * Hydrate opt-in local-personal build config (`--local-ai` APK) into IndexedDB on cold start.
+ * Always a no-op in public Release / GitHub Pages / standard builds where `__EMBEDDED_LOCAL_CONFIG__` is `null`.
+ * Never overwrites existing user-configured keys in IndexedDB.
+ */
+export async function applyEmbeddedLocalConfigOnBoot(
+  database: OpenDictDB = db,
+  embedded: LocalConfigPayload | null = getEmbeddedLocalConfig(),
+): Promise<{ applied: boolean }> {
+  if (!embedded) {
+    return { applied: false };
+  }
+
+  const current = await getSettings(database);
+  const patch: Partial<Omit<AppSettings, 'key'>> = {};
+
+  const embeddedHasAi =
+    hasConfiguredAiKeys(embedded.ai) ||
+    (embedded.ai?.provider === 'ollama' &&
+      Boolean(embedded.ai.baseUrl?.trim()) &&
+      Boolean(embedded.ai.model?.trim()));
+
+  if (!hasConfiguredAiKeys(current.ai) && embeddedHasAi && embedded.ai) {
+    patch.ai = {
+      ...DEFAULT_AI_CONFIG,
+      ...embedded.ai,
+      fallback: {
+        ...DEFAULT_AI_FALLBACK_CONFIG,
+        ...(embedded.ai.fallback ?? {}),
+      },
+      providerKeys: {
+        ...(embedded.ai.providerKeys ?? {}),
+      },
+    };
+  }
+
+  if (
+    !current.cloudSync?.token?.trim() &&
+    embedded.cloudSync?.enabled &&
+    embedded.cloudSync.token?.trim()
+  ) {
+    patch.cloudSync = {
+      ...DEFAULT_CLOUD_SYNC_CONFIG,
+      ...embedded.cloudSync,
+      lastSyncError: undefined,
+    };
+  }
+
+  if (Object.keys(patch).length === 0) {
+    return { applied: false };
+  }
+
+  await saveSettings(patch, database);
+  return { applied: true };
+}
+
 export function hasConfiguredAiKeys(ai?: AiProviderConfig | null): boolean {
   if (!ai) return false;
   if (typeof ai.apiKey === 'string' && ai.apiKey.trim().length > 0) return true;

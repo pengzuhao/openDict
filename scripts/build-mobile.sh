@@ -7,6 +7,7 @@ OUT_DIR="${REPO_ROOT}/release-artifacts"
 
 BUILD_ANDROID=true
 BUILD_IOS=true
+EMBED_LOCAL_AI=false
 APP_VERSION="${APP_VERSION:-$(node -p "require('${REPO_ROOT}/package.json').version")}"
 ANDROID_COMPILE_SDK="${ANDROID_COMPILE_SDK:-36}"
 IOS_DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET:-15.0}"
@@ -25,14 +26,21 @@ for arg in "$@"; do
       BUILD_ANDROID=true
       BUILD_IOS=true
       ;;
+    --local-ai)
+      EMBED_LOCAL_AI=true
+      ;;
     -h|--help)
       cat <<'EOF'
-Usage: ./scripts/build-mobile.sh [--all | --android | --ios]
+Usage: ./scripts/build-mobile.sh [--all | --android | --ios] [--local-ai]
 
 Builds installable native mobile packages for openDict using Capacitor:
-  - Android Release APK (zipaligned & signed): release-artifacts/openDict-v<version>-android.apk
-  - iOS Release arm64 unsigned IPA (for AltStore/Sideloadly/TrollStore): release-artifacts/openDict-v<version>-ios-unsigned.ipa
+  - Public Release Android APK (no secrets, BYOK/invite auth required):
+      release-artifacts/openDict-v<version>-android.apk
+  - Public Release iOS arm64 unsigned IPA:
+      release-artifacts/openDict-v<version>-ios-unsigned.ipa
   - SHA-256 checksums: release-artifacts/SHA256SUMS.txt
+  - Personal local-only APK (`--local-ai`, embeds gitignored opendict.local.json, NEVER upload to GitHub Release):
+      release-artifacts/openDict-v<version>-android-local-ai.apk
 
 Environment overrides:
   ANDROID_HOME             Path to Android SDK (default: $HOME/Library/Android/sdk or $HOME/Android/Sdk)
@@ -45,11 +53,12 @@ Environment overrides:
   ANDROID_KEY_PASS         Key password (defaults to ANDROID_KEYSTORE_PASS)
   ANDROID_COMPILE_SDK      Android compileSdk/targetSdk version (default: 36)
   IOS_DEPLOYMENT_TARGET    Minimum iOS deployment target passed to xcodebuild (default: 15.0)
+  OPENDICT_LOCAL_CONFIG_PATH  Optional override path to local config JSON when using --local-ai
 EOF
       exit 0
       ;;
     *)
-      echo "Unknown option: $arg (use --all, --android, --ios, or --help)" >&2
+      echo "Unknown option: $arg (use --all, --android, --ios, --local-ai, or --help)" >&2
       exit 2
       ;;
   esac
@@ -134,7 +143,26 @@ const { addCommand } = require("./node_modules/@capacitor/cli/dist/tasks/add");
 cd "${REPO_ROOT}"
 mkdir -p "${OUT_DIR}"
 
-log "Building web bundle (dist/)"
+ARTIFACT_SUFFIX=""
+if [[ "${EMBED_LOCAL_AI}" == "true" ]]; then
+  LOCAL_CFG_FILE="${OPENDICT_LOCAL_CONFIG_PATH:-${REPO_ROOT}/opendict.local.json}"
+  if [[ ! -f "${LOCAL_CFG_FILE}" ]]; then
+    echo "Error: --local-ai requires ${LOCAL_CFG_FILE} (gitignored) with your AI config." >&2
+    echo "Tip: Run ./scripts/start.sh and open http://localhost:5173 once (if keys are in browser), or save AI config in Settings to auto-generate opendict.local.json." >&2
+    exit 1
+  fi
+  ARTIFACT_SUFFIX="-local-ai"
+  export OPENDICT_EMBED_LOCAL_CONFIG=1
+  export OPENDICT_LOCAL_CONFIG_PATH="${LOCAL_CFG_FILE}"
+  log "Building PERSONAL local-AI web bundle (dist/) from gitignored $(basename "${LOCAL_CFG_FILE}")"
+  log "WARNING: Output package (*-local-ai.apk/.ipa) contains personal AI config — keep local only, NEVER upload to GitHub Release!"
+else
+  # Hard isolation: public release builds NEVER embed local keys even if opendict.local.json exists
+  export OPENDICT_EMBED_LOCAL_CONFIG=0
+  unset OPENDICT_LOCAL_CONFIG_PATH || true
+  log "Building public web bundle (dist/) — zero embedded secrets"
+fi
+
 pnpm build
 
 if [[ "${BUILD_ANDROID}" == "true" ]]; then
@@ -216,7 +244,7 @@ if (!s.includes("android:usesCleartextTraffic")) {
 
   UNSIGNED_APK="${REPO_ROOT}/android/app/build/outputs/apk/release/app-release-unsigned.apk"
   ALIGNED_APK="$(mktemp -t opendict-aligned).apk"
-  FINAL_APK="${OUT_DIR}/openDict-v${APP_VERSION}-android.apk"
+  FINAL_APK="${OUT_DIR}/openDict-v${APP_VERSION}-android${ARTIFACT_SUFFIX}.apk"
   TEMP_KS=""
 
   cleanup_android() {
@@ -351,7 +379,7 @@ fs.writeFileSync(p, s);
     build
 
   APP_BUNDLE="${IOS_DD}/Build/Products/Release-iphoneos/App.app"
-  FINAL_IPA="${OUT_DIR}/openDict-v${APP_VERSION}-ios-unsigned.ipa"
+  FINAL_IPA="${OUT_DIR}/openDict-v${APP_VERSION}-ios${ARTIFACT_SUFFIX}-unsigned.ipa"
   mkdir -p "${IPA_STAGE}/Payload"
   cp -R "${APP_BUNDLE}" "${IPA_STAGE}/Payload/App.app"
   rm -f "${FINAL_IPA}"
@@ -362,17 +390,26 @@ fs.writeFileSync(p, s);
   trap - EXIT
 fi
 
-log "Generating SHA256SUMS.txt"
-(
-  cd "${OUT_DIR}"
-  ARTIFACTS=()
-  [[ -f "openDict-v${APP_VERSION}-android.apk" ]] && ARTIFACTS+=("openDict-v${APP_VERSION}-android.apk")
-  [[ -f "openDict-v${APP_VERSION}-ios-unsigned.ipa" ]] && ARTIFACTS+=("openDict-v${APP_VERSION}-ios-unsigned.ipa")
-  if [[ "${#ARTIFACTS[@]}" -gt 0 ]]; then
-    shasum -a 256 "${ARTIFACTS[@]}" > SHA256SUMS.txt
-    cat SHA256SUMS.txt
-  fi
-)
+if [[ "${EMBED_LOCAL_AI}" == "true" ]]; then
+  log "Restoring clean public dist/ and Capacitor assets (scrubbing embedded local config from workspace)"
+  OPENDICT_EMBED_LOCAL_CONFIG=0 pnpm build >/dev/null
+  [[ -d "${REPO_ROOT}/android" ]] && pnpm exec cap sync android >/dev/null || true
+  [[ -d "${REPO_ROOT}/ios" ]] && pnpm exec cap sync ios >/dev/null || true
+  log "Personal local-AI package ready (NOT added to public SHA256SUMS.txt):"
+  ls -lh "${OUT_DIR}"/*-local-ai* 2>/dev/null || ls -lh "${OUT_DIR}"
+else
+  log "Generating SHA256SUMS.txt"
+  (
+    cd "${OUT_DIR}"
+    ARTIFACTS=()
+    [[ -f "openDict-v${APP_VERSION}-android.apk" ]] && ARTIFACTS+=("openDict-v${APP_VERSION}-android.apk")
+    [[ -f "openDict-v${APP_VERSION}-ios-unsigned.ipa" ]] && ARTIFACTS+=("openDict-v${APP_VERSION}-ios-unsigned.ipa")
+    if [[ "${#ARTIFACTS[@]}" -gt 0 ]]; then
+      shasum -a 256 "${ARTIFACTS[@]}" > SHA256SUMS.txt
+      cat SHA256SUMS.txt
+    fi
+  )
 
-log "Mobile build artifacts ready in release-artifacts/"
-ls -lh "${OUT_DIR}"
+  log "Mobile build artifacts ready in release-artifacts/"
+  ls -lh "${OUT_DIR}"
+fi

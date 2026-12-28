@@ -22,7 +22,11 @@ import {
 } from './core/appUpdate';
 import { warmUpAudio } from './core/audio';
 import { checkInviteRevoked, revokeActiveInviteGrant } from './core/inviteRevocation';
-import { isLocalConfigDevEnv, syncLocalConfigOnBoot } from './core/localConfigSync';
+import {
+  applyEmbeddedLocalConfigOnBoot,
+  isLocalConfigDevEnv,
+  syncLocalConfigOnBoot,
+} from './core/localConfigSync';
 import { isCapacitorNativePlatform } from './core/pwa';
 import {
   extractEncryptedHashPayload,
@@ -279,6 +283,11 @@ function OpenDictApp() {
     setBootError(null);
     try {
       await ensureSeedData();
+      try {
+        await applyEmbeddedLocalConfigOnBoot();
+      } catch {
+        // Embedded local config hydration is best-effort and must never block app boot
+      }
       if (isLocalConfigDevEnv()) {
         try {
           await syncLocalConfigOnBoot();
