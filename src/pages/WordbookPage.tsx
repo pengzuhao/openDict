@@ -32,7 +32,14 @@ import {
   toggleWordbookMembership,
 } from '../core/srs';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
-import type { AppSettings, LayoutMode, ReviewRating, StoryMode, WordEntry } from '../types';
+import type {
+  AppSettings,
+  LayoutMode,
+  ReviewRating,
+  StoryMode,
+  WordDerivative,
+  WordEntry,
+} from '../types';
 
 export type WordbookFilter =
   | 'all'
@@ -76,7 +83,10 @@ export function WordbookPage({
   const isWideLayout = effectiveLayoutMode === 'wide';
   const [filter, setFilter] = useState<WordbookFilter>('all');
   const [detailWordId, setDetailWordId] = useState<string | null>(null);
+  const [initialDerivative, setInitialDerivative] = useState<WordDerivative | null>(null);
   const [editingWord, setEditingWord] = useState<WordEntry | null>(null);
+
+  const allWordIds = useMemo(() => new Set(words.map((w) => w.id)), [words]);
 
   // Stage B Focused Secondary Review Session State
   const [isReviewing, setIsReviewing] = useState(false);
@@ -330,7 +340,8 @@ export function WordbookPage({
         !isReviewFinished &&
         currentReviewWord !== null &&
         editingWord === null &&
-        detailWord === null,
+        detailWord === null &&
+        initialDerivative === null,
     },
   );
 
@@ -600,6 +611,12 @@ export function WordbookPage({
                     aiOpen={reviewAiOpen}
                     onToggleAi={() => setReviewAiOpen((prev) => !prev)}
                     onNavigateSettings={onNavigateSettings}
+                    allWordIds={allWordIds}
+                    highlightStubbornMnemonic={currentReviewWord.srs.lapses >= 2}
+                    onSelectDerivative={(derivative) => {
+                      setDetailWordId(currentReviewWord.id);
+                      setInitialDerivative(derivative);
+                    }}
                   />
                 )}
               </div>
@@ -685,6 +702,32 @@ export function WordbookPage({
           playSentence={(sentence, accent, rate) =>
             playSentenceAudio(sentence, { accent, rate })
           }
+        />
+
+        <WordDetailSheet
+          word={detailWord}
+          initialDerivative={initialDerivative}
+          preferredAccent={settings.accent}
+          showPhonetics={settings.showPhonetics}
+          allWordIds={allWordIds}
+          onClose={() => {
+            setDetailWordId(null);
+            setInitialDerivative(null);
+          }}
+          onEdit={(w) => {
+            setDetailWordId(null);
+            setInitialDerivative(null);
+            setEditingWord(w);
+          }}
+          onOpenChapterStory={onOpenChapterStory}
+          onNavigateSettings={onNavigateSettings}
+        />
+
+        <WordEditorModal
+          isOpen={editingWord !== null}
+          initialWord={editingWord}
+          words={words}
+          onClose={() => setEditingWord(null)}
         />
       </div>
     );
@@ -973,11 +1016,17 @@ export function WordbookPage({
 
       <WordDetailSheet
         word={detailWord}
+        initialDerivative={initialDerivative}
         preferredAccent={settings.accent}
         showPhonetics={settings.showPhonetics}
-        onClose={() => setDetailWordId(null)}
+        allWordIds={allWordIds}
+        onClose={() => {
+          setDetailWordId(null);
+          setInitialDerivative(null);
+        }}
         onEdit={(w) => {
           setDetailWordId(null);
+          setInitialDerivative(null);
           setEditingWord(w);
         }}
         onOpenChapterStory={onOpenChapterStory}

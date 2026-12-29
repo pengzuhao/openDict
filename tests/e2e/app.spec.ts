@@ -1953,4 +1953,99 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('pack-switcher-btn')).toContainText('听力专项');
     await expect(page.getByTestId('chapter-row-1')).toContainText('已学 2/20');
   });
+
+  test('13. Variant A: example audio rate toggle, persistent mnemonic edit, stacked derivative collect, chop+undo, and commuter radio blind mode', async ({
+    page,
+  }) => {
+    await bootApp(page);
+    const rootWord = (await page.getByTestId('study-headword').innerText()).trim();
+    expect(rootWord.length).toBeGreaterThan(0);
+
+    // 1. Expand card -> ExampleAudioRow playback button & 0.75x / 1.0x rate toggle, zero horizontal overflow
+    await page.getByTestId('study-reveal-area').click();
+    await expect(page.getByTestId('study-revealed-content')).toBeVisible();
+    await expect(page.getByTestId('attr-examples')).toBeVisible();
+
+    const firstPlayBtn = page.getByTestId('example-audio-play-btn').first();
+    const firstRateBtn = page.getByTestId('example-audio-rate-btn').first();
+    await expect(firstPlayBtn).toBeVisible();
+    await expect(firstRateBtn).toBeVisible();
+    await expect(firstRateBtn).toContainText('1.0x');
+    await firstRateBtn.click();
+    await expect(firstRateBtn).toContainText('0.75x');
+    await firstRateBtn.click();
+    await expect(firstRateBtn).toContainText('1.0x');
+    await assertNoHorizontalOverflow(page, 'variant-a-revealed-card');
+
+    // 2. Mnemonic inline edit & persistence across reload
+    const customMnemonic = 'E2E 助记：al- 加强 + levis 轻 = 减轻负担';
+    await page.getByTestId('mnemonic-edit-btn').click();
+    await expect(page.getByTestId('mnemonic-input')).toBeVisible();
+    await page.getByTestId('mnemonic-input').fill(customMnemonic);
+    await page.getByTestId('mnemonic-save-btn').click();
+    await expect(page.getByTestId('mnemonic-card')).toContainText(customMnemonic);
+
+    await page.reload();
+    await expect(page.getByTestId('today-study-page')).toBeVisible();
+    await expect(page.getByTestId('study-headword')).toHaveText(rootWord);
+    await page.getByTestId('study-reveal-area').click();
+    await expect(page.getByTestId('mnemonic-card')).toContainText(customMnemonic);
+
+    // 3. Stacked derivative navigation + uncollected derivative collection
+    const derivativesSection = page.getByTestId('attr-derivatives');
+    await expect(derivativesSection).toBeVisible();
+    const uncollectedDeriv = derivativesSection.getByTestId('derivative-item-alleviative');
+    const targetDeriv =
+      (await uncollectedDeriv.count()) > 0
+        ? uncollectedDeriv
+        : derivativesSection.locator('[data-testid^="derivative-item-"]').first();
+    await targetDeriv.click();
+
+    const sheet = page.getByTestId('word-detail-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByTestId('detail-breadcrumb-back')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'variant-a-derivative-sheet');
+
+    const collectBtn = sheet.getByTestId('derivative-collect-btn');
+    if (await collectBtn.isVisible().catch(() => false)) {
+      await expect(collectBtn).toContainText('收录到自定义词库 + 加入生词本');
+      await collectBtn.click();
+      // Switches in place from uncollected preview to full word entry card
+      await expect(sheet.getByTestId('derivative-preview-card')).toHaveCount(0);
+      await expect(sheet.getByTestId('detail-wordbook-rating-section')).toBeVisible();
+    }
+
+    // Back via breadcrumb returns to root word frame inside stack
+    await sheet.getByTestId('detail-breadcrumb-back').click();
+    await expect(sheet).toContainText(rootWord);
+    await sheet.getByTestId('detail-close-btn').click();
+    await expect(sheet).toBeHidden();
+
+    // 4. Chop word + lossless undo toast
+    const chopBtn = page.getByTestId('btn-chop-word');
+    await expect(chopBtn).toBeVisible();
+    await chopBtn.click();
+
+    const undoToast = page.getByTestId('toast-undo-chop');
+    await expect(undoToast).toBeVisible();
+    await expect(page.getByTestId('study-headword')).not.toHaveText(rootWord);
+    await undoToast.getByRole('button', { name: /撤销/ }).click();
+    await expect(page.getByTestId('study-headword')).toHaveText(rootWord);
+    await expect(page.getByTestId('btn-chop-word')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('btn-chop-word')).toHaveText('斩');
+
+    // 5. CommuterRadioBar open, blind mode toggle, and close
+    await page.getByTestId('btn-toggle-radio').click();
+    const radioBar = page.getByTestId('commuter-radio-bar');
+    await expect(radioBar).toBeVisible();
+    await expect(radioBar.getByTestId('commuter-radio-word')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'variant-a-radio-open');
+
+    await radioBar.getByTestId('commuter-radio-blind').click();
+    await expect(radioBar.getByTestId('commuter-radio-word')).toHaveCount(0);
+    await expect(radioBar.getByTestId('commuter-radio-blind-hint')).toBeVisible();
+
+    await radioBar.getByTestId('commuter-radio-close').click();
+    await expect(radioBar).toBeHidden();
+  });
 });

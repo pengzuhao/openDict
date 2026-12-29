@@ -209,6 +209,8 @@ export function ChaptersPage({
     word: WordEntry | null;
   }>({ open: false, word: null });
 
+  const allWordIds = useMemo(() => new Set(words.map((w) => w.id)), [words]);
+
   // Reset drill-down when switching active pack
   useEffect(() => {
     setDrillChapter(null);
@@ -1557,6 +1559,7 @@ export function ChaptersPage({
         word={detailWord}
         preferredAccent={settings.accent}
         showPhonetics={settings.showPhonetics}
+        allWordIds={allWordIds}
         onClose={() => setDetailWordId(null)}
         onEdit={(w) => {
           setDetailWordId(null);
