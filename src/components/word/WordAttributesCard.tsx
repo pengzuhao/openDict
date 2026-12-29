@@ -1,18 +1,38 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   GitBranch,
   Layers,
+  Loader2,
   Quote,
+  Settings,
   Sparkles,
   Tag,
   Volume2,
 } from 'lucide-react';
-import { playWordAudio } from '../../core/audio';
-import type { AccentType, WordCollocationItem, WordEntry, WordExampleItem } from '../../types';
+import { getSettings, normalizeWordId } from '../../db';
+import { AiClientError } from '../../core/aiClient';
+import {
+  playSentenceAudio,
+  playWordAudio,
+  stopWordAudio,
+  type AudioPlaybackRate,
+} from '../../core/audio';
+import { enrichWordInlineAndPersist } from '../../core/wordActions';
+import type {
+  AccentType,
+  WordCollocationItem,
+  WordDerivative,
+  WordEntry,
+  WordExampleItem,
+} from '../../types';
 import { WordAiPanel } from '../ai/WordAiPanel';
 import { DualAudioButtons } from './AudioButton';
+import { ExampleAudioRow } from './ExampleAudioRow';
+import { MnemonicCard } from './MnemonicCard';
 import { FrequencyBadge, PosBadge, UsagePatternPill } from './PosBadge';
 
 export interface WordAttributesCardProps {
@@ -31,6 +51,14 @@ export interface WordAttributesCardProps {
   aiOpen?: boolean;
   onToggleAi?: () => void;
   onNavigateSettings?: () => void;
+  /** Optional handler making derivative cards clickable for stacked navigation. */
+  onSelectDerivative?: (derivative: WordDerivative) => void;
+  /** Normalized IDs of words already present in local library (drives collected indicator dot). */
+  allWordIds?: ReadonlySet<string>;
+  /** Highlight the mnemonic card with a soft amber stubborn-word treatment (`lapses >= 2`). */
+  highlightStubbornMnemonic?: boolean;
+  /** Called after inline AI enrichment persists missing fields to IndexedDB. */
+  onWordEnriched?: (word: WordEntry) => void;
 }
 
 /**
@@ -56,9 +84,48 @@ export function WordAttributesCard({
   aiOpen,
   onToggleAi,
   onNavigateSettings,
+  onSelectDerivative,
+  allWordIds,
+  highlightStubbornMnemonic = false,
+  onWordEnriched,
 }: WordAttributesCardProps) {
   const [internalAiOpen, setInternalAiOpen] = useState(false);
   const [playingTerm, setPlayingTerm] = useState<string | null>(null);
+  const [sentenceRate, setSentenceRate] = useState<AudioPlaybackRate>(1);
+  const [playingExampleIdx, setPlayingExampleIdx] = useState<number | null>(null);
+  const [exampleErrorIdx, setExampleErrorIdx] = useState<number | null>(null);
+  const [examplePlayError, setExamplePlayError] = useState<string | null>(null);
+  const [enriching, setEnriching] = useState(false);
+  const [enrichError, setEnrichError] = useState<{ message: string; hint?: string } | null>(null);
+
+  const playReqSeqRef = useRef(0);
+  const enrichAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      playReqSeqRef.current += 1;
+      stopWordAudio();
+      enrichAbortRef.current?.abort();
+      enrichAbortRef.current = null;
+    };
+  }, []);
+
+  // Stop sentence playback and abort stale enrichment when switching words
+  useEffect(() => {
+    playReqSeqRef.current += 1;
+    stopWordAudio();
+    setPlayingExampleIdx(null);
+    setExampleErrorIdx(null);
+    setExamplePlayError(null);
+    setPlayingTerm(null);
+    enrichAbortRef.current?.abort();
+    enrichAbortRef.current = null;
+    setEnriching(false);
+    setEnrichError(null);
+  }, [word.id]);
 
   const isAiOpen = aiOpen !== undefined ? aiOpen : internalAiOpen;
   const handleToggleAi = () => {
@@ -94,11 +161,107 @@ export function WordAttributesCard({
   const derivatives = word.derivatives ?? [];
 
   const handlePlayDerivative = async (term: string) => {
+    playReqSeqRef.current += 1;
+    setPlayingExampleIdx(null);
+    setExampleErrorIdx(null);
+    setExamplePlayError(null);
     setPlayingTerm(term);
     try {
       await playWordAudio(term, preferredAccent);
     } finally {
-      setPlayingTerm((prev) => (prev === term ? null : prev));
+      if (mountedRef.current) {
+        setPlayingTerm((prev) => (prev === term ? null : prev));
+      }
+    }
+  };
+
+  const handleToggleSentenceRate = () => {
+    setSentenceRate((prev) => (prev === 1 ? 0.75 : 1));
+  };
+
+  const handleToggleExamplePlay = async (idx: number, sentence: string) => {
+    if (playingExampleIdx === idx) {
+      playReqSeqRef.current += 1;
+      stopWordAudio();
+      setPlayingExampleIdx(null);
+      setExampleErrorIdx(null);
+      setExamplePlayError(null);
+      return;
+    }
+
+    const reqId = ++playReqSeqRef.current;
+    setPlayingTerm(null);
+    setExampleErrorIdx(null);
+    setExamplePlayError(null);
+    setPlayingExampleIdx(idx);
+
+    const result = await playSentenceAudio(sentence, {
+      accent: preferredAccent,
+      rate: sentenceRate,
+      onEnd: () => {
+        if (mountedRef.current && playReqSeqRef.current === reqId) {
+          setPlayingExampleIdx((prev) => (prev === idx ? null : prev));
+        }
+      },
+    });
+
+    if (!mountedRef.current || playReqSeqRef.current !== reqId) {
+      return;
+    }
+
+    if (!result.ok) {
+      setPlayingExampleIdx(null);
+      if (result.error !== '播放已被新请求取代') {
+        setExampleErrorIdx(idx);
+        setExamplePlayError(result.error || '当前设备暂不支持在线或本地语音朗读');
+      }
+    }
+  };
+
+  const handleInlineEnrich = async () => {
+    if (enriching) return;
+    enrichAbortRef.current?.abort();
+    const controller = new AbortController();
+    enrichAbortRef.current = controller;
+
+    setEnriching(true);
+    setEnrichError(null);
+    try {
+      const settings = await getSettings();
+      const updated = await enrichWordInlineAndPersist(word, settings.ai, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || !mountedRef.current) return;
+      onWordEnriched?.(updated);
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      if (err instanceof AiClientError) {
+        setEnrichError({ message: err.message, hint: err.hint });
+      } else if (err instanceof Error) {
+        setEnrichError({
+          message: err.message || 'AI 补全失败，请检查模型配置或网络状态。',
+          hint: '请前往「设置」检查 API Endpoint、模型名称与密钥配置。',
+        });
+      } else {
+        setEnrichError({
+          message: 'AI 补全出现未知错误。',
+          hint: '请稍后重试或前往「设置」检查 AI 配置。',
+        });
+      }
+    } finally {
+      if (enrichAbortRef.current === controller) {
+        enrichAbortRef.current = null;
+        if (mountedRef.current) {
+          setEnriching(false);
+        }
+      }
     }
   };
 
@@ -179,6 +342,9 @@ export function WordAttributesCard({
         </div>
       </section>
 
+      {/* Mnemonic Note Card (right after meanings, before examples) */}
+      <MnemonicCard word={word} highlightStubborn={highlightStubbornMnemonic} />
+
       {/* 6: High-Frequency Collocations */}
       {collocations.length > 0 && (
         <section className="space-y-2" data-testid="attr-collocations">
@@ -207,7 +373,7 @@ export function WordAttributesCard({
       )}
 
       {/* 7: Examples & Usage */}
-      {examples.length > 0 && (
+      {examples.length > 0 ? (
         <section className="space-y-2" data-testid="attr-examples">
           <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[var(--ink-muted)]">
             <Quote className="h-3.5 w-3.5" />
@@ -215,25 +381,74 @@ export function WordAttributesCard({
           </h3>
           <div className="space-y-2">
             {examples.map((ex, idx) => (
-              <div
+              <ExampleAudioRow
                 key={idx}
-                className="space-y-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3"
-              >
-                <p className="border-l-2 border-[var(--brand-primary)]/50 pl-2.5 text-xs font-medium leading-relaxed text-[var(--ink-primary)]">
-                  {ex.sentence}
-                </p>
-                {ex.translation && (
-                  <p className="pl-3 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                    {ex.translation}
-                  </p>
-                )}
-                {ex.note && (
-                  <p className="pl-3 text-[11px] leading-relaxed text-[var(--ink-muted)]">
-                    用法提示：{ex.note}
-                  </p>
-                )}
-              </div>
+                sentence={ex.sentence}
+                translation={ex.translation}
+                note={ex.note}
+                targetWord={word.word}
+                preferredAccent={preferredAccent}
+                rate={sentenceRate}
+                onToggleRate={handleToggleSentenceRate}
+                isPlaying={playingExampleIdx === idx}
+                onPlayToggle={() => void handleToggleExamplePlay(idx, ex.sentence)}
+                playError={exampleErrorIdx === idx ? examplePlayError : null}
+              />
             ))}
+          </div>
+        </section>
+      ) : (
+        <section className="space-y-2" data-testid="attr-examples">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[var(--ink-muted)]">
+            <Quote className="h-3.5 w-3.5" />
+            例句用法
+          </h3>
+          <div className="space-y-3 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)]/70 p-3.5 text-center">
+            <p className="text-xs text-[var(--ink-muted)]">当前词条暂缺静态例句与助记</p>
+            <button
+              type="button"
+              disabled={enriching}
+              onClick={() => void handleInlineEnrich()}
+              data-testid="btn-inline-enrich-word"
+              className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl border border-[var(--brand-primary)]/40 bg-[var(--brand-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--brand-ink)] transition-colors hover:border-[var(--brand-primary)] disabled:opacity-60 sm:w-auto"
+            >
+              {enriching ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4 shrink-0" />
+              )}
+              <span>{enriching ? 'AI 正在补全…' : 'AI 一键补全例句、派生与助记'}</span>
+            </button>
+
+            {enrichError && (
+              <div
+                role="alert"
+                data-testid="inline-enrich-error"
+                className="rounded-xl border border-rose-200 bg-rose-50/90 p-3 text-left text-xs text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="font-semibold break-words">{enrichError.message}</p>
+                    {enrichError.hint && (
+                      <p className="break-words text-rose-800/90 dark:text-rose-300/90">
+                        {enrichError.hint}
+                      </p>
+                    )}
+                    {onNavigateSettings && (
+                      <button
+                        type="button"
+                        onClick={onNavigateSettings}
+                        className="mt-1.5 inline-flex min-h-[40px] touch-manipulation items-center gap-1.5 rounded-lg border border-rose-300 bg-[var(--bg-card)] px-3 text-xs font-semibold text-rose-800 hover:bg-rose-50 dark:border-rose-700 dark:text-rose-200 dark:hover:bg-rose-950/60"
+                      >
+                        <Settings className="h-3.5 w-3.5 shrink-0" />
+                        <span>前往设置</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -246,36 +461,83 @@ export function WordAttributesCard({
             词性派生
           </h3>
           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-            {derivatives.map((item, idx) => (
-              <div
-                key={`${item.word}-${idx}`}
-                className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="break-words text-xs font-bold text-[var(--ink-primary)]">
-                      {item.word}
-                    </span>
-                    <PosBadge pos={item.pos} size="xs" />
-                  </div>
-                  <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
-                    {item.meaning}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handlePlayDerivative(item.word)}
-                  aria-label={`播放派生词 ${item.word} 发音`}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-ink)]"
+            {derivatives.map((item, idx) => {
+              const normalizedId = normalizeWordId(item.word);
+              const isCollected = Boolean(normalizedId && allWordIds?.has(normalizedId));
+              const clickable = Boolean(onSelectDerivative);
+
+              return (
+                <div
+                  key={`${item.word}-${idx}`}
+                  data-testid={`derivative-item-${normalizedId}`}
+                  {...(clickable
+                    ? {
+                        role: 'button' as const,
+                        tabIndex: 0,
+                        onClick: () => onSelectDerivative?.(item),
+                        onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSelectDerivative?.(item);
+                          }
+                        },
+                      }
+                    : {})}
+                  className={`flex min-h-[44px] min-w-0 items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 transition-colors ${
+                    clickable
+                      ? 'cursor-pointer touch-manipulation hover:border-[var(--brand-primary)]/60 hover:bg-[var(--bg-card)] focus:border-[var(--brand-primary)] focus:outline-none'
+                      : ''
+                  }`}
                 >
-                  <Volume2
-                    className={`h-4 w-4 ${
-                      playingTerm === item.word ? 'text-[var(--brand-primary-text)]' : ''
-                    }`}
-                  />
-                </button>
-              </div>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {clickable && (
+                        <span
+                          aria-label={isCollected ? '已收录' : '未收录'}
+                          title={isCollected ? '本地词库已收录' : '本地词库暂未收录'}
+                          className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                            isCollected
+                              ? 'bg-[var(--brand-primary)]'
+                              : 'border border-[var(--border-strong)] bg-transparent'
+                          }`}
+                        />
+                      )}
+                      <span className="break-words text-xs font-bold text-[var(--ink-primary)]">
+                        {item.word}
+                      </span>
+                      <PosBadge pos={item.pos} size="xs" />
+                    </div>
+                    <p className="mt-0.5 break-words text-xs text-[var(--ink-secondary)]">
+                      {item.meaning}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {clickable && (
+                      <ChevronRight
+                        className="h-4 w-4 shrink-0 text-[var(--ink-muted)]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handlePlayDerivative(item.word);
+                      }}
+                      aria-label={`播放派生词 ${item.word} 发音`}
+                      className="flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-ink)]"
+                    >
+                      <Volume2
+                        className={`h-4 w-4 ${
+                          playingTerm === item.word ? 'text-[var(--brand-primary-text)]' : ''
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
@@ -334,7 +596,11 @@ export function WordAttributesCard({
 
         {isAiOpen && (
           <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-card)] p-3">
-            <WordAiPanel word={word} onNavigateSettings={onNavigateSettings} />
+            <WordAiPanel
+              word={word}
+              onNavigateSettings={onNavigateSettings}
+              onSelectDerivative={onSelectDerivative}
+            />
           </div>
         )}
       </section>

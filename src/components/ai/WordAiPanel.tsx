@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   BookOpen,
+  ChevronRight,
   Lightbulb,
   Settings,
   Sparkles,
@@ -24,6 +25,7 @@ import type {
   AiCacheEntry,
   ParaphraseItem,
   WordAnalysisPayload,
+  WordDerivative,
   WordEntry,
   WordParaphrasePayload,
 } from '../../types';
@@ -75,9 +77,11 @@ function extractErrorState(err: unknown): ErrorBannerState {
 export function WordAiPanel({
   word,
   onNavigateSettings,
+  onSelectDerivative,
 }: {
   word: WordEntry;
   onNavigateSettings?: () => void;
+  onSelectDerivative?: (derivative: WordDerivative) => void;
 }) {
   const [activeTab, setActiveTab] = useState<AiSubTab>('analysis');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -360,34 +364,65 @@ export function WordAiPanel({
                   词形派生家族
                 </h4>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                  {activeAnalysis.payload.derivatives.map((item, idx) => (
-                    <div
-                      key={`${item.word}-${idx}`}
-                      className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-[var(--ink-primary)] break-words">
-                            {item.word}
-                          </span>
-                          {renderPosChip(String(item.pos), 'xs')}
-                        </div>
-                        <p className="mt-0.5 text-xs text-[var(--ink-secondary)] break-words">
-                          {item.meaning}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handlePlayTerm(item.word)}
-                        aria-label={`播放 ${item.word} 发音`}
-                        className="inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-ink)]"
+                  {activeAnalysis.payload.derivatives.map((item, idx) => {
+                    const clickable = Boolean(onSelectDerivative);
+                    return (
+                      <div
+                        key={`${item.word}-${idx}`}
+                        className={`flex min-h-[44px] min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-2 transition-colors ${
+                          clickable ? 'hover:border-[var(--brand-primary)]/60 hover:bg-[var(--bg-card)]' : ''
+                        }`}
                       >
-                        <Volume2
-                          className={`h-4 w-4 ${playingTerm === item.word ? 'text-[var(--brand-ink)]' : ''}`}
-                        />
-                      </button>
-                    </div>
-                  ))}
+                        <div
+                          className={`min-w-0 flex-1 ${
+                            clickable ? 'cursor-pointer touch-manipulation' : ''
+                          }`}
+                          {...(clickable
+                            ? {
+                                role: 'button' as const,
+                                tabIndex: 0,
+                                onClick: () => onSelectDerivative?.(item),
+                                onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    onSelectDerivative?.(item);
+                                  }
+                                },
+                              }
+                            : {})}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-[var(--ink-primary)] break-words">
+                              {item.word}
+                            </span>
+                            {renderPosChip(String(item.pos), 'xs')}
+                            {clickable && (
+                              <ChevronRight
+                                className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-[var(--ink-secondary)] break-words">
+                            {item.meaning}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handlePlayTerm(item.word);
+                          }}
+                          aria-label={`播放 ${item.word} 发音`}
+                          className="inline-flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-ink)]"
+                        >
+                          <Volume2
+                            className={`h-4 w-4 ${playingTerm === item.word ? 'text-[var(--brand-ink)]' : ''}`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
