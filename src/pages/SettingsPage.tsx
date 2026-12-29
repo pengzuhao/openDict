@@ -330,7 +330,7 @@ export function SettingsPage({
       db.aiCache.count(),
       db.quizSessions.count(),
     ]);
-    const chapterSet = new Set(words.map((w) => w.chapter));
+    const chapterSet = new Set(words.map((w) => `${w.packId ?? 'ielts-core'}:${w.chapter}`));
     return {
       wordCount: words.length,
       chapterCount: chapterSet.size,
@@ -1007,7 +1007,7 @@ export function SettingsPage({
           <button
             type="button"
             onClick={() => openAndScrollToPanel('data')}
-            className={`inline-flex min-h-[34px] touch-manipulation items-center justify-center rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
+            className={`inline-flex min-h-[40px] touch-manipulation items-center justify-center rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
               backupHealthy
                 ? 'border-emerald-300 bg-[var(--bg-card)] text-emerald-900 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-200'
                 : 'border-amber-300 bg-[var(--bg-card)] text-amber-900 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-200'
@@ -1018,7 +1018,7 @@ export function SettingsPage({
           <button
             type="button"
             onClick={() => openAndScrollToPanel('cloud')}
-            className={`inline-flex min-h-[34px] touch-manipulation items-center justify-center rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
+            className={`inline-flex min-h-[40px] touch-manipulation items-center justify-center rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
               backupHealthy
                 ? 'border-emerald-300 bg-[var(--bg-card)] text-emerald-900 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-200'
                 : 'border-amber-300 bg-[var(--bg-card)] text-amber-900 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-200'
@@ -1094,8 +1094,8 @@ export function SettingsPage({
             </div>
           </div>
 
-          {/* Desktop Layout Mode */}
-          <div>
+          {/* Desktop Layout Mode (hidden on narrow mobile screens) */}
+          <div className="hidden md:block">
             <p className="mb-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
               桌面端布局视图
             </p>

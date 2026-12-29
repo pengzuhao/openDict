@@ -1,14 +1,20 @@
-import { db, getSettings, saveSettings, type OpenDictDB } from '../db';
+import { DEFAULT_PACK_ID, db, getSettings, saveSettings, type OpenDictDB } from '../db';
 import type {
   AdminDraftWord,
   AiCacheEntry,
   AiCheckPlan,
+  ArchivedWordProgress,
   CloudSyncConfig,
   ExportBackupPayload,
+  GistSyncBackupV3,
+  InstalledPackRecord,
+  PackId,
   QuizSessionRecord,
+  SrsState,
   WordEntry,
+  WordProgressSyncItem,
 } from '../types';
-import { buildExportBackup } from './exporter';
+import { buildGistSyncBackupV3 } from './exporter';
 
 export const GIST_SYNC_FILENAME = 'opendict-sync.json';
 export const GIST_SYNC_DESCRIPTION = 'openDict Private Sync Backup (auto-managed)';
@@ -335,37 +341,198 @@ function getDraftFreshnessMs(draft: AdminDraftWord): number {
   );
 }
 
-function validateBackupPayload(raw: unknown): ExportBackupPayload {
+function getProgressFreshnessMs(item: { updatedAt?: string; srs?: SrsState }): number {
+  return Math.max(
+    parseTimestampMs(item.updatedAt),
+    parseTimestampMs(item.srs?.lastReviewedAt),
+  );
+}
+
+function isGistSyncBackupV3(
+  backup: ExportBackupPayload | GistSyncBackupV3,
+): backup is GistSyncBackupV3 {
+  return backup.schemaVersion === 3;
+}
+
+function isValidWordEntry(candidate: unknown): candidate is WordEntry {
+  if (!candidate || typeof candidate !== 'object') return false;
+  const word = candidate as Partial<WordEntry>;
+  return (
+    typeof word.id === 'string' &&
+    word.id.trim().length > 0 &&
+    typeof word.word === 'string' &&
+    word.word.trim().length > 0
+  );
+}
+
+function isValidProgressSyncItem(candidate: unknown): candidate is WordProgressSyncItem {
+  if (!candidate || typeof candidate !== 'object') return false;
+  const item = candidate as Partial<WordProgressSyncItem>;
+  return typeof item.id === 'string' && item.id.trim().length > 0;
+}
+
+function cloneSrsOrDefault(srs?: SrsState): SrsState {
+  if (srs && typeof srs === 'object') {
+    return {
+      reps: typeof srs.reps === 'number' ? srs.reps : 0,
+      intervalDays: typeof srs.intervalDays === 'number' ? srs.intervalDays : 0,
+      easeFactor: typeof srs.easeFactor === 'number' ? srs.easeFactor : 2.5,
+      dueDate: typeof srs.dueDate === 'string' && srs.dueDate ? srs.dueDate : '2025-01-01',
+      ...(srs.lastReviewedAt ? { lastReviewedAt: srs.lastReviewedAt } : {}),
+      lapses: typeof srs.lapses === 'number' ? srs.lapses : 0,
+    };
+  }
+  return {
+    reps: 0,
+    intervalDays: 0,
+    easeFactor: 2.5,
+    dueDate: '2025-01-01',
+    lapses: 0,
+  };
+}
+
+function validateBackupPayload(raw: unknown): ExportBackupPayload | GistSyncBackupV3 {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new GistSyncError('INVALID_BACKUP', 'Backup payload is not a JSON object', {
       hint: '云端 Gist 中的同步文件格式无效，未修改本地数据',
     });
   }
-  const obj = raw as Partial<ExportBackupPayload>;
-  if (!Array.isArray(obj.words)) {
+  const obj = raw as Record<string, unknown>;
+  if (obj.app !== undefined && obj.app !== 'OpenDict') {
+    throw new GistSyncError(
+      'INVALID_BACKUP',
+      `Unexpected backup app identifier: ${String(obj.app)}`,
+      {
+        hint: '云端 Gist 文件不是有效的 openDict 同步备份，未修改本地数据',
+      },
+    );
+  }
+
+  if (obj.schemaVersion === 3) {
+    if (!Array.isArray(obj.progressItems)) {
+      throw new GistSyncError('INVALID_BACKUP', 'V3 backup payload missing progressItems array', {
+        hint: '云端 Gist v3 同步文件缺少 progressItems 数组，未修改本地数据',
+      });
+    }
+    return {
+      ...(obj as unknown as GistSyncBackupV3),
+      installedPacks: Array.isArray(obj.installedPacks)
+        ? (obj.installedPacks as InstalledPackRecord[])
+        : [],
+      progressItems: obj.progressItems as WordProgressSyncItem[],
+      customWords: Array.isArray(obj.customWords) ? (obj.customWords as WordEntry[]) : [],
+      wordbookFallbackWords: Array.isArray(obj.wordbookFallbackWords)
+        ? (obj.wordbookFallbackWords as WordEntry[])
+        : [],
+      aiCache: Array.isArray(obj.aiCache) ? (obj.aiCache as AiCacheEntry[]) : [],
+      checkPlans: Array.isArray(obj.checkPlans) ? (obj.checkPlans as AiCheckPlan[]) : [],
+      quizSessions: Array.isArray(obj.quizSessions)
+        ? (obj.quizSessions as QuizSessionRecord[])
+        : [],
+      draftWords: Array.isArray(obj.draftWords) ? (obj.draftWords as AdminDraftWord[]) : [],
+    };
+  }
+
+  const v2 = obj as Partial<ExportBackupPayload>;
+  if (!Array.isArray(v2.words)) {
     throw new GistSyncError('INVALID_BACKUP', 'Backup payload missing words array', {
       hint: '云端 Gist 同步文件缺少词库数组（words），未修改本地数据',
     });
   }
-  if (obj.app !== undefined && obj.app !== 'OpenDict') {
-    throw new GistSyncError('INVALID_BACKUP', `Unexpected backup app identifier: ${String(obj.app)}`, {
-      hint: '云端 Gist 文件不是有效的 openDict 同步备份，未修改本地数据',
-    });
+  return v2 as ExportBackupPayload;
+}
+
+function mergeSingleWordEntry(
+  existing: WordEntry | undefined,
+  incoming: WordEntry,
+  options?: { preserveExistingContent?: boolean },
+): { next: WordEntry; changed: boolean } {
+  if (!existing) {
+    return { next: incoming, changed: true };
   }
-  return obj as ExportBackupPayload;
+
+  const incomingTs = getWordFreshnessMs(incoming);
+  const existingTs = getWordFreshnessMs(existing);
+
+  if (options?.preserveExistingContent) {
+    if (incomingTs > existingTs) {
+      const next: WordEntry = {
+        ...existing,
+        learnedInChapter: Boolean(existing.learnedInChapter || incoming.learnedInChapter),
+        inWordbook: Boolean(incoming.inWordbook),
+        bookStatus: incoming.bookStatus,
+        srs: cloneSrsOrDefault(incoming.srs),
+        ...(incoming.notes !== undefined ? { notes: incoming.notes } : {}),
+        updatedAt: incoming.updatedAt || existing.updatedAt,
+      };
+      return { next, changed: JSON.stringify(existing) !== JSON.stringify(next) };
+    }
+    if (incomingTs === existingTs) {
+      const nextLearned = Boolean(existing.learnedInChapter || incoming.learnedInChapter);
+      const nextInWordbook = Boolean(existing.inWordbook || incoming.inWordbook);
+      const next: WordEntry = {
+        ...existing,
+        learnedInChapter: nextLearned,
+        inWordbook: nextInWordbook,
+      };
+      return { next, changed: JSON.stringify(existing) !== JSON.stringify(next) };
+    }
+    const nextLearned = Boolean(existing.learnedInChapter || incoming.learnedInChapter);
+    if (nextLearned !== existing.learnedInChapter) {
+      return {
+        next: { ...existing, learnedInChapter: nextLearned },
+        changed: true,
+      };
+    }
+    return { next: existing, changed: false };
+  }
+
+  if (incomingTs > existingTs) {
+    return {
+      next: {
+        ...incoming,
+        createdAt: incoming.createdAt || existing.createdAt,
+      },
+      changed: true,
+    };
+  }
+  if (incomingTs === existingTs) {
+    const nextLearned = Boolean(existing.learnedInChapter || incoming.learnedInChapter);
+    const adopted: WordEntry = {
+      ...incoming,
+      learnedInChapter: nextLearned,
+      createdAt: incoming.createdAt || existing.createdAt,
+    };
+    return { next: adopted, changed: JSON.stringify(existing) !== JSON.stringify(adopted) };
+  }
+
+  // Remote is older: preserve local newer version, while keeping OR-merged learnedInChapter
+  const nextLearned = Boolean(existing.learnedInChapter || incoming.learnedInChapter);
+  if (nextLearned !== existing.learnedInChapter) {
+    return {
+      next: { ...existing, learnedInChapter: nextLearned },
+      changed: true,
+    };
+  }
+  return { next: existing, changed: false };
 }
 
 /**
- * Timestamp-based smart merge of a remote cloud backup into local IndexedDB.
+ * Timestamp-based smart merge of a remote cloud backup (v2 legacy OR v3 slim) into local IndexedDB.
  * - Never wipes newer local progress or deletes local-only words.
  * - Preserves `learnedInChapter = existing.learnedInChapter || incoming.learnedInChapter`
  *   even when the remote record has an older timestamp.
- * - Adopts incoming learning/wordbook/SRS & 9 attributes cleanly when incoming timestamp >= existing.
+ * - For v3 backups:
+ *   - Merges `customWords` and `wordbookFallbackWords` safely (never clobbering full local words).
+ *   - Applies `progressItems` onto matching local words or archives them into `archivedProgress`
+ *     when the optional pack isn't installed locally.
+ *   - Marks remotely installed optional packs missing locally as `status: 'missing_from_sync'`
+ *     (NEVER auto-downloads silently!).
  * - Upserts missing or newer `aiCache`, `checkPlans`, `draftWords`, and `quizSessions`.
  * - NEVER modifies local `ai` API keys, `cloudSync.token`, or `adminPipeline.enabled`.
  */
 export async function mergeSyncBackupIntoDb(
-  backup: ExportBackupPayload,
+  backup: ExportBackupPayload | GistSyncBackupV3,
   database: OpenDictDB = db,
 ): Promise<{ mergedWords: number; mergedAiCache: number; mergedCheckPlans: number }> {
   const validBackup = validateBackupPayload(backup);
@@ -382,73 +549,213 @@ export async function mergeSyncBackupIntoDb(
       database.checkPlans,
       database.draftWords,
       database.quizSessions,
+      database.installedPacks,
+      database.archivedProgress,
     ],
     async () => {
-      // 1. Merge words
+      // 1. Merge words / progress
       const existingWords = await database.words.toArray();
       const existingWordMap = new Map<string, WordEntry>(existingWords.map((w) => [w.id, w]));
-      const wordsToPut: WordEntry[] = [];
+      const wordsToPutMap = new Map<string, WordEntry>();
+      const changedWordIds = new Set<string>();
 
-      for (const incoming of validBackup.words) {
-        if (
-          !incoming ||
-          typeof incoming !== 'object' ||
-          typeof incoming.id !== 'string' ||
-          !incoming.id.trim() ||
-          typeof incoming.word !== 'string' ||
-          !incoming.word.trim()
-        ) {
-          continue;
-        }
+      const recordWordChange = (word: WordEntry) => {
+        existingWordMap.set(word.id, word);
+        wordsToPutMap.set(word.id, word);
+        changedWordIds.add(word.id);
+      };
 
-        const existing = existingWordMap.get(incoming.id);
-        if (!existing) {
-          wordsToPut.push(incoming);
-          existingWordMap.set(incoming.id, incoming);
-          mergedWords += 1;
-          continue;
-        }
-
-        const incomingTs = getWordFreshnessMs(incoming);
-        const existingTs = getWordFreshnessMs(existing);
-
-        if (incomingTs > existingTs) {
-          const adopted: WordEntry = {
-            ...incoming,
-            createdAt: incoming.createdAt || existing.createdAt,
-          };
-          wordsToPut.push(adopted);
-          existingWordMap.set(incoming.id, adopted);
-          mergedWords += 1;
-        } else if (incomingTs === existingTs) {
-          const nextLearned = Boolean(existing.learnedInChapter || incoming.learnedInChapter);
-          const adopted: WordEntry = {
-            ...incoming,
-            learnedInChapter: nextLearned,
-            createdAt: incoming.createdAt || existing.createdAt,
-          };
-          if (JSON.stringify(existing) !== JSON.stringify(adopted)) {
-            wordsToPut.push(adopted);
-            existingWordMap.set(incoming.id, adopted);
-            mergedWords += 1;
-          }
-        } else {
-          // Remote is older: preserve local newer version, while keeping OR-merged learnedInChapter
-          const nextLearned = Boolean(existing.learnedInChapter || incoming.learnedInChapter);
-          if (nextLearned !== existing.learnedInChapter) {
-            const updatedLocal: WordEntry = {
-              ...existing,
-              learnedInChapter: nextLearned,
-            };
-            wordsToPut.push(updatedLocal);
-            existingWordMap.set(incoming.id, updatedLocal);
-            mergedWords += 1;
+      if (isGistSyncBackupV3(validBackup)) {
+        // 1a. Merge customWords (full timestamp merge)
+        for (const incoming of validBackup.customWords) {
+          if (!isValidWordEntry(incoming)) continue;
+          const existing = existingWordMap.get(incoming.id);
+          const { next, changed } = mergeSingleWordEntry(existing, incoming);
+          if (changed) {
+            recordWordChange(next);
           }
         }
+
+        // 1b. Merge wordbookFallbackWords (insert if missing, never clobber existing full word content)
+        for (const incoming of validBackup.wordbookFallbackWords) {
+          if (!isValidWordEntry(incoming)) continue;
+          const existing = existingWordMap.get(incoming.id);
+          const { next, changed } = mergeSingleWordEntry(existing, incoming, {
+            preserveExistingContent: Boolean(existing),
+          });
+          if (changed) {
+            recordWordChange(next);
+          }
+        }
+
+        // 1c. Apply compact progressItems (onto local words, or archive if optional pack isn't installed)
+        const existingArchived = await database.archivedProgress.toArray();
+        const archivedMap = new Map<string, ArchivedWordProgress>(
+          existingArchived.map((a) => [a.id, a]),
+        );
+        const archivedToPutMap = new Map<string, ArchivedWordProgress>();
+        const changedArchivedIds = new Set<string>();
+
+        for (const item of validBackup.progressItems) {
+          if (!isValidProgressSyncItem(item)) continue;
+          const existing = existingWordMap.get(item.id);
+          const incomingTs = getProgressFreshnessMs(item);
+
+          if (existing) {
+            const existingTs = getWordFreshnessMs(existing);
+            if (incomingTs > existingTs) {
+              const next: WordEntry = {
+                ...existing,
+                learnedInChapter: Boolean(existing.learnedInChapter || item.learnedInChapter),
+                inWordbook: Boolean(item.inWordbook),
+                bookStatus: item.bookStatus,
+                srs: cloneSrsOrDefault(item.srs),
+                ...(item.notes !== undefined ? { notes: item.notes } : {}),
+                updatedAt: item.updatedAt || existing.updatedAt,
+              };
+              if (JSON.stringify(existing) !== JSON.stringify(next)) {
+                recordWordChange(next);
+              }
+            } else if (incomingTs === existingTs) {
+              const nextLearned = Boolean(existing.learnedInChapter || item.learnedInChapter);
+              const next: WordEntry = {
+                ...existing,
+                learnedInChapter: nextLearned,
+                inWordbook: Boolean(existing.inWordbook || item.inWordbook),
+                bookStatus:
+                  existing.bookStatus === 'new' && item.bookStatus !== 'new'
+                    ? item.bookStatus
+                    : existing.bookStatus,
+                ...(existing.notes === undefined && item.notes !== undefined
+                  ? { notes: item.notes }
+                  : {}),
+              };
+              if (JSON.stringify(existing) !== JSON.stringify(next)) {
+                recordWordChange(next);
+              }
+            } else {
+              const nextLearned = Boolean(existing.learnedInChapter || item.learnedInChapter);
+              if (nextLearned !== existing.learnedInChapter) {
+                recordWordChange({
+                  ...existing,
+                  learnedInChapter: nextLearned,
+                });
+              }
+            }
+          } else {
+            // Word is absent locally -> archive progress for later pack download/hydration restore
+            const existingArch = archivedMap.get(item.id);
+            const resolvedPackId: PackId =
+              item.packId && item.packId !== 'custom' ? item.packId : DEFAULT_PACK_ID;
+
+            if (!existingArch) {
+              const archived: ArchivedWordProgress = {
+                id: item.id,
+                packId: resolvedPackId,
+                learnedInChapter: Boolean(item.learnedInChapter),
+                inWordbook: Boolean(item.inWordbook),
+                bookStatus: item.bookStatus,
+                srs: cloneSrsOrDefault(item.srs),
+                ...(item.notes !== undefined ? { notes: item.notes } : {}),
+                updatedAt: item.updatedAt || new Date().toISOString(),
+              };
+              archivedMap.set(archived.id, archived);
+              archivedToPutMap.set(archived.id, archived);
+              changedArchivedIds.add(archived.id);
+            } else {
+              const existingArchTs = getProgressFreshnessMs(existingArch);
+              if (incomingTs > existingArchTs) {
+                const archived: ArchivedWordProgress = {
+                  ...existingArch,
+                  packId: resolvedPackId,
+                  learnedInChapter: Boolean(existingArch.learnedInChapter || item.learnedInChapter),
+                  inWordbook: Boolean(item.inWordbook),
+                  bookStatus: item.bookStatus,
+                  srs: cloneSrsOrDefault(item.srs),
+                  ...(item.notes !== undefined ? { notes: item.notes } : {}),
+                  updatedAt: item.updatedAt || existingArch.updatedAt,
+                };
+                if (JSON.stringify(existingArch) !== JSON.stringify(archived)) {
+                  archivedMap.set(archived.id, archived);
+                  archivedToPutMap.set(archived.id, archived);
+                  changedArchivedIds.add(archived.id);
+                }
+              } else if (!existingArch.learnedInChapter && item.learnedInChapter) {
+                const archived: ArchivedWordProgress = {
+                  ...existingArch,
+                  learnedInChapter: true,
+                };
+                archivedMap.set(archived.id, archived);
+                archivedToPutMap.set(archived.id, archived);
+                changedArchivedIds.add(archived.id);
+              }
+            }
+          }
+        }
+
+        if (archivedToPutMap.size > 0) {
+          await database.archivedProgress.bulkPut(Array.from(archivedToPutMap.values()));
+        }
+
+        // 1d. Mark remotely installed optional packs absent locally as `missing_from_sync` (never auto-download!)
+        if (Array.isArray(validBackup.installedPacks) && validBackup.installedPacks.length > 0) {
+          const existingPacks = await database.installedPacks.toArray();
+          const packMap = new Map<PackId, InstalledPackRecord>(
+            existingPacks.map((p) => [p.packId, p]),
+          );
+          const packsToPut: InstalledPackRecord[] = [];
+
+          for (const remotePack of validBackup.installedPacks) {
+            if (
+              !remotePack ||
+              typeof remotePack !== 'object' ||
+              !remotePack.packId ||
+              remotePack.packId === DEFAULT_PACK_ID
+            ) {
+              continue;
+            }
+            if (remotePack.status !== 'installed' && remotePack.status !== 'missing_from_sync') {
+              continue;
+            }
+            const localPack = packMap.get(remotePack.packId);
+            if (!localPack || localPack.status === 'uninstalled') {
+              const missingRecord: InstalledPackRecord = {
+                packId: remotePack.packId,
+                version: remotePack.version || '1.0.0',
+                status: 'missing_from_sync',
+                installedAt: remotePack.installedAt,
+                updatedAt: remotePack.updatedAt || new Date().toISOString(),
+                installedShards: [],
+                totalShards: typeof remotePack.totalShards === 'number' ? remotePack.totalShards : 0,
+                loadedWords: 0,
+                totalWords: typeof remotePack.totalWords === 'number' ? remotePack.totalWords : 0,
+              };
+              packMap.set(missingRecord.packId, missingRecord);
+              packsToPut.push(missingRecord);
+            }
+          }
+
+          if (packsToPut.length > 0) {
+            await database.installedPacks.bulkPut(packsToPut);
+          }
+        }
+
+        mergedWords = changedWordIds.size + changedArchivedIds.size;
+      } else {
+        // Legacy v1/v2 full backup merge
+        for (const incoming of validBackup.words) {
+          if (!isValidWordEntry(incoming)) continue;
+          const existing = existingWordMap.get(incoming.id);
+          const { next, changed } = mergeSingleWordEntry(existing, incoming);
+          if (changed) {
+            recordWordChange(next);
+          }
+        }
+        mergedWords = changedWordIds.size;
       }
 
-      if (wordsToPut.length > 0) {
-        await database.words.bulkPut(wordsToPut);
+      if (wordsToPutMap.size > 0) {
+        await database.words.bulkPut(Array.from(wordsToPutMap.values()));
       }
 
       // 2. Merge aiCache
@@ -609,12 +916,14 @@ async function recordSyncFailure(err: unknown, database: OpenDictDB): Promise<vo
 }
 
 function assertZeroSecretsInPayload(
-  backup: ExportBackupPayload,
+  backup: ExportBackupPayload | GistSyncBackupV3,
   serialized: string,
   secretsToCheck: string[],
 ): void {
   if (
+    backup.includesApiKey !== false ||
     backup.settings.ai.apiKey !== '' ||
+    Object.keys(backup.settings.ai.providerKeys ?? {}).length > 0 ||
     (backup.settings.ai.fallback && backup.settings.ai.fallback.apiKey !== '') ||
     backup.settings.cloudSync.token !== ''
   ) {
@@ -634,7 +943,8 @@ function assertZeroSecretsInPayload(
 }
 
 /**
- * Push a secret-stripped snapshot of the local openDict DB to a strictly PRIVATE GitHub Gist.
+ * Push a slim v3 secret-stripped snapshot of the local openDict DB to a strictly PRIVATE GitHub Gist.
+ * - NEVER uploads untouched static dictionary bodies, curated AI cache, or API keys/tokens.
  * - Creates a brand-new private (`public: false`) Gist when `config.gistId` is empty.
  * - Patches the existing Gist when `config.gistId` is set (throws `NOT_FOUND` on 404).
  * - Persists `gistId`, `lastSyncedAt`, and clears `lastSyncError` in `settings.cloudSync`.
@@ -647,11 +957,12 @@ export async function pushSyncToGist(
   try {
     const token = requireToken(config.token);
     const currentSettings = await getSettings(database);
-    const backup = await buildExportBackup({ includeApiKey: false }, database);
+    const backup = await buildGistSyncBackupV3({ database, includeApiKey: false });
 
     // Belt-and-suspenders secret stripping before serialization
     backup.includesApiKey = false;
     backup.settings.ai.apiKey = '';
+    backup.settings.ai.providerKeys = {};
     if (backup.settings.ai.fallback) {
       backup.settings.ai.fallback.apiKey = '';
     }
@@ -666,6 +977,7 @@ export async function pushSyncToGist(
       currentSettings.cloudSync.token,
       currentSettings.ai.apiKey,
       currentSettings.ai.fallback?.apiKey ?? '',
+      ...Object.values(currentSettings.ai.providerKeys ?? {}),
     ]);
 
     const sizeBytes = new TextEncoder().encode(content).byteLength;
@@ -719,10 +1031,16 @@ export async function pushSyncToGist(
     const syncedAt = new Date().toISOString();
     await recordSyncSuccess(resolvedGistId, syncedAt, database);
 
+    const syncedWordCount = new Set([
+      ...backup.progressItems.map((p) => p.id),
+      ...backup.customWords.map((w) => w.id),
+      ...backup.wordbookFallbackWords.map((w) => w.id),
+    ]).size;
+
     return {
       gistId: resolvedGistId,
       syncedAt,
-      wordCount: backup.words.length,
+      wordCount: syncedWordCount,
       sizeBytes,
     };
   } catch (err) {

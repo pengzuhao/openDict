@@ -27,10 +27,14 @@ import {
   toggleWordbookMembership,
 } from '../core/srs';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
+import { DEFAULT_PACK_ID } from '../core/packManager';
 import {
   TOPIC_LABELS,
+  type ActivePackScope,
   type AppSettings,
   type LayoutMode,
+  type PackChapterMeta,
+  type PackId,
   type StoryMode,
   type WordEntry,
 } from '../types';
@@ -39,27 +43,44 @@ export interface TodayStudyPageProps {
   words: WordEntry[];
   settings: AppSettings;
   layoutMode?: LayoutMode;
+  activePackId?: ActivePackScope;
+  studyPackId?: PackId | 'custom' | null;
+  packChapterMeta?: PackChapterMeta[];
   selectedChapter: number | null;
   onSelectChapter: (chapter: number | null) => void;
-  onOpenChapterStory: (chapter: number, mode: StoryMode) => void;
+  onOpenChapterStory: (
+    chapter: number,
+    mode: StoryMode,
+    packId?: PackId | 'custom',
+  ) => void;
   onOpenWordbook: () => void;
   onNavigateSettings: () => void;
 }
+
+const STUDY_PACK_SHORT_LABELS: Record<string, string> = {
+  'ielts-core': '雅思核心',
+  'ielts-listening-scenarios': '听力专项',
+  'ielts-writing-speaking': '写口专项',
+  'ielts-foundation-cet': '四六级底座',
+  'ielts-academic-75': '学术7.5+',
+  custom: '自定义词',
+};
 
 function isWordLearned(word: WordEntry): boolean {
   return Boolean(word.learnedInChapter) || (word.inWordbook && word.bookStatus !== 'new');
 }
 
 function compactChapterTitle(title: string): string {
-  const cleaned = title.replace(/^第\s*\d+\s*章\s*[·:：-]?\s*/, '').trim();
-  const lead = cleaned.split(/[与&·、/／\s]/)[0] ?? cleaned;
-  return lead.slice(0, 4);
+  return title.replace(/^第\s*\d+\s*章\s*[·:：-]?\s*/, '').trim();
 }
 
 export function TodayStudyPage({
   words,
   settings,
   layoutMode,
+  activePackId,
+  studyPackId = null,
+  packChapterMeta,
   selectedChapter,
   onSelectChapter,
   onOpenChapterStory,
@@ -68,7 +89,25 @@ export function TodayStudyPage({
 }: TodayStudyPageProps) {
   const effectiveLayoutMode = layoutMode ?? settings.layoutMode;
   const isWideLayout = effectiveLayoutMode === 'wide';
-  const chapterSummaries = useMemo(() => buildChapterSummaries(words), [words]);
+
+  // Scope chapter study to a single pack so chapter numbers never mix across packs
+  const effectiveStudyPackId: PackId | 'custom' =
+    studyPackId ??
+    (activePackId && activePackId !== 'all' ? activePackId : DEFAULT_PACK_ID);
+
+  const scopedWords = useMemo(
+    () => words.filter((w) => (w.packId ?? DEFAULT_PACK_ID) === effectiveStudyPackId),
+    [words, effectiveStudyPackId],
+  );
+
+  const chapterSummaries = useMemo(
+    () =>
+      buildChapterSummaries(scopedWords, {
+        packId: effectiveStudyPackId === 'custom' ? undefined : effectiveStudyPackId,
+        chapterMeta: packChapterMeta,
+      }),
+    [scopedWords, effectiveStudyPackId, packChapterMeta],
+  );
 
   // Pin active chapter so finishing the 20th word keeps the Chapter Completion Gate visible
   // instead of silently jumping away before the user sees the story CTAs.
@@ -82,8 +121,23 @@ export function TodayStudyPage({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [editingWord, setEditingWord] = useState<WordEntry | null>(null);
 
-  const lastSyncedChapterRef = useRef<number | null>(null);
+  const lastSyncedChapterRef = useRef<string | null>(null);
+  const lastPackRef = useRef<PackId | 'custom'>(effectiveStudyPackId);
   const toastTimerRef = useRef<number | null>(null);
+
+  // Reset cursor when switching study pack
+  useEffect(() => {
+    if (lastPackRef.current === effectiveStudyPackId) return;
+    lastPackRef.current = effectiveStudyPackId;
+    lastSyncedChapterRef.current = null;
+    if (selectedChapter !== null) {
+      setActiveChapter(selectedChapter);
+    } else {
+      const firstUnfinished = chapterSummaries.find((ch) => !ch.isCompleted);
+      setActiveChapter(firstUnfinished ? firstUnfinished.chapter : (chapterSummaries[0]?.chapter ?? null));
+    }
+    setBrowsingCompleted(false);
+  }, [effectiveStudyPackId, selectedChapter, chapterSummaries]);
 
   // Resolve initial / externally selected chapter cleanly
   useEffect(() => {
@@ -97,7 +151,7 @@ export function TodayStudyPage({
       return;
     }
 
-    if (activeChapter === null) {
+    if (activeChapter === null || !chapterSummaries.some((ch) => ch.chapter === activeChapter)) {
       const firstUnfinished = chapterSummaries.find((ch) => !ch.isCompleted);
       setActiveChapter(firstUnfinished ? firstUnfinished.chapter : chapterSummaries[0].chapter);
       setBrowsingCompleted(false);
@@ -106,7 +160,7 @@ export function TodayStudyPage({
 
   const chapterWords = useMemo(() => {
     if (activeChapter === null) return [];
-    return words
+    return scopedWords
       .filter((w) => w.chapter === activeChapter)
       .sort((a, b) => {
         if (a.orderInChapter !== b.orderInChapter) {
@@ -114,25 +168,26 @@ export function TodayStudyPage({
         }
         return a.word.localeCompare(b.word);
       });
-  }, [words, activeChapter]);
+  }, [scopedWords, activeChapter]);
 
   const activeChapterSummary = useMemo(
     () => chapterSummaries.find((ch) => ch.chapter === activeChapter) ?? null,
     [chapterSummaries, activeChapter],
   );
 
-  // Position cursor at the first unlearned word whenever switching chapters
+  // Position cursor at the first unlearned word whenever switching chapters or packs
   useEffect(() => {
     if (activeChapter === null || chapterWords.length === 0) return;
-    if (lastSyncedChapterRef.current === activeChapter) return;
+    const syncKey = `${effectiveStudyPackId}:${activeChapter}`;
+    if (lastSyncedChapterRef.current === syncKey) return;
 
-    lastSyncedChapterRef.current = activeChapter;
+    lastSyncedChapterRef.current = syncKey;
     const firstUnlearnedIdx = chapterWords.findIndex((w) => !isWordLearned(w));
     setCurrentIndex(firstUnlearnedIdx >= 0 ? firstUnlearnedIdx : 0);
     setIsRevealed(defaultExpanded);
     setAiOpen(false);
     setBrowsingCompleted(false);
-  }, [activeChapter, chapterWords, defaultExpanded]);
+  }, [effectiveStudyPackId, activeChapter, chapterWords, defaultExpanded]);
 
   useEffect(() => {
     return () => {
@@ -358,6 +413,11 @@ export function TodayStudyPage({
           >
             {activeChapterSummary ? (
               <>
+                {effectiveStudyPackId !== DEFAULT_PACK_ID && (
+                  <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)]">
+                    {STUDY_PACK_SHORT_LABELS[effectiveStudyPackId] ?? effectiveStudyPackId}
+                  </span>
+                )}
                 <span className="rounded-md bg-[var(--brand-soft)] px-2 py-0.5 font-semibold text-[var(--brand-ink)]">
                   第 {activeChapterSummary.chapter} 章
                 </span>
@@ -381,7 +441,7 @@ export function TodayStudyPage({
               value={selectedChapter === null ? 'auto' : String(selectedChapter)}
               onChange={(e) => handleChapterChange(e.target.value)}
               data-testid="today-chapter-select"
-              className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-[13px] font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none sm:w-auto sm:flex-initial"
+              className="min-h-[44px] min-w-0 flex-1 truncate rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-[13px] font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none sm:w-auto sm:max-w-[280px] sm:flex-initial"
             >
               <option value="auto">自动推进章节</option>
               {chapterSummaries.map((ch) => {
@@ -472,7 +532,11 @@ export function TodayStudyPage({
             <button
               type="button"
               onClick={() =>
-                onOpenChapterStory(activeChapterSummary.chapter, 'chapter_story')
+                onOpenChapterStory(
+                  activeChapterSummary.chapter,
+                  'chapter_story',
+                  effectiveStudyPackId,
+                )
               }
               data-testid="btn-complete-chapter-story"
               className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl bg-[var(--brand-primary)] px-4 py-2.5 text-left text-white transition-colors hover:bg-[var(--brand-hover)]"
@@ -492,7 +556,11 @@ export function TodayStudyPage({
             <button
               type="button"
               onClick={() =>
-                onOpenChapterStory(activeChapterSummary.chapter, 'chapter_news')
+                onOpenChapterStory(
+                  activeChapterSummary.chapter,
+                  'chapter_news',
+                  effectiveStudyPackId,
+                )
               }
               data-testid="btn-complete-chapter-news"
               className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2.5 text-left text-[var(--ink-primary)] transition-colors hover:border-[var(--brand-primary)]"
@@ -512,7 +580,11 @@ export function TodayStudyPage({
             <button
               type="button"
               onClick={() =>
-                onOpenChapterStory(activeChapterSummary.chapter, 'global_story')
+                onOpenChapterStory(
+                  activeChapterSummary.chapter,
+                  'global_story',
+                  effectiveStudyPackId,
+                )
               }
               data-testid="btn-complete-global-story"
               className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2.5 text-left text-[var(--ink-primary)] transition-colors hover:border-[var(--brand-primary)]"
@@ -655,19 +727,39 @@ export function TodayStudyPage({
                     </div>
                   )}
                   <div className="space-y-1">
-                    <p className="text-sm font-semibold text-[var(--ink-primary)]">
-                      点击此处
-                      {isWideLayout && (
-                        <span className="hidden md:[@media(hover:hover)_and_(pointer:fine)]:inline">
-                          或按 Space{' '}
-                        </span>
-                      )}
-                      展开完整 9 项词条详情
-                    </p>
-                    <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
-                      含字母组成、词性搭配、例句、派生与{' '}
-                      <span className="whitespace-nowrap">AI 释义</span>
-                    </p>
+                    {(() => {
+                      const hasRichDetails =
+                        currentWord.collocations.length > 0 ||
+                        currentWord.examples.length > 0 ||
+                        currentWord.derivatives.length > 0 ||
+                        Boolean(currentWord.aiExplanation);
+                      return (
+                        <>
+                          <p className="text-sm font-semibold text-[var(--ink-primary)]">
+                            点击此处
+                            {isWideLayout && (
+                              <span className="hidden md:[@media(hover:hover)_and_(pointer:fine)]:inline">
+                                或按 Space{' '}
+                              </span>
+                            )}
+                            {hasRichDetails ? '展开完整 9 项词条详情' : '展开词条释义与拼读'}
+                          </p>
+                          <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+                            {hasRichDetails ? (
+                              <>
+                                含字母组成、词性搭配、例句、派生与{' '}
+                                <span className="whitespace-nowrap">AI 释义</span>
+                              </>
+                            ) : (
+                              <>
+                                含字母结构、词性释义（搭配与例句支持按需{' '}
+                                <span className="whitespace-nowrap">AI 补全</span>）
+                              </>
+                            )}
+                          </p>
+                        </>
+                      );
+                    })()}
                   </div>
                 </button>
               ) : (
@@ -688,7 +780,11 @@ export function TodayStudyPage({
                     <button
                       type="button"
                       onClick={() =>
-                        onOpenChapterStory(currentWord.chapter, 'chapter_story')
+                        onOpenChapterStory(
+                          currentWord.chapter,
+                          'chapter_story',
+                          effectiveStudyPackId,
+                        )
                       }
                       data-testid="btn-goto-chapter-story"
                       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 text-xs font-semibold text-[var(--brand-ink)] hover:border-[var(--brand-primary)]"

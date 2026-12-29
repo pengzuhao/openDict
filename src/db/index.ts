@@ -1,25 +1,30 @@
 import Dexie, { type Table } from 'dexie';
-import type {
-  ActiveInviteGrant,
-  AdminDraftWord,
-  AdminPipelineConfig,
-  AiCacheEntry,
-  AiCheckPlan,
-  AiFallbackConfig,
-  AiProviderConfig,
-  AppSettings,
-  CloudSyncConfig,
-  InviteRevocationSettings,
-  IssuedInviteRecord,
-  PosMeaning,
-  QuizSessionRecord,
-  WordEntry,
-  WordFrequency,
+import {
+  BUILTIN_CHAPTER_EXAM_META,
+  type ActiveInviteGrant,
+  type AdminDraftWord,
+  type AdminPipelineConfig,
+  type AiCacheEntry,
+  type AiCheckPlan,
+  type AiFallbackConfig,
+  type AiProviderConfig,
+  type AppSettings,
+  type ArchivedWordProgress,
+  type CloudSyncConfig,
+  type InstalledPackRecord,
+  type InviteRevocationSettings,
+  type IssuedInviteRecord,
+  type PackId,
+  type PosMeaning,
+  type QuizSessionRecord,
+  type WordEntry,
+  type WordFrequency,
 } from '../types';
 import { BUILTIN_WORDS } from '../data/builtinWords';
 import { CURATED_AI_CACHE } from '../data/curatedAiCache';
 
 export const CURRENT_SEED_VERSION = 2;
+export const DEFAULT_PACK_ID: PackId = 'ielts-core';
 
 export const DEFAULT_AI_FALLBACK_CONFIG: AiFallbackConfig = {
   enabled: false,
@@ -73,6 +78,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyNewLimit: 20,
   autoPlayAudio: false,
   showPhonetics: true,
+  activePackId: DEFAULT_PACK_ID,
   ai: {
     ...DEFAULT_AI_CONFIG,
     fallback: { ...DEFAULT_AI_FALLBACK_CONFIG },
@@ -92,6 +98,8 @@ export class OpenDictDB extends Dexie {
   settings!: Table<AppSettings, string>;
   draftWords!: Table<AdminDraftWord, string>;
   checkPlans!: Table<AiCheckPlan, string>;
+  installedPacks!: Table<InstalledPackRecord, PackId>;
+  archivedProgress!: Table<ArchivedWordProgress, string>;
 
   constructor(name = 'OpenDictDB') {
     super(name);
@@ -165,6 +173,64 @@ export class OpenDictDB extends Dexie {
 
             if (!word.publishedBy) {
               word.publishedBy = word.source === 'builtin' ? 'builtin' : 'import';
+            }
+          });
+      });
+
+    this.version(3)
+      .stores({
+        words:
+          '&id, word, chapter, packId, *sourcePackIds, *examSkills, frequency, isHighFreq, *pos, *topics, learnedInChapter, bookStatus, inWordbook, srs.dueDate, publishedBy, updatedAt',
+        aiCache: '&id, [type+targetKey], type, targetKey, version, isLocked, createdAt',
+        quizSessions: '&id, mode, chapter, createdAt',
+        settings: '&key',
+        draftWords: '&id, word, status, updatedAt',
+        checkPlans: '&id, createdAt',
+        installedPacks: '&packId, status, version, installedAt',
+        archivedProgress: '&id, packId, updatedAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('words')
+          .toCollection()
+          .modify((word: Record<string, unknown>) => {
+            const isBuiltin = word.source === 'builtin' || word.publishedBy === 'builtin';
+            const existingSources = Array.isArray(word.sourcePackIds)
+              ? word.sourcePackIds.filter((s): s is string => typeof s === 'string' && s.length > 0)
+              : [];
+
+            if (isBuiltin) {
+              if (!word.packId) {
+                word.packId = DEFAULT_PACK_ID;
+              }
+              if (!existingSources.includes(DEFAULT_PACK_ID)) {
+                existingSources.push(DEFAULT_PACK_ID);
+              }
+              word.sourcePackIds = existingSources;
+
+              const chapterNum = typeof word.chapter === 'number' ? word.chapter : Number(word.chapter);
+              const meta = BUILTIN_CHAPTER_EXAM_META[chapterNum];
+              if (meta) {
+                if (!word.examBoard) {
+                  word.examBoard = meta.examBoard;
+                }
+                if (!Array.isArray(word.examSkills) || word.examSkills.length === 0) {
+                  word.examSkills = [...meta.examSkills];
+                }
+                if (!word.examSceneTag) {
+                  word.examSceneTag = meta.examSceneTag;
+                }
+              }
+            } else {
+              if (!word.packId) {
+                word.packId = 'custom';
+              }
+              if (existingSources.length === 0) {
+                existingSources.push('custom');
+              } else if (!existingSources.includes(String(word.packId))) {
+                existingSources.push(String(word.packId));
+              }
+              word.sourcePackIds = existingSources;
             }
           });
       });
@@ -329,7 +395,7 @@ export async function saveSettings(
   return next;
 }
 
-function isProtectedFromSeedOverwrite(existing: WordEntry): boolean {
+export function isProtectedFromSeedOverwrite(existing: WordEntry): boolean {
   if (existing.source !== 'builtin') return true;
   if (
     existing.publishedBy === 'admin_manual' ||
@@ -342,6 +408,83 @@ function isProtectedFromSeedOverwrite(existing: WordEntry): boolean {
     return true;
   }
   return false;
+}
+
+function enrichBuiltinWordWithPackMeta(builtin: WordEntry): WordEntry {
+  const meta = BUILTIN_CHAPTER_EXAM_META[builtin.chapter];
+  const existingSources = Array.isArray(builtin.sourcePackIds) ? builtin.sourcePackIds : [];
+  const sourcePackIds = existingSources.includes(DEFAULT_PACK_ID)
+    ? [...existingSources]
+    : [DEFAULT_PACK_ID, ...existingSources];
+
+  return {
+    ...builtin,
+    packId: builtin.packId ?? DEFAULT_PACK_ID,
+    sourcePackIds,
+    examBoard: builtin.examBoard ?? meta?.examBoard,
+    examSkills:
+      Array.isArray(builtin.examSkills) && builtin.examSkills.length > 0
+        ? [...builtin.examSkills]
+        : meta
+          ? [...meta.examSkills]
+          : undefined,
+    examSceneTag: builtin.examSceneTag ?? meta?.examSceneTag,
+  };
+}
+
+function createInitialCorePackRecord(existing?: InstalledPackRecord): InstalledPackRecord {
+  const nowIso = new Date().toISOString();
+  if (existing) {
+    return {
+      ...existing,
+      packId: DEFAULT_PACK_ID,
+      installedShards: Array.isArray(existing.installedShards) ? [...existing.installedShards] : [],
+      status:
+        existing.status === 'uninstalled' || existing.status === 'missing_from_sync'
+          ? 'bundled'
+          : existing.status,
+      updatedAt: existing.updatedAt || nowIso,
+    };
+  }
+  return {
+    packId: DEFAULT_PACK_ID,
+    version: '1.0.0',
+    status: 'bundled',
+    installedAt: nowIso,
+    updatedAt: nowIso,
+    installedShards: [],
+    totalShards: 0,
+    loadedWords: BUILTIN_WORDS.length,
+    totalWords: BUILTIN_WORDS.length,
+  };
+}
+
+/**
+ * List all tracked vocabulary pack records from IndexedDB.
+ */
+export async function getInstalledPacks(database: OpenDictDB = db): Promise<InstalledPackRecord[]> {
+  return database.installedPacks.toArray();
+}
+
+/**
+ * Insert or update an installed pack metadata record.
+ */
+export async function saveInstalledPack(
+  record: InstalledPackRecord,
+  database: OpenDictDB = db,
+): Promise<InstalledPackRecord> {
+  await database.installedPacks.put(record);
+  return record;
+}
+
+/**
+ * List archived learning progress snapshots belonging to a pack.
+ */
+export async function getArchivedProgressForPack(
+  packId: PackId,
+  database: OpenDictDB = db,
+): Promise<ArchivedWordProgress[]> {
+  return database.archivedProgress.where('packId').equals(packId).toArray();
 }
 
 /**
@@ -363,7 +506,7 @@ export async function restoreMissingBuiltinWords(
       if (existingIds.has(builtin.id)) {
         skipped += 1;
       } else {
-        missingWords.push(builtin);
+        missingWords.push(enrichBuiltinWordWithPackMeta(builtin));
         added += 1;
       }
     }
@@ -398,6 +541,10 @@ export async function ensureSeedData(
   const wordCount = await database.words.count();
 
   if (wordCount > 0 && (settings.seedVersion ?? 0) >= CURRENT_SEED_VERSION) {
+    const existingCorePack = await database.installedPacks.get(DEFAULT_PACK_ID);
+    if (!existingCorePack) {
+      await database.installedPacks.put(createInitialCorePackRecord());
+    }
     return { seededWords: 0, upgradedWords: 0, seededAiCache: 0 };
   }
 
@@ -410,12 +557,14 @@ export async function ensureSeedData(
     database.words,
     database.aiCache,
     database.settings,
+    database.installedPacks,
     async () => {
       const existingWords = await database.words.toArray();
       const existingById = new Map(existingWords.map((w) => [w.id, w]));
       const wordsToWrite: WordEntry[] = [];
 
-      for (const builtin of BUILTIN_WORDS) {
+      for (const rawBuiltin of BUILTIN_WORDS) {
+        const builtin = enrichBuiltinWordWithPackMeta(rawBuiltin);
         const existing = existingById.get(builtin.id);
         if (!existing) {
           wordsToWrite.push(builtin);
@@ -448,6 +597,11 @@ export async function ensureSeedData(
       if (missingCache.length > 0) {
         await database.aiCache.bulkPut(missingCache);
         seededAiCache = missingCache.length;
+      }
+
+      const existingCorePack = await database.installedPacks.get(DEFAULT_PACK_ID);
+      if (!existingCorePack || existingCorePack.status === 'uninstalled' || existingCorePack.status === 'missing_from_sync') {
+        await database.installedPacks.put(createInitialCorePackRecord(existingCorePack));
       }
 
       const existingSettings = await database.settings.get('app');

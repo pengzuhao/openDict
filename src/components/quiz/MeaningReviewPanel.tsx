@@ -19,7 +19,7 @@ import {
   undoAutoAddedWord,
 } from '../../core/srs';
 import { buildDistractorMeanings } from '../../core/checkPlanEngine';
-import type { AccentType, WordEntry } from '../../types';
+import type { AccentType, PackChapterMeta, PackId, WordEntry } from '../../types';
 import { PosBadge } from '../word/PosBadge';
 
 type MeaningSource = 'chapter' | 'wordbook' | 'learned' | 'highfreq';
@@ -27,13 +27,15 @@ type ReviewInteraction = 'choice' | 'self_recall';
 
 interface MeaningReviewPanelProps {
   words: WordEntry[];
+  packId?: PackId | 'custom';
+  packChapterMeta?: PackChapterMeta[];
   initialChapter?: number;
   defaultAccent: AccentType;
 }
 
 function formatShortChapterLabel(chapter: number, title: string): string {
-  const shortTitle = title.split(/[与和、，,/]/)[0]?.trim() || title;
-  const clamped = shortTitle.length > 6 ? shortTitle.slice(0, 6) : shortTitle;
+  const cleaned = title.replace(/^第\s*\d+\s*章\s*[·:：-]?\s*/, '').trim();
+  const clamped = cleaned.length > 14 ? `${cleaned.slice(0, 14)}…` : cleaned;
   return `Ch.${chapter} · ${clamped}`;
 }
 
@@ -64,10 +66,19 @@ function buildShuffledOptions(target: WordEntry, allWords: WordEntry[]): string[
 
 export function MeaningReviewPanel({
   words,
+  packId = 'ielts-core',
+  packChapterMeta,
   initialChapter,
   defaultAccent,
 }: MeaningReviewPanelProps) {
-  const chapters = useMemo(() => buildChapterSummaries(words), [words]);
+  const chapters = useMemo(
+    () =>
+      buildChapterSummaries(words, {
+        packId: packId === 'custom' ? undefined : packId,
+        chapterMeta: packChapterMeta,
+      }),
+    [words, packId, packChapterMeta],
+  );
   const learnedWordCount = useMemo(
     () => words.filter((w) => w.learnedInChapter || w.bookStatus !== 'new').length,
     [words],

@@ -49,6 +49,8 @@ import type {
   AccentType,
   AiCacheEntry,
   LayoutMode,
+  PackChapterMeta,
+  PackId,
   ReviewRating,
   StoryMode,
   StoryPassagePayload,
@@ -59,6 +61,8 @@ import { VersionControlBar } from '../ai/VersionControlBar';
 
 interface StoryReaderPanelProps {
   words: WordEntry[];
+  packId?: PackId | 'custom';
+  packChapterMeta?: PackChapterMeta[];
   initialChapter?: number;
   initialStoryMode?: StoryMode;
   defaultAccent: AccentType;
@@ -118,13 +122,15 @@ function isAbortError(err: unknown): boolean {
 }
 
 function formatShortChapterLabel(chapter: number, title: string): string {
-  const shortTitle = title.split(/[与和、，,/]/)[0]?.trim() || title;
-  const clamped = shortTitle.length > 6 ? shortTitle.slice(0, 6) : shortTitle;
+  const cleaned = title.replace(/^第\s*\d+\s*章\s*[·:：-]?\s*/, '').trim();
+  const clamped = cleaned.length > 14 ? `${cleaned.slice(0, 14)}…` : cleaned;
   return `Ch.${chapter} · ${clamped}`;
 }
 
 export function StoryReaderPanel({
   words,
+  packId = 'ielts-core',
+  packChapterMeta,
   initialChapter,
   initialStoryMode,
   defaultAccent,
@@ -132,7 +138,14 @@ export function StoryReaderPanel({
   onNavigateSettings,
   onStartChapterStudy,
 }: StoryReaderPanelProps) {
-  const chapters = useMemo(() => buildChapterSummaries(words), [words]);
+  const chapters = useMemo(
+    () =>
+      buildChapterSummaries(words, {
+        packId: packId === 'custom' ? undefined : packId,
+        chapterMeta: packChapterMeta,
+      }),
+    [words, packId, packChapterMeta],
+  );
   const learnedChapters = useMemo(() => getLearnedChapters(words), [words]);
 
   const [selectedChapter, setSelectedChapter] = useState<number>(initialChapter ?? 1);
@@ -195,10 +208,15 @@ export function StoryReaderPanel({
 
   const targetKey = useMemo(() => {
     if (mode === 'global_story') {
-      return getStoryTargetKey('global_story', selectedChapter, effectiveGlobalChapters);
+      return getStoryTargetKey(
+        'global_story',
+        selectedChapter,
+        effectiveGlobalChapters,
+        packId,
+      );
     }
-    return getStoryTargetKey(mode, selectedChapter);
-  }, [mode, selectedChapter, effectiveGlobalChapters]);
+    return getStoryTargetKey(mode, selectedChapter, undefined, packId);
+  }, [mode, selectedChapter, effectiveGlobalChapters, packId]);
 
   const versions =
     useLiveQuery(async () => {
@@ -454,6 +472,7 @@ export function StoryReaderPanel({
           force: Boolean(activeEntry),
           topicHint: mode === 'chapter_news' ? topicHint.trim() || undefined : undefined,
           signal: controller.signal,
+          packId,
         },
       );
     } catch (err) {

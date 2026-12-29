@@ -201,7 +201,7 @@ export function AdminPublishPage({
   );
 
   const chapterCount = useMemo(() => {
-    const chapters = new Set(words.map((w) => w.chapter));
+    const chapters = new Set(words.map((w) => `${w.packId ?? 'ielts-core'}:${w.chapter}`));
     return Math.max(0, chapters.size);
   }, [words]);
 

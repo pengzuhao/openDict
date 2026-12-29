@@ -580,6 +580,18 @@ export function mergeWordPreservingProgress(
     inWordbook: overwriteProgress ? incoming.inWordbook : existing.inWordbook,
     srs: overwriteProgress ? incoming.srs : existing.srs,
     notes: incoming.notes?.trim() ? incoming.notes.trim() : existing.notes,
+    packId: existing.packId ?? incoming.packId,
+    sourcePackIds:
+      existing.sourcePackIds && existing.sourcePackIds.length > 0
+        ? existing.sourcePackIds
+        : incoming.sourcePackIds,
+    examSkills:
+      existing.examSkills && existing.examSkills.length > 0
+        ? existing.examSkills
+        : incoming.examSkills,
+    examSceneTag: existing.examSceneTag ?? incoming.examSceneTag,
+    examBoard: existing.examBoard ?? incoming.examBoard,
+    isUserEdited: existing.isUserEdited || incoming.isUserEdited || undefined,
     source: existing.source === 'builtin' ? 'builtin' : incoming.source,
     publishedBy: existing.source === 'builtin' && !overwriteProgress
       ? existing.publishedBy
@@ -1212,10 +1224,12 @@ export function previewImport(
   let maxExistingChapter = 0;
   for (const w of existingWords) {
     existingById.set(w.id, w);
-    if (w.chapter > maxExistingChapter) {
-      maxExistingChapter = w.chapter;
+    if (w.packId === 'custom') {
+      if (w.chapter > maxExistingChapter) {
+        maxExistingChapter = w.chapter;
+      }
+      markOrderUsed(w.chapter, w.orderInChapter);
     }
-    markOrderUsed(w.chapter, w.orderInChapter);
   }
 
   const allocateChapterSlot = (
@@ -1412,11 +1426,16 @@ export function previewImport(
         ? cand.learnedInChapter
         : bookStatus !== 'new';
 
+    const resolvedSource = cand.source ?? 'import';
+    const resolvedPackId = resolvedSource === 'builtin' ? 'ielts-core' : 'custom';
+
     const rawEntry: WordEntry = {
       id,
       word: cand.word,
       chapter,
       orderInChapter,
+      packId: resolvedPackId,
+      sourcePackIds: [resolvedPackId],
       letterStructure:
         cand.letterStructure?.trim() || buildLetterStructureHeuristic(cand.word),
       phonetics: {
@@ -1436,8 +1455,8 @@ export function previewImport(
       bookStatus,
       inWordbook: cand.inWordbook ?? false,
       srs: cand.srs ?? createInitialSrs(today),
-      source: cand.source ?? 'import',
-      publishedBy: cand.publishedBy ?? (cand.source === 'builtin' ? 'builtin' : 'import'),
+      source: resolvedSource,
+      publishedBy: cand.publishedBy ?? (resolvedSource === 'builtin' ? 'builtin' : 'import'),
       verificationSummary: cand.verificationSummary,
       notes: cand.notes,
       createdAt: cand.createdAt ?? nowIso,

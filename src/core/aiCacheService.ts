@@ -57,19 +57,23 @@ export function getStoryTargetKey(
   mode: StoryMode | 'serial_story',
   chapter: number,
   learnedChapters?: number[],
+  packId?: string,
 ): string;
 export function getStoryTargetKey(
   chapter: number,
   mode: StoryMode | 'serial_story',
   learnedChapters?: number[],
+  packId?: string,
 ): string;
 export function getStoryTargetKey(
   arg1: StoryMode | 'serial_story' | number,
   arg2: number | StoryMode | 'serial_story',
   learnedChapters?: number[],
+  packId?: string,
 ): string {
   const mode = (typeof arg1 === 'string' ? arg1 : arg2) as StoryMode | 'serial_story';
   const chapter = (typeof arg1 === 'number' ? arg1 : arg2) as number;
+  const prefix = packId && packId !== 'ielts-core' ? `pack:${packId}:` : '';
 
   if (mode === 'global_story') {
     const normalized = Array.from(
@@ -79,14 +83,16 @@ export function getStoryTargetKey(
           .filter((c) => Number.isFinite(c) && c > 0),
       ),
     ).sort((a, b) => a - b);
-    return normalized.length > 0 ? `global:${normalized.join('-')}` : 'global:1-2';
+    return normalized.length > 0
+      ? `${prefix}global:${normalized.join('-')}`
+      : `${prefix}global:1-2`;
   }
 
   if (mode === 'serial_story') {
-    return chapter > 1 ? `serial:1-${chapter}` : 'serial:1';
+    return chapter > 1 ? `${prefix}serial:1-${chapter}` : `${prefix}serial:1`;
   }
 
-  return `chapter:${chapter}`;
+  return `${prefix}chapter:${chapter}`;
 }
 
 export async function listAiArtifactVersions<T>(
@@ -309,6 +315,7 @@ export async function generateChapterStory(
     maxGlobalWords?: number;
     signal?: AbortSignal;
     database?: OpenDictDB;
+    packId?: string;
   },
 ): Promise<AiCacheEntry<StoryPassagePayload>> {
   const database = options?.database ?? db;
@@ -330,7 +337,12 @@ export async function generateChapterStory(
         ? Array.from(new Set(sampledGlobalWords.map((w) => w.chapter))).sort((a, b) => a - b)
         : undefined;
 
-  const targetKey = getStoryTargetKey(mode, chapter, effectiveLearnedChapters);
+  const targetKey = getStoryTargetKey(
+    mode,
+    chapter,
+    effectiveLearnedChapters,
+    options?.packId,
+  );
   const { systemPrompt, userPrompt } = buildStoryPassagePrompt(chapter, words, mode, {
     learnedWords: isCrossChapterMode ? sampledGlobalWords : options?.learnedWords,
     learnedChapters: effectiveLearnedChapters,

@@ -1,0 +1,6438 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-29T11:09:46.793Z",
+  "source": "MIT (derived from skywind3000/ECDICT)",
+  "packs": [
+    {
+      "packId": "ielts-core",
+      "name": "雅思核心",
+      "subtitle": "剑雅 C4–C19 七大高频板块 · 开箱离线可用",
+      "description": "默认内置主学词库。完整保留精校 Ch.1–5（100 词）原章号与进度；Ch.6–200（3,900 词）源自 MIT 开源 ECDICT，全部为带英式音标词元原形，按剑桥雅思七大高频板块编章，零编造真题题号出处。",
+      "builtIn": true,
+      "version": "1.1.0",
+      "license": "MIT (derived from skywind3000/ECDICT)",
+      "examSkills": [
+        "listening",
+        "reading",
+        "writing",
+        "speaking"
+      ],
+      "totalCoveredWords": 4000,
+      "overlapCount": 0,
+      "uniqueNewWords": 4000,
+      "builtinIncludedWords": 100,
+      "chapterCount": 200,
+      "bytes": 1917111,
+      "compressedBytes": 244362,
+      "chapters": [
+        {
+          "chapter": 1,
+          "title": "环境与可持续发展",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 高频 35–40%",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 2,
+          "title": "科技、数据与创新",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 高频 25%",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 3,
+          "title": "教育、认知与学术",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 第一母题",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 4,
+          "title": "政府、法律与社会",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 Task2 母题",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 5,
+          "title": "医疗、公共卫生与健康",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 6,
+          "title": "生态系统与生物多样性",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 7,
+          "title": "植物生长与农业植被",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 8,
+          "title": "海洋水生与湿地保护",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "听 P4 生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 9,
+          "title": "动物习性与物种演化",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 10,
+          "title": "鸟类迁徙与昆虫生态",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "听 P4 生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 11,
+          "title": "森林植被与雨林保护",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 12,
+          "title": "气候变化与全球变暖",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "写 环保母题",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 13,
+          "title": "大气污染与温室排放",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "写 环保母题",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 14,
+          "title": "可再生与清洁能源",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 环境能源",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 15,
+          "title": "化石能源与资源耗竭",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 环境能源",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 16,
+          "title": "地质地貌与自然灾害",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 地质自然",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 17,
+          "title": "气象天气与水文循环",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "听 P4 生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 18,
+          "title": "土壤侵蚀与土地荒漠化",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 环境能源",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 19,
+          "title": "环保回收与垃圾治理",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "写 环保母题",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 20,
+          "title": "野生保护与濒危物种",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 21,
+          "title": "矿产资源与化学材料",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 环境能源",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 22,
+          "title": "环境毒素与生态风险",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 23,
+          "title": "生命细胞与基因演化",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 24,
+          "title": "自然地理与地貌特征",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 地质自然",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 25,
+          "title": "农业牧业与粮食供给",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 26,
+          "title": "生态能源与环保核心词",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 环境能源",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 27,
+          "title": "自然观察与地理描述词",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 地质自然",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 28,
+          "title": "生态学术高频通用名词",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 29,
+          "title": "环保与生态高频动词",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "写 环保母题",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 30,
+          "title": "环保与自然高频形容词",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 环境能源",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 31,
+          "title": "生物与地质拓展词一",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 32,
+          "title": "生物与地质拓展词二",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 生物生态",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 33,
+          "title": "阅读高频学术核心名词",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 34,
+          "title": "阅读高频核心动词精选",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 35,
+          "title": "阅读高频描述形容词",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 36,
+          "title": "学术论证高频动词汇总",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "写 核心高频",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 37,
+          "title": "学术语篇高频连接副词",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 38,
+          "title": "高阶学术名词综合辑录",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 39,
+          "title": "高频核心综合动词辑录",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 40,
+          "title": "生态与综合高阶词汇",
+          "examBoard": "生物生态与环境能源",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "reading",
+            "listening",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 41,
+          "title": "信息技术与数字计算",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 42,
+          "title": "人工智能与传感控制",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 43,
+          "title": "机械工程与工业制造",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 工程发明",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 44,
+          "title": "通信网络与无线传输",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 45,
+          "title": "航空航天与天文探索",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 工程发明",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 46,
+          "title": "光学声学与精密仪器",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 物理化学",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 47,
+          "title": "物理力学与电磁转换",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 物理化学",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 48,
+          "title": "化学反应与新型材料",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 物理化学",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 49,
+          "title": "媒体传播与新闻出版",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "写 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 50,
+          "title": "数字广告与视听媒介",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "写 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 51,
+          "title": "建筑结构与土木工程",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 工程发明",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 52,
+          "title": "发明创造与实验方法",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 工程发明",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 53,
+          "title": "工业工艺与工具装备",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 工程发明",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 54,
+          "title": "印刷信息与记录介质",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "写 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 55,
+          "title": "科学原理与研发核心词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 物理化学",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 56,
+          "title": "工程与材料高频名词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 工程发明",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 57,
+          "title": "科技与发明高频动词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "写 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 58,
+          "title": "科技与工程高频形容词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 59,
+          "title": "媒体传播拓展高频词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "写 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 60,
+          "title": "工业技术拓展高频词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 工程发明",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 61,
+          "title": "学术实验高频通用动词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 物理化学",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 62,
+          "title": "数理技术描述形容词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 物理化学",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 63,
+          "title": "工程制造拓展名词集",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 工程发明",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 64,
+          "title": "科技社会高频核心动词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "写 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 65,
+          "title": "现代科技通用核心词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 66,
+          "title": "创新研发核心动词集",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "写 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 67,
+          "title": "技术变革核心形容词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 68,
+          "title": "科技工程综合高频词",
+          "examBoard": "科技发明、媒体与工程",
+          "examSceneTag": "读 科技媒体",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 69,
+          "title": "古代文明与帝国兴衰",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 70,
+          "title": "考古发掘与文物遗址",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 71,
+          "title": "宗教信仰与神话传说",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 艺术文化",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 72,
+          "title": "建筑遗产与宫廷城堡",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 73,
+          "title": "美术雕塑与视觉艺术",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 艺术文化",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 74,
+          "title": "古典音乐与戏剧表演",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 艺术文化",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 75,
+          "title": "文学经典与手稿考据",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 艺术文化",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 76,
+          "title": "手工艺传承与古代贸易",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "听 P4 文明史",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 77,
+          "title": "战争冲突与外交条约",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 78,
+          "title": "航海探索与殖民历史",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "听 P4 文明史",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 79,
+          "title": "社会等级与历史制度",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 80,
+          "title": "民俗传统与节日庆典",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 艺术文化",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 81,
+          "title": "哲学思想与古典文化",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 艺术文化",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 82,
+          "title": "语言演变与文化交流",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "听 P4 文明史",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 83,
+          "title": "文明史高频核心名词",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 84,
+          "title": "文化艺术高频形容词",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 艺术文化",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 85,
+          "title": "历史演进高频动词集",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 86,
+          "title": "社会变迁与遗产词汇",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "听 P4 文明史",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 87,
+          "title": "历史叙事高频副词词组",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 88,
+          "title": "人文社科进阶核心词",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 艺术文化",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 89,
+          "title": "考古与文献高频用语",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 90,
+          "title": "文明交流综合核心词",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "听 P4 文明史",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 91,
+          "title": "历史与艺术综合名词",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 艺术文化",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 92,
+          "title": "人文历史综合高频词",
+          "examBoard": "历史考古与人类文明",
+          "examSceneTag": "读 历史考古",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 93,
+          "title": "学校教育与课程设置",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 94,
+          "title": "高等教育与学术研究",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 95,
+          "title": "儿童发展与早期教育",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 96,
+          "title": "认知科学思维与推理",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 97,
+          "title": "记忆机制与注意力",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 98,
+          "title": "情绪调节与心理健康",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 99,
+          "title": "性格特质与人格差异",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "说 校园成长",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 100,
+          "title": "动机激励与学习习惯",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 101,
+          "title": "语言习得与读写能力",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 102,
+          "title": "智力天赋与创造潜能",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 103,
+          "title": "师生互动与考核评估",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 104,
+          "title": "家庭养育与同伴关系",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "说 校园成长",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 105,
+          "title": "沟通表达与辩论论证",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "说 校园成长",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 106,
+          "title": "神经感知与行为反射",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 107,
+          "title": "价值观与道德培养",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 108,
+          "title": "教育与技能培训核心",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 109,
+          "title": "心理与情绪高频形容词",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 110,
+          "title": "认知与分析高频动词",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 111,
+          "title": "校园与学习高频名词",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "说 校园成长",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 112,
+          "title": "教育写作高频论据词",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 113,
+          "title": "性格与态度描述词集",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "说 校园成长",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 114,
+          "title": "思考与判断高频动词",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 115,
+          "title": "心理状态拓展形容词",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 116,
+          "title": "成长教育综合名词集",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 117,
+          "title": "学习策略与方法词汇",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "写 Task2 教育",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 118,
+          "title": "人际表达高频动词集",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "说 校园成长",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 119,
+          "title": "教育心理综合形容词",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 120,
+          "title": "认知成长高阶综合词",
+          "examBoard": "教育成长与心理认知",
+          "examSceneTag": "读 心理认知",
+          "examSkills": [
+            "writing",
+            "reading",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 121,
+          "title": "政府制度与公共行政",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 Task2 政府",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 122,
+          "title": "法律条文与司法审判",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 123,
+          "title": "犯罪行为与治安防控",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 124,
+          "title": "刑罚制度与腐败监督",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 125,
+          "title": "公民权利与言论自由",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 Task2 政府",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 126,
+          "title": "民主选举与政治参与",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 Task2 政府",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 127,
+          "title": "公共政策与法规管制",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "读 公共治理",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 128,
+          "title": "税收财政与福利保障",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 Task2 政府",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 129,
+          "title": "人口结构与移民融合",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "读 公共治理",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 130,
+          "title": "城市社区与贫富阶层",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 131,
+          "title": "国际关系与外交边界",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "读 公共治理",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 132,
+          "title": "伦理责任与社会信任",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 133,
+          "title": "治理政策高频核心名词",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 Task2 政府",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 134,
+          "title": "法律社会高频核心动词",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 135,
+          "title": "公共治理高频形容词",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "读 公共治理",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 136,
+          "title": "社会议题论证常用名词",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 137,
+          "title": "制度约束与授权动词集",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 Task2 政府",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 138,
+          "title": "社会现象描述形容词集",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 139,
+          "title": "政务与秩序拓展名词集",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "读 公共治理",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 140,
+          "title": "正义公平高频表达词汇",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 141,
+          "title": "社会变革与治理动词集",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 Task2 政府",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 142,
+          "title": "公共事务进阶形容词",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "读 公共治理",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 143,
+          "title": "法律秩序拓展词汇汇总",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 144,
+          "title": "公民社会通用核心名词",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 法律社会",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 145,
+          "title": "政策论证通用核心动词",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "写 Task2 政府",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 146,
+          "title": "社会治理综合高阶词汇",
+          "examBoard": "政府治理、法律犯罪与公共社会",
+          "examSceneTag": "读 公共治理",
+          "examSkills": [
+            "writing",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 147,
+          "title": "宏观经济与增长周期",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 148,
+          "title": "市场供需与价格竞争",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 149,
+          "title": "企业管理与战略合作",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 150,
+          "title": "职场招聘与雇佣关系",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "写 Task2 职场",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 151,
+          "title": "薪酬福利与成本核算",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "写 Task2 职场",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 152,
+          "title": "金融银行与信贷投资",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 153,
+          "title": "股市证券与财务审计",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 154,
+          "title": "国际贸易与物流仓储",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "说 全球化",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 155,
+          "title": "消费营销与零售服务",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "说 全球化",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 156,
+          "title": "合同谈判与创业创新",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "写 Task2 职场",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 157,
+          "title": "商业与经济高频名词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 158,
+          "title": "职场与运营高频动词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "写 Task2 职场",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 159,
+          "title": "商业决策高频形容词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 160,
+          "title": "财务贸易拓展核心词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 161,
+          "title": "职业发展高频名词集",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "写 Task2 职场",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 162,
+          "title": "市场交易高频动词集",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 163,
+          "title": "经济趋势描述形容词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 164,
+          "title": "管理与协作拓展词汇",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "写 Task2 职场",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 165,
+          "title": "消费与全球化高频词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "说 全球化",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 166,
+          "title": "商务沟通高频动词集",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "写 Task2 职场",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 167,
+          "title": "盈利与成本进阶词汇",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 168,
+          "title": "组织与绩效核心形容词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "写 Task2 职场",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 169,
+          "title": "贸易与金融进阶名词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 170,
+          "title": "经济工作综合动词集",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 171,
+          "title": "商务职场核心副词词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "写 Task2 职场",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 172,
+          "title": "经济商业高阶综合词",
+          "examBoard": "商业经济、职场与全球化",
+          "examSceneTag": "读 商业经济",
+          "examSkills": [
+            "reading",
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 173,
+          "title": "租房住宿与家具设施",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 租房旅游",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 174,
+          "title": "酒店预订与入住服务",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 租房旅游",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 175,
+          "title": "旅游观光与交通出行",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 租房旅游",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 176,
+          "title": "机场海关与票务护照",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 租房旅游",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 177,
+          "title": "餐饮美食与厨房用具",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 178,
+          "title": "日常购物与服饰鞋帽",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 179,
+          "title": "医疗就诊与身体部位",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 校园医疗",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 180,
+          "title": "常见疾病与健康营养",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 校园医疗",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 181,
+          "title": "运动健身与休闲爱好",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 182,
+          "title": "邮局银行与日常事务",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 183,
+          "title": "方位地图与时间日期",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 184,
+          "title": "颜色形状与计量单位",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 185,
+          "title": "宠物照料与居家生活",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 186,
+          "title": "生活场景高频名词精选",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 187,
+          "title": "日常高频动作动词一",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 188,
+          "title": "日常高频动作动词二",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 189,
+          "title": "生活描述高频形容词",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 190,
+          "title": "口语交流高频副词",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "说 日常表达",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 191,
+          "title": "高频生活实用动词汇总",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 192,
+          "title": "生活常用抽象名词汇总",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 193,
+          "title": "高频描述性形容词汇总",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "说 日常表达",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 194,
+          "title": "核心高频综合动词一",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 195,
+          "title": "核心高频综合动词二",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 196,
+          "title": "核心高频综合名词一",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 197,
+          "title": "核心高频综合名词二",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 198,
+          "title": "核心高频综合形容词",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 199,
+          "title": "日常高频实用表达汇总",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 200,
+          "title": "高频核心综合词总汇",
+          "examBoard": "听力 Part 1–2 高频生活生存场景",
+          "examSceneTag": "读 核心高频",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        }
+      ],
+      "shards": [
+        {
+          "id": "ielts-core-01",
+          "path": "ielts-core/shard-01.json",
+          "count": 325,
+          "bytes": 163073,
+          "compressedBytes": 21213,
+          "sha256": "99b880c09b89c47ae0ad36740c43e0fc0d4397f2f1a2a537c7d8626f228fcaf4"
+        },
+        {
+          "id": "ielts-core-02",
+          "path": "ielts-core/shard-02.json",
+          "count": 325,
+          "bytes": 160561,
+          "compressedBytes": 20217,
+          "sha256": "c8593b337b36c818b0ef1c613084edcf9314214f5511badf33d39acb83524cb5"
+        },
+        {
+          "id": "ielts-core-03",
+          "path": "ielts-core/shard-03.json",
+          "count": 325,
+          "bytes": 160819,
+          "compressedBytes": 21226,
+          "sha256": "e315a33d226f129cfb689e9702dd7c92c4b97f1c59b9721966cb5e142e353864"
+        },
+        {
+          "id": "ielts-core-04",
+          "path": "ielts-core/shard-04.json",
+          "count": 325,
+          "bytes": 157369,
+          "compressedBytes": 20255,
+          "sha256": "f0a48c28dddda05e99255f074d9d7551601bf0308a5a81e7d4781053b4ed70a4"
+        },
+        {
+          "id": "ielts-core-05",
+          "path": "ielts-core/shard-05.json",
+          "count": 325,
+          "bytes": 153358,
+          "compressedBytes": 19275,
+          "sha256": "43490ff2b480b0fb0f35d388d90a02860e04e5aea17b711e002b1bf618f41936"
+        },
+        {
+          "id": "ielts-core-06",
+          "path": "ielts-core/shard-06.json",
+          "count": 325,
+          "bytes": 158986,
+          "compressedBytes": 20428,
+          "sha256": "3a3492835251b89548ec63062a2b168a316704173dbc3deff58710be0251daa3"
+        },
+        {
+          "id": "ielts-core-07",
+          "path": "ielts-core/shard-07.json",
+          "count": 325,
+          "bytes": 157455,
+          "compressedBytes": 19472,
+          "sha256": "fdce5aeedfb1444a4523ccd2d00176ae60e8f4d609b1e841bddec451dcf82d31"
+        },
+        {
+          "id": "ielts-core-08",
+          "path": "ielts-core/shard-08.json",
+          "count": 325,
+          "bytes": 161902,
+          "compressedBytes": 20468,
+          "sha256": "cf100b90a8d796a62af618914f1ca61aac9739b783b1ee9f5a6d6ce756eaac6f"
+        },
+        {
+          "id": "ielts-core-09",
+          "path": "ielts-core/shard-09.json",
+          "count": 325,
+          "bytes": 156805,
+          "compressedBytes": 18964,
+          "sha256": "c74a4ec2a91dd9e907af414fe4c80575e4a431f3fc885c509644640af8dd7598"
+        },
+        {
+          "id": "ielts-core-10",
+          "path": "ielts-core/shard-10.json",
+          "count": 325,
+          "bytes": 158484,
+          "compressedBytes": 19667,
+          "sha256": "7454a81252a05438c1242d728273f47ea05e9425d28594c601e8a4eaf04d0272"
+        },
+        {
+          "id": "ielts-core-11",
+          "path": "ielts-core/shard-11.json",
+          "count": 325,
+          "bytes": 164882,
+          "compressedBytes": 22209,
+          "sha256": "ac2c2450586eb1918ccc921c53ee67dd840fa7e360a2f987e013109af45579a1"
+        },
+        {
+          "id": "ielts-core-12",
+          "path": "ielts-core/shard-12.json",
+          "count": 325,
+          "bytes": 163417,
+          "compressedBytes": 20968,
+          "sha256": "ef2b5f90ea72cf555c9a35b729fc036fa7aaef999247573ca4e8ebdfde679af8"
+        }
+      ]
+    },
+    {
+      "packId": "ielts-listening-scenarios",
+      "name": "听力 Part 1–4 拼写场景专项",
+      "subtitle": "S1–S2 生活生存 + S3–S4 学术讲座高错拼词",
+      "description": "针对雅思听力听音拼写易错点筛选：涵盖租房旅游、校园医疗、日常物件以及 S3–S4 学术讲座拼写难点词。按需下载，不占安装包体积。",
+      "builtIn": false,
+      "version": "1.1.0",
+      "license": "MIT (derived from skywind3000/ECDICT)",
+      "examSkills": [
+        "listening",
+        "speaking"
+      ],
+      "totalCoveredWords": 3518,
+      "overlapCount": 2318,
+      "uniqueNewWords": 1200,
+      "builtinIncludedWords": 0,
+      "chapterCount": 60,
+      "bytes": 617415,
+      "compressedBytes": 76387,
+      "chapters": [
+        {
+          "chapter": 1,
+          "title": "租房公寓与房屋构件",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 2,
+          "title": "家具陈设与居家软装",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 3,
+          "title": "厨房餐具与烹饪器皿",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 4,
+          "title": "食材蔬果与日常饮食",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 5,
+          "title": "饮料甜品与餐厅菜单",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 6,
+          "title": "交通工具与道路设施",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 7,
+          "title": "酒店旅馆与旅游景点",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 8,
+          "title": "机场港口与行李票务",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 9,
+          "title": "服装配饰与材质面料",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 10,
+          "title": "鞋帽穿戴与日常护理",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 11,
+          "title": "购物商场与收银凭证",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 12,
+          "title": "邮局银行与预约登记",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 13,
+          "title": "医院诊所与日常药物",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 14,
+          "title": "身体部位与常见症状",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 15,
+          "title": "运动场馆与户外休闲",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 16,
+          "title": "音乐乐器与演出展览",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 17,
+          "title": "校园建筑与课堂用品",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 18,
+          "title": "图书资料与实验设备",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 19,
+          "title": "办公文具与通信设备",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 20,
+          "title": "时间日程与季节天气",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 21,
+          "title": "自然地貌与水岸景观",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 22,
+          "title": "森林花卉与园艺植物",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 23,
+          "title": "常见动物与昆虫鸟类",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 24,
+          "title": "建筑石材与木工建材",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 25,
+          "title": "金属矿产与手工工具",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 26,
+          "title": "颜色纹理与形状尺寸",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 27,
+          "title": "方位指引与空间位置",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 28,
+          "title": "社区活动与俱乐部设施",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 29,
+          "title": "维修清洁与安全防护",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 30,
+          "title": "家庭成员与社交称谓",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 31,
+          "title": "生活易混拼写动词",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 32,
+          "title": "日常高频拼写形容词",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 33,
+          "title": "高频双写字母易错词",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 34,
+          "title": "高频静音字母易错词",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 35,
+          "title": "日常高频名词补遗",
+          "examBoard": "听力 Part 1–2 生活生存场景",
+          "examSceneTag": "听 P1–2 拼写",
+          "examSkills": [
+            "listening",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 36,
+          "title": "学术讲座环境与生态",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 37,
+          "title": "学术讲座地理与气象",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 38,
+          "title": "学术讲座生物与物种",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 39,
+          "title": "学术讲座农业与食品",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 40,
+          "title": "学术讲座能源与材料",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 41,
+          "title": "学术讲座物理与力学",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 42,
+          "title": "学术讲座化学与实验",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 43,
+          "title": "学术讲座工程与建筑",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 44,
+          "title": "学术讲座天文与航海",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 45,
+          "title": "学术讲座历史与考古",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 46,
+          "title": "学术讲座艺术与文物",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 47,
+          "title": "学术讲座教育与教学",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 48,
+          "title": "学术讲座心理与感知",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 49,
+          "title": "学术讲座社会与人口",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 50,
+          "title": "学术讲座商业与经济",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 51,
+          "title": "学术讲座高频名词一",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 52,
+          "title": "学术讲座高频名词二",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 53,
+          "title": "学术高频后缀拼写词",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 54,
+          "title": "学术高频长词拼写一",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 55,
+          "title": "学术高频长词拼写二",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 56,
+          "title": "易混淆元音拼写词组",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 57,
+          "title": "学术讲座常用动词一",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 58,
+          "title": "学术讲座常用动词二",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 59,
+          "title": "学术讲座常用形容词",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 60,
+          "title": "听力综合高错拼总汇",
+          "examBoard": "听力 Part 3–4 学术讲座高错拼词",
+          "examSceneTag": "听 P3–4 讲座",
+          "examSkills": [
+            "listening"
+          ],
+          "wordCount": 20
+        }
+      ],
+      "shards": [
+        {
+          "id": "ielts-listening-scenarios-01",
+          "path": "ielts-listening-scenarios/shard-01.json",
+          "count": 300,
+          "bytes": 161586,
+          "compressedBytes": 21345,
+          "sha256": "07ddb42d127cde04cf6fdb5b6b95c556d7c360f9417337ec082b531bb6a4bf97"
+        },
+        {
+          "id": "ielts-listening-scenarios-02",
+          "path": "ielts-listening-scenarios/shard-02.json",
+          "count": 300,
+          "bytes": 155706,
+          "compressedBytes": 19453,
+          "sha256": "3d284647f1c8372e976f4a0c9d7c1cd40e3347ac3660696fa1155afaf1998af7"
+        },
+        {
+          "id": "ielts-listening-scenarios-03",
+          "path": "ielts-listening-scenarios/shard-03.json",
+          "count": 300,
+          "bytes": 152361,
+          "compressedBytes": 18692,
+          "sha256": "39d896bd80892f5524fddfdaadfaef555c7ac4cb8c6cf60194a8ed36fbe3eb93"
+        },
+        {
+          "id": "ielts-listening-scenarios-04",
+          "path": "ielts-listening-scenarios/shard-04.json",
+          "count": 300,
+          "bytes": 147762,
+          "compressedBytes": 16897,
+          "sha256": "3f5604bd3878e8f9e59a7811b49c299c24ef2b5a399e0c98e51d912f9d396d6f"
+        }
+      ]
+    },
+    {
+      "packId": "ielts-writing-speaking",
+      "name": "写作 Task 1/2 十大母题 + 口语同替专项",
+      "subtitle": "小作文趋势对比流程图 + 大作文论证与口语表达",
+      "description": "聚焦雅思输出提分：涵盖 Task 1 动态趋势/对比/地图流程图高频动词副词、Task 2 十大母题论证词汇与口语自然同义替换。",
+      "builtIn": false,
+      "version": "1.1.0",
+      "license": "MIT (derived from skywind3000/ECDICT)",
+      "examSkills": [
+        "writing",
+        "speaking"
+      ],
+      "totalCoveredWords": 4833,
+      "overlapCount": 3333,
+      "uniqueNewWords": 1500,
+      "builtinIncludedWords": 0,
+      "chapterCount": 75,
+      "bytes": 775965,
+      "compressedBytes": 96360,
+      "chapters": [
+        {
+          "chapter": 1,
+          "title": "上升增长与激增动词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 2,
+          "title": "下降跌落与骤减动词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 3,
+          "title": "波动稳定与达峰表达",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 4,
+          "title": "幅度速度精准副词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 5,
+          "title": "程度显著与微弱修饰",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 6,
+          "title": "比例占比与数量对比",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 7,
+          "title": "比较异同与超越表达",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 8,
+          "title": "空间方位与相邻关系",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 9,
+          "title": "地图新建与改建动词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 10,
+          "title": "地图拆除与迁移表达",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 11,
+          "title": "流程过滤与加热工序",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 12,
+          "title": "流程混合与加工转换",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 13,
+          "title": "流程封装与输送阶段",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 14,
+          "title": "图表数据与区间名词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 15,
+          "title": "逻辑转折与因果衔接",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 16,
+          "title": "递进补充与总结过渡",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 17,
+          "title": "数据估算与精确副词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 18,
+          "title": "趋势变化高频形容词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 19,
+          "title": "对比分析高频形容词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 20,
+          "title": "空间布局与形状描述",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 21,
+          "title": "流程环节与原料描述",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 22,
+          "title": "小作文核心高频动词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 23,
+          "title": "小作文精准修饰副词",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 24,
+          "title": "图表作文常用名词集",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 25,
+          "title": "小作文综合同义替换",
+          "examBoard": "写作 Task 1 动态趋势/对比/地图流程图",
+          "examSceneTag": "写 Task1",
+          "examSkills": [
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 26,
+          "title": "大作文因果与影响动词",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 27,
+          "title": "大作文支持与反对表达",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 28,
+          "title": "大作文解决与缓解方案",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 29,
+          "title": "大作文问题与挑战名词",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 30,
+          "title": "大作文益处与弊端词汇",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 31,
+          "title": "大作文教育与成长母题",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 32,
+          "title": "大作文科技与媒体母题",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 33,
+          "title": "大作文环保与能源母题",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 34,
+          "title": "大作文政府与政策母题",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 35,
+          "title": "大作文法律与犯罪母题",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 36,
+          "title": "大作文经济与职场母题",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 37,
+          "title": "大作文社会与公平母题",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 38,
+          "title": "大作文健康与生活母题",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 39,
+          "title": "大作文文化与传统母题",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 40,
+          "title": "大作文全球化母题词汇",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 41,
+          "title": "论证观点与评价形容词",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 42,
+          "title": "态度立场与确定程度词",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 43,
+          "title": "逻辑推演与假设表达",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 44,
+          "title": "学术论证核心动词一",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 45,
+          "title": "学术论证核心动词二",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 46,
+          "title": "抽象概念高频论证名词",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 47,
+          "title": "正面影响与积极评价词",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 48,
+          "title": "负面影响与批判评价词",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 49,
+          "title": "措施推动与限制动词集",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 50,
+          "title": "改革创新与演变表达",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 51,
+          "title": "责任义务与合作动词集",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 52,
+          "title": "判断衡量与分析动词集",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 53,
+          "title": "大作文核心高分形容词",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 54,
+          "title": "大作文高级衔接副词集",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 55,
+          "title": "写作论证拓展动词精选",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 56,
+          "title": "写作论证拓展形容词集",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 57,
+          "title": "学术议论文高频名词一",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 58,
+          "title": "学术议论文高频名词二",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 59,
+          "title": "高分同替核心动词汇总",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 60,
+          "title": "议论文输出综合词汇",
+          "examBoard": "写作 Task 2 十大母题论证词",
+          "examSceneTag": "写 Task2",
+          "examSkills": [
+            "writing",
+            "speaking"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 61,
+          "title": "口语人物性格正向描绘",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 62,
+          "title": "口语人物气质与特点词",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 63,
+          "title": "口语喜悦赞叹与欣赏词",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 64,
+          "title": "口语压力烦恼与负面感",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 65,
+          "title": "口语日常习惯与偏好词",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 66,
+          "title": "口语休闲体验与感受词",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 67,
+          "title": "口语工作学习描述表达",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 68,
+          "title": "口语环境氛围与地点词",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 69,
+          "title": "口语自然地道态度副词",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 70,
+          "title": "口语事件评价形容词集",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 71,
+          "title": "口语高频动态动作升级",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 72,
+          "title": "口语观点阐述常用动词",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 73,
+          "title": "口语生活场景生动描绘",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 74,
+          "title": "口语高频同义替换一",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 75,
+          "title": "口语自然高分表达总汇",
+          "examBoard": "口语 Part 1–3 高频表达与形容词",
+          "examSceneTag": "说 同义替换",
+          "examSkills": [
+            "speaking",
+            "writing"
+          ],
+          "wordCount": 20
+        }
+      ],
+      "shards": [
+        {
+          "id": "ielts-writing-speaking-01",
+          "path": "ielts-writing-speaking/shard-01.json",
+          "count": 300,
+          "bytes": 154113,
+          "compressedBytes": 18999,
+          "sha256": "357beede806d77fec29cd354b71fa897e8dcc2a1c666a2c5ac4f393af3f79b26"
+        },
+        {
+          "id": "ielts-writing-speaking-02",
+          "path": "ielts-writing-speaking/shard-02.json",
+          "count": 300,
+          "bytes": 155124,
+          "compressedBytes": 19486,
+          "sha256": "1e2e80cd8307cada667fa3775d1faf9e2d226a9b5b6e2d4f60456cf4664d7998"
+        },
+        {
+          "id": "ielts-writing-speaking-03",
+          "path": "ielts-writing-speaking/shard-03.json",
+          "count": 300,
+          "bytes": 153299,
+          "compressedBytes": 18207,
+          "sha256": "3c775e6d75ee05c5c05b3207e6969e673c4ca268bdfb46d7490bb98fa8bfe555"
+        },
+        {
+          "id": "ielts-writing-speaking-04",
+          "path": "ielts-writing-speaking/shard-04.json",
+          "count": 300,
+          "bytes": 158853,
+          "compressedBytes": 21151,
+          "sha256": "3b2b9a191af803be2d68f5e2b9039898b93776c4f6f127786cd6b277c4798319"
+        },
+        {
+          "id": "ielts-writing-speaking-05",
+          "path": "ielts-writing-speaking/shard-05.json",
+          "count": 300,
+          "bytes": 154576,
+          "compressedBytes": 18517,
+          "sha256": "e5fbf8f0187374b655e6eebb29a218f5b9dca5e144a8784df804ac108718e209"
+        }
+      ]
+    },
+    {
+      "packId": "ielts-foundation-cet",
+      "name": "考前底座 · 四六级基础补漏",
+      "subtitle": "补齐 6,000+ 有效阅读与听力基础底座",
+      "description": "从 MIT ECDICT 的 CET-4 / CET-6 / 考研 / 高考词表去重筛选基础高频缺口词，扫除雅思阅读与听力中的基础理解障碍。",
+      "builtIn": false,
+      "version": "1.1.0",
+      "license": "MIT (derived from skywind3000/ECDICT)",
+      "examSkills": [
+        "reading",
+        "listening"
+      ],
+      "totalCoveredWords": 7014,
+      "overlapCount": 4514,
+      "uniqueNewWords": 2500,
+      "builtinIncludedWords": 0,
+      "chapterCount": 125,
+      "bytes": 1188710,
+      "compressedBytes": 141707,
+      "chapters": [
+        {
+          "chapter": 1,
+          "title": "四级基础高频动词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 2,
+          "title": "四级核心基础名词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 3,
+          "title": "四级高频描述形容词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 4,
+          "title": "四级日常交流动词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 5,
+          "title": "四级实用场景名词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 6,
+          "title": "四级基础动作与变化",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 7,
+          "title": "四级高频状态形容词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 8,
+          "title": "四级基础逻辑与副词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 9,
+          "title": "四级阅读常见动词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 10,
+          "title": "四级听力常见名词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 11,
+          "title": "四级高频情感与态度",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 12,
+          "title": "四级日常工作与生活",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 13,
+          "title": "四级高频抽象名词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 14,
+          "title": "四级常见属性形容词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 15,
+          "title": "四级综合核心补漏",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 16,
+          "title": "六级阅读核心动词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 17,
+          "title": "六级进阶学术名词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 18,
+          "title": "六级论证高频形容词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 19,
+          "title": "六级深度理解副词",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 20,
+          "title": "六级社会与文化词汇",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 21,
+          "title": "六级科技与自然词汇",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 22,
+          "title": "六级经济与管理词汇",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 23,
+          "title": "六级教育与心理词汇",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 24,
+          "title": "六级进阶综合补漏",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 25,
+          "title": "基础学术过渡精选",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 26,
+          "title": "四级基础高频动词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 27,
+          "title": "四级核心基础名词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 28,
+          "title": "四级高频描述形容词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 29,
+          "title": "四级日常交流动词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 30,
+          "title": "四级实用场景名词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 31,
+          "title": "四级基础动作与变化·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 32,
+          "title": "四级高频状态形容词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 33,
+          "title": "四级基础逻辑与副词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 34,
+          "title": "四级阅读常见动词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 35,
+          "title": "四级听力常见名词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 36,
+          "title": "四级高频情感与态度·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 37,
+          "title": "四级日常工作与生活·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 38,
+          "title": "四级高频抽象名词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 39,
+          "title": "四级常见属性形容词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 40,
+          "title": "四级综合核心补漏·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 41,
+          "title": "六级阅读核心动词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 42,
+          "title": "六级进阶学术名词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 43,
+          "title": "六级论证高频形容词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 44,
+          "title": "六级深度理解副词·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 45,
+          "title": "六级社会与文化词汇·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 46,
+          "title": "六级科技与自然词汇·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 47,
+          "title": "六级经济与管理词汇·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 48,
+          "title": "六级教育与心理词汇·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 49,
+          "title": "六级进阶综合补漏·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 50,
+          "title": "基础学术过渡精选·甲辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 51,
+          "title": "四级基础高频动词·乙辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 52,
+          "title": "四级核心基础名词·乙辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 53,
+          "title": "四级高频描述形容词·乙辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 54,
+          "title": "四级日常交流动词·乙辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 55,
+          "title": "四级实用场景名词·乙辑",
+          "examBoard": "四级 CET-4 核心基础补漏",
+          "examSceneTag": "底座 CET-4",
+          "examSkills": [
+            "listening",
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 56,
+          "title": "四级基础动作与变化·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 57,
+          "title": "四级高频状态形容词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 58,
+          "title": "四级基础逻辑与副词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 59,
+          "title": "四级阅读常见动词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 60,
+          "title": "四级听力常见名词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 61,
+          "title": "四级高频情感与态度·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 62,
+          "title": "四级日常工作与生活·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 63,
+          "title": "四级高频抽象名词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 64,
+          "title": "四级常见属性形容词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 65,
+          "title": "四级综合核心补漏·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 66,
+          "title": "六级阅读核心动词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 67,
+          "title": "六级进阶学术名词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 68,
+          "title": "六级论证高频形容词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 69,
+          "title": "六级深度理解副词·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 70,
+          "title": "六级社会与文化词汇·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 71,
+          "title": "六级科技与自然词汇·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 72,
+          "title": "六级经济与管理词汇·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 73,
+          "title": "六级教育与心理词汇·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 74,
+          "title": "六级进阶综合补漏·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 75,
+          "title": "基础学术过渡精选·乙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 76,
+          "title": "四级基础高频动词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 77,
+          "title": "四级核心基础名词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 78,
+          "title": "四级高频描述形容词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 79,
+          "title": "四级日常交流动词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 80,
+          "title": "四级实用场景名词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 81,
+          "title": "四级基础动作与变化·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 82,
+          "title": "四级高频状态形容词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 83,
+          "title": "四级基础逻辑与副词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 84,
+          "title": "四级阅读常见动词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 85,
+          "title": "四级听力常见名词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 86,
+          "title": "四级高频情感与态度·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 87,
+          "title": "四级日常工作与生活·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 88,
+          "title": "四级高频抽象名词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 89,
+          "title": "四级常见属性形容词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 90,
+          "title": "四级综合核心补漏·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 91,
+          "title": "六级阅读核心动词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 92,
+          "title": "六级进阶学术名词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 93,
+          "title": "六级论证高频形容词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 94,
+          "title": "六级深度理解副词·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 95,
+          "title": "六级社会与文化词汇·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 96,
+          "title": "六级科技与自然词汇·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 97,
+          "title": "六级经济与管理词汇·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 98,
+          "title": "六级教育与心理词汇·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 99,
+          "title": "六级进阶综合补漏·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 100,
+          "title": "基础学术过渡精选·丙辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 101,
+          "title": "四级基础高频动词·丁辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 102,
+          "title": "四级核心基础名词·丁辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 103,
+          "title": "四级高频描述形容词·丁辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 104,
+          "title": "四级日常交流动词·丁辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 105,
+          "title": "四级实用场景名词·丁辑",
+          "examBoard": "六级 CET-6 进阶阅读底座",
+          "examSceneTag": "底座 CET-6",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 106,
+          "title": "四级基础动作与变化·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 107,
+          "title": "四级高频状态形容词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 108,
+          "title": "四级基础逻辑与副词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 109,
+          "title": "四级阅读常见动词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 110,
+          "title": "四级听力常见名词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 111,
+          "title": "四级高频情感与态度·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 112,
+          "title": "四级日常工作与生活·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 113,
+          "title": "四级高频抽象名词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 114,
+          "title": "四级常见属性形容词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 115,
+          "title": "四级综合核心补漏·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 116,
+          "title": "六级阅读核心动词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 117,
+          "title": "六级进阶学术名词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 118,
+          "title": "六级论证高频形容词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 119,
+          "title": "六级深度理解副词·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 120,
+          "title": "六级社会与文化词汇·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 121,
+          "title": "六级科技与自然词汇·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 122,
+          "title": "六级经济与管理词汇·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 123,
+          "title": "六级教育与心理词汇·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 124,
+          "title": "六级进阶综合补漏·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 125,
+          "title": "基础学术过渡精选·丁辑",
+          "examBoard": "基础学术通用高频过渡",
+          "examSceneTag": "底座 通用",
+          "examSkills": [
+            "reading",
+            "listening"
+          ],
+          "wordCount": 20
+        }
+      ],
+      "shards": [
+        {
+          "id": "ielts-foundation-cet-01",
+          "path": "ielts-foundation-cet/shard-01.json",
+          "count": 358,
+          "bytes": 167192,
+          "compressedBytes": 19211,
+          "sha256": "74ba2216cd6902f7259a4a107525598219751c2e257fbdf0554aefe9a56be017"
+        },
+        {
+          "id": "ielts-foundation-cet-02",
+          "path": "ielts-foundation-cet/shard-02.json",
+          "count": 357,
+          "bytes": 165749,
+          "compressedBytes": 18848,
+          "sha256": "90e90fa208874d071454fd76e0b9692ae3a1192dd1c2878ab4e59942e1369c04"
+        },
+        {
+          "id": "ielts-foundation-cet-03",
+          "path": "ielts-foundation-cet/shard-03.json",
+          "count": 357,
+          "bytes": 167237,
+          "compressedBytes": 19211,
+          "sha256": "ace790d4a9a066bd0ae38a92efda101774b8b9d95d61934610f3146fde420115"
+        },
+        {
+          "id": "ielts-foundation-cet-04",
+          "path": "ielts-foundation-cet/shard-04.json",
+          "count": 357,
+          "bytes": 170453,
+          "compressedBytes": 20429,
+          "sha256": "6105049badde4626ac3e55e1ac41b89f57750cead6ef7d703c4e5fa902c5e1ca"
+        },
+        {
+          "id": "ielts-foundation-cet-05",
+          "path": "ielts-foundation-cet/shard-05.json",
+          "count": 357,
+          "bytes": 177408,
+          "compressedBytes": 22816,
+          "sha256": "f4951a55eeda9d4d79416117b27ea9142a5e0c238df083515f93ab9061014d5a"
+        },
+        {
+          "id": "ielts-foundation-cet-06",
+          "path": "ielts-foundation-cet/shard-06.json",
+          "count": 357,
+          "bytes": 174614,
+          "compressedBytes": 21957,
+          "sha256": "3248f319dc75d23c3ed87bb76d29de7f9d560e26a26d23ea6c65d7f4e641da15"
+        },
+        {
+          "id": "ielts-foundation-cet-07",
+          "path": "ielts-foundation-cet/shard-07.json",
+          "count": 357,
+          "bytes": 166057,
+          "compressedBytes": 19235,
+          "sha256": "0749b3624c11f6f695058ba0661cc7c4f75550d8294303df1a3e25341d4c520d"
+        }
+      ]
+    },
+    {
+      "packId": "ielts-academic-75",
+      "name": "冲 7.5+ · 阅读 Passage 3 学术高难",
+      "subtitle": "专攻高阶学术论证词与冷门学科表达",
+      "description": "筛选自 MIT ECDICT 的 TOEFL / GRE 高阶学术词，面向目标 7.5+ 考生攻克剑雅阅读 Passage 3 长难句、抽象论证与学科词。",
+      "builtIn": false,
+      "version": "1.1.0",
+      "license": "MIT (derived from skywind3000/ECDICT)",
+      "examSkills": [
+        "reading"
+      ],
+      "totalCoveredWords": 7983,
+      "overlapCount": 6183,
+      "uniqueNewWords": 1800,
+      "builtinIncludedWords": 0,
+      "chapterCount": 90,
+      "bytes": 863137,
+      "compressedBytes": 99290,
+      "chapters": [
+        {
+          "chapter": 1,
+          "title": "学术论证高阶动词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 2,
+          "title": "Passage 3 抽象名词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 3,
+          "title": "学科分析精准形容词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 4,
+          "title": "学术评价与批判表达",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 5,
+          "title": "科研推理高阶动词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 6,
+          "title": "人文社科高阶词汇",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 7,
+          "title": "自然生命高阶词汇",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 8,
+          "title": "工程理化高阶词汇",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 9,
+          "title": "法律政经高阶词汇",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 10,
+          "title": "文学艺术高阶词汇",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 11,
+          "title": "哲学思辨抽象名词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 12,
+          "title": "逻辑严谨高阶副词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 13,
+          "title": "学术修辞精准动词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 14,
+          "title": "复杂状态高阶形容词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 15,
+          "title": "高难长难句核心词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 16,
+          "title": "冲 7.5+ 学术动词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 17,
+          "title": "冲 7.5+ 抽象名词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 18,
+          "title": "冲 7.5+ 学术形容词",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 19,
+          "title": "学术论证高阶动词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 20,
+          "title": "Passage 3 抽象名词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 21,
+          "title": "学科分析精准形容词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 22,
+          "title": "学术评价与批判表达·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 23,
+          "title": "科研推理高阶动词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 24,
+          "title": "人文社科高阶词汇·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 25,
+          "title": "自然生命高阶词汇·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 26,
+          "title": "工程理化高阶词汇·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 27,
+          "title": "法律政经高阶词汇·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 28,
+          "title": "文学艺术高阶词汇·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 29,
+          "title": "哲学思辨抽象名词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 30,
+          "title": "逻辑严谨高阶副词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 31,
+          "title": "学术修辞精准动词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 32,
+          "title": "复杂状态高阶形容词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 33,
+          "title": "高难长难句核心词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 34,
+          "title": "冲 7.5+ 学术动词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 35,
+          "title": "冲 7.5+ 抽象名词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 36,
+          "title": "冲 7.5+ 学术形容词·甲辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 37,
+          "title": "学术论证高阶动词·乙辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 38,
+          "title": "Passage 3 抽象名词·乙辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 39,
+          "title": "学科分析精准形容词·乙辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 40,
+          "title": "学术评价与批判表达·乙辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 41,
+          "title": "科研推理高阶动词·乙辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 42,
+          "title": "人文社科高阶词汇·乙辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 43,
+          "title": "自然生命高阶词汇·乙辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 44,
+          "title": "工程理化高阶词汇·乙辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 45,
+          "title": "法律政经高阶词汇·乙辑",
+          "examBoard": "Passage 3 学术论证与高阶动词形容词",
+          "examSceneTag": "读 P3 论证",
+          "examSkills": [
+            "reading",
+            "writing"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 46,
+          "title": "文学艺术高阶词汇·乙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 47,
+          "title": "哲学思辨抽象名词·乙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 48,
+          "title": "逻辑严谨高阶副词·乙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 49,
+          "title": "学术修辞精准动词·乙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 50,
+          "title": "复杂状态高阶形容词·乙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 51,
+          "title": "高难长难句核心词·乙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 52,
+          "title": "冲 7.5+ 学术动词·乙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 53,
+          "title": "冲 7.5+ 抽象名词·乙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 54,
+          "title": "冲 7.5+ 学术形容词·乙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 55,
+          "title": "学术论证高阶动词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 56,
+          "title": "Passage 3 抽象名词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 57,
+          "title": "学科分析精准形容词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 58,
+          "title": "学术评价与批判表达·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 59,
+          "title": "科研推理高阶动词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 60,
+          "title": "人文社科高阶词汇·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 61,
+          "title": "自然生命高阶词汇·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 62,
+          "title": "工程理化高阶词汇·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 63,
+          "title": "法律政经高阶词汇·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 64,
+          "title": "文学艺术高阶词汇·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 65,
+          "title": "哲学思辨抽象名词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 66,
+          "title": "逻辑严谨高阶副词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 67,
+          "title": "学术修辞精准动词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 68,
+          "title": "复杂状态高阶形容词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 69,
+          "title": "高难长难句核心词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 70,
+          "title": "冲 7.5+ 学术动词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 71,
+          "title": "冲 7.5+ 抽象名词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 72,
+          "title": "冲 7.5+ 学术形容词·丙辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 73,
+          "title": "学术论证高阶动词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 74,
+          "title": "Passage 3 抽象名词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 75,
+          "title": "学科分析精准形容词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 76,
+          "title": "学术评价与批判表达·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 77,
+          "title": "科研推理高阶动词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 78,
+          "title": "人文社科高阶词汇·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 79,
+          "title": "自然生命高阶词汇·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 80,
+          "title": "工程理化高阶词汇·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 81,
+          "title": "法律政经高阶词汇·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 82,
+          "title": "文学艺术高阶词汇·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 83,
+          "title": "哲学思辨抽象名词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 84,
+          "title": "逻辑严谨高阶副词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 85,
+          "title": "学术修辞精准动词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 86,
+          "title": "复杂状态高阶形容词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 87,
+          "title": "高难长难句核心词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 88,
+          "title": "冲 7.5+ 学术动词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 89,
+          "title": "冲 7.5+ 抽象名词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        },
+        {
+          "chapter": 90,
+          "title": "冲 7.5+ 学术形容词·丁辑",
+          "examBoard": "Passage 3 学科进阶与高难抽象词",
+          "examSceneTag": "读 P3 7.5+",
+          "examSkills": [
+            "reading"
+          ],
+          "wordCount": 20
+        }
+      ],
+      "shards": [
+        {
+          "id": "ielts-academic-75-01",
+          "path": "ielts-academic-75/shard-01.json",
+          "count": 360,
+          "bytes": 176036,
+          "compressedBytes": 19765,
+          "sha256": "5c2975e6f307f93f77e8d26ea1a97fbfa1d3e6ff9d12697483670a0c675f9fbd"
+        },
+        {
+          "id": "ielts-academic-75-02",
+          "path": "ielts-academic-75/shard-02.json",
+          "count": 360,
+          "bytes": 172507,
+          "compressedBytes": 18485,
+          "sha256": "3ca66026b526548b0316735d89ed303d8248df2f21aa7a1fb15e02417d2a4ce3"
+        },
+        {
+          "id": "ielts-academic-75-03",
+          "path": "ielts-academic-75/shard-03.json",
+          "count": 360,
+          "bytes": 174359,
+          "compressedBytes": 20340,
+          "sha256": "d00fabeebf0c0a795161385fa93e96866f5a1e63a6ad15dd439497918a11c81b"
+        },
+        {
+          "id": "ielts-academic-75-04",
+          "path": "ielts-academic-75/shard-04.json",
+          "count": 360,
+          "bytes": 169429,
+          "compressedBytes": 20077,
+          "sha256": "e2b0f49e4bd3226daa860b797d1e6979e9369522c317c7ad9658750f61af8168"
+        },
+        {
+          "id": "ielts-academic-75-05",
+          "path": "ielts-academic-75/shard-05.json",
+          "count": 360,
+          "bytes": 170806,
+          "compressedBytes": 20623,
+          "sha256": "6104a86a2e16ce667e4f4229e457769c242fb38eb3148dbf16ecfb36d2a954ce"
+        }
+      ]
+    }
+  ]
+}

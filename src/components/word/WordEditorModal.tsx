@@ -154,11 +154,13 @@ export function WordEditorModal({
   const chapterCountMap = useMemo(() => {
     const map = new Map<number, number>();
     if (!words) return map;
+    const targetPackId = initialWord ? (initialWord.packId ?? 'ielts-core') : 'custom';
     for (const w of words) {
+      if ((w.packId ?? 'ielts-core') !== targetPackId) continue;
       map.set(w.chapter, (map.get(w.chapter) ?? 0) + 1);
     }
     return map;
-  }, [words]);
+  }, [words, initialWord]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -195,10 +197,11 @@ export function WordEditorModal({
       setNotes('');
 
       const resolveDefaultNewChapter = (allWords: WordEntry[]) => {
-        const nextSlot = computeNextChapterSlot(allWords);
+        const customWords = allWords.filter((w) => w.packId === 'custom');
+        const nextSlot = computeNextChapterSlot(customWords);
         setSuggestedChapter(nextSlot.chapter);
         if (defaultChapter !== undefined && defaultChapter >= 1) {
-          const countInPreferred = allWords.filter((w) => w.chapter === defaultChapter).length;
+          const countInPreferred = customWords.filter((w) => w.chapter === defaultChapter).length;
           if (countInPreferred < CHAPTER_CAPACITY) {
             setChapter(defaultChapter);
             return;
@@ -351,16 +354,20 @@ export function WordEditorModal({
         return;
       }
 
+      const targetPackId = initialWord ? (initialWord.packId ?? 'ielts-core') : 'custom';
       const uniquePos = Array.from(new Set(validMeanings.map((m) => m.pos)));
       let orderInChapter = initialWord?.orderInChapter ?? 1;
       if (!initialWord || initialWord.chapter !== safeChapter) {
-        const chapterWords = await db.words.where('chapter').equals(safeChapter).toArray();
+        const allStored = await db.words.toArray();
+        const samePackWords = allStored.filter(
+          (w) => (w.packId ?? 'ielts-core') === targetPackId && w.id !== id,
+        );
+        const chapterWords = samePackWords.filter((w) => w.chapter === safeChapter);
         if (chapterWords.length >= CHAPTER_CAPACITY) {
-          const allWords = words ?? (await db.words.toArray());
-          const nextSlot = computeNextChapterSlot(allWords);
+          const nextSlot = computeNextChapterSlot(samePackWords);
           setSuggestedChapter(nextSlot.chapter);
           setErrorMsg(
-            `第 ${safeChapter} 章已满 ${CHAPTER_CAPACITY} 词（每章上限 ${CHAPTER_CAPACITY} 词），请改选未满章节（推荐第 ${nextSlot.chapter} 章）。`,
+            `当前词库第 ${safeChapter} 章已满 ${CHAPTER_CAPACITY} 词（每章上限 ${CHAPTER_CAPACITY} 词），请改选未满章节（推荐第 ${nextSlot.chapter} 章）。`,
           );
           setSaving(false);
           return;
@@ -374,6 +381,16 @@ export function WordEditorModal({
         word: cleanWord,
         chapter: safeChapter,
         orderInChapter,
+        packId: targetPackId,
+        sourcePackIds:
+          initialWord?.sourcePackIds && initialWord.sourcePackIds.length > 0
+            ? [...initialWord.sourcePackIds]
+            : [targetPackId],
+        ...(initialWord?.examSkills && initialWord.examSkills.length > 0
+          ? { examSkills: [...initialWord.examSkills] }
+          : {}),
+        ...(initialWord?.examSceneTag ? { examSceneTag: initialWord.examSceneTag } : {}),
+        ...(initialWord?.examBoard ? { examBoard: initialWord.examBoard } : {}),
         letterStructure: letterStructure.trim() || cleanWord,
         phonetics: {
           ...(ukPhonetic.trim() ? { uk: ukPhonetic.trim() } : {}),
@@ -393,6 +410,7 @@ export function WordEditorModal({
         inWordbook: initialWord?.inWordbook ?? false,
         srs: initialWord?.srs ?? createInitialSrs(),
         source: initialWord?.source ?? 'manual',
+        isUserEdited: true,
         publishedBy: initialWord?.publishedBy ?? 'admin_manual',
         ...(initialWord?.verificationSummary
           ? { verificationSummary: initialWord.verificationSummary }

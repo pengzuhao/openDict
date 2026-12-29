@@ -68,6 +68,52 @@ log() {
   printf "\n==> %s\n" "$1"
 }
 
+trim_optional_vocab_packs() {
+  local assets_public_dir="$1"
+  local packs_dir="${assets_public_dir}/data/packs"
+  if [[ ! -d "${packs_dir}" ]]; then
+    log "No data/packs directory found at ${packs_dir} (skipping pack trim)"
+    return 0
+  fi
+
+  local optional_packs=(
+    "ielts-listening-scenarios"
+    "ielts-writing-speaking"
+    "ielts-foundation-cet"
+    "ielts-academic-75"
+  )
+
+  log "Trimming optional expansion vocab packs from ${packs_dir}"
+  local removed_count=0
+  for pack in "${optional_packs[@]}"; do
+    local target="${packs_dir}/${pack}"
+    if [[ -d "${target}" ]]; then
+      local pack_size
+      pack_size="$(du -sh "${target}" | awk '{print $1}')"
+      rm -rf "${target}"
+      printf "  - removed optional pack: %s (%s)\n" "${pack}" "${pack_size}"
+      removed_count=$((removed_count + 1))
+    fi
+  done
+
+  if [[ "${removed_count}" -eq 0 ]]; then
+    printf "  - no optional packs present to remove\n"
+  fi
+
+  if [[ ! -f "${packs_dir}/manifest.json" || ! -d "${packs_dir}/ielts-core" ]]; then
+    echo "Error: expected manifest.json and ielts-core/ to remain in ${packs_dir}" >&2
+    exit 1
+  fi
+
+  printf "  - kept entries in %s:\n" "${packs_dir}"
+  local entry
+  for entry in "${packs_dir}"/*; do
+    [[ -e "${entry}" ]] || continue
+    printf "      * %s (%s)\n" "$(basename "${entry}")" "$(du -sh "${entry}" | awk '{print $1}')"
+  done
+  printf "  - total bundled data/packs size: %s\n" "$(du -sh "${packs_dir}" | awk '{print $1}')"
+}
+
 detect_android_home() {
   if [[ -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}" ]]; then
     echo "${ANDROID_HOME}"
@@ -185,6 +231,7 @@ if [[ "${BUILD_ANDROID}" == "true" ]]; then
     pnpm exec cap add android
   fi
   pnpm exec cap sync android
+  trim_optional_vocab_packs "${REPO_ROOT}/android/app/src/main/assets/public"
 
   if [[ -f "${REPO_ROOT}/android/variables.gradle" ]]; then
     node -e '
@@ -337,6 +384,7 @@ if [[ "${BUILD_IOS}" == "true" ]]; then
   log "Preparing iOS Capacitor SPM project"
   ensure_ios_spm_project
   pnpm exec cap sync ios
+  trim_optional_vocab_packs "${REPO_ROOT}/ios/App/App/public"
 
   IOS_BUILD_NUM="$(node -e '
 const v = (process.argv[1] || "1.0.0").replace(/^v/i, "").split("-")[0];

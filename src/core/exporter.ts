@@ -1,7 +1,154 @@
-import { db, getSettings, saveSettings, type OpenDictDB } from '../db';
-import type { AppSettings, ExportBackupPayload, WordEntry } from '../types';
+import {
+  DEFAULT_PACK_ID,
+  db,
+  getInstalledPacks,
+  getSettings,
+  isProtectedFromSeedOverwrite,
+  saveSettings,
+  type OpenDictDB,
+} from '../db';
+import type {
+  AppSettings,
+  ArchivedWordProgress,
+  ExportBackupPayload,
+  GistSyncBackupV3,
+  PackId,
+  WordEntry,
+  WordProgressSyncItem,
+} from '../types';
 
 export const BACKUP_SCHEMA_VERSION = 2;
+export const GIST_SYNC_SCHEMA_VERSION = 3;
+
+function parseIsoMs(iso?: string): number {
+  if (!iso || typeof iso !== 'string') return 0;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function sanitizeSettingsForBackup(settings: AppSettings, includeApiKey: boolean): AppSettings {
+  return {
+    ...settings,
+    ai: {
+      ...settings.ai,
+      apiKey: includeApiKey ? settings.ai.apiKey : '',
+      providerKeys: includeApiKey ? { ...(settings.ai.providerKeys ?? {}) } : {},
+      ...(settings.ai.fallback
+        ? {
+            fallback: {
+              ...settings.ai.fallback,
+              apiKey: includeApiKey ? settings.ai.fallback.apiKey : '',
+            },
+          }
+        : {}),
+    },
+    cloudSync: {
+      ...settings.cloudSync,
+      token: includeApiKey ? settings.cloudSync.token : '',
+    },
+  };
+}
+
+/**
+ * Determine whether a word carries any user learning/wordbook/note state that must sync.
+ */
+export function hasUserWordProgress(word: WordEntry): boolean {
+  return Boolean(
+    word.learnedInChapter === true ||
+      word.inWordbook === true ||
+      word.bookStatus !== 'new' ||
+      (word.srs?.reps ?? 0) > 0 ||
+      (word.srs?.lapses ?? 0) > 0 ||
+      Boolean(word.notes?.trim()),
+  );
+}
+
+function isCustomOrEditedWord(word: WordEntry): boolean {
+  if (word.isUserEdited === true) return true;
+  if (word.source !== 'builtin') return true;
+  if (
+    word.publishedBy === 'admin_manual' ||
+    word.publishedBy === 'admin_pipeline' ||
+    word.publishedBy === 'import'
+  ) {
+    return true;
+  }
+  // Fallback for legacy edits made before `isUserEdited` existed
+  if (!hasUserWordProgress(word) && isProtectedFromSeedOverwrite(word)) {
+    return true;
+  }
+  return false;
+}
+
+function isOptionalPackId(packId?: string): packId is PackId {
+  return Boolean(packId && packId !== DEFAULT_PACK_ID && packId !== 'custom');
+}
+
+function toWordProgressSyncItem(
+  word: WordEntry | ArchivedWordProgress,
+): WordProgressSyncItem {
+  const hasNotes = Boolean(word.notes?.trim());
+  return {
+    id: word.id,
+    ...(word.packId ? { packId: word.packId } : {}),
+    learnedInChapter: Boolean(word.learnedInChapter),
+    inWordbook: Boolean(word.inWordbook),
+    bookStatus: word.bookStatus,
+    srs: { ...word.srs },
+    ...(hasNotes ? { notes: word.notes } : {}),
+    updatedAt: word.updatedAt,
+  };
+}
+
+function buildWordbookFallbackSnapshot(word: WordEntry): WordEntry {
+  return {
+    id: word.id,
+    word: word.word,
+    chapter: word.chapter,
+    orderInChapter: word.orderInChapter,
+    packId: word.packId,
+    ...(Array.isArray(word.sourcePackIds) && word.sourcePackIds.length > 0
+      ? { sourcePackIds: [...word.sourcePackIds] }
+      : {}),
+    ...(Array.isArray(word.examSkills) && word.examSkills.length > 0
+      ? { examSkills: [...word.examSkills] }
+      : {}),
+    ...(word.examSceneTag ? { examSceneTag: word.examSceneTag } : {}),
+    ...(word.examBoard ? { examBoard: word.examBoard } : {}),
+    letterStructure: word.letterStructure,
+    phonetics: {
+      ...(word.phonetics?.uk ? { uk: word.phonetics.uk } : {}),
+      ...(word.phonetics?.us ? { us: word.phonetics.us } : {}),
+    },
+    pos: Array.isArray(word.pos) ? [...word.pos] : [],
+    posMeanings: Array.isArray(word.posMeanings)
+      ? word.posMeanings.map((m) => ({
+          pos: m.pos,
+          meaning: m.meaning,
+          ...(m.pattern ? { pattern: m.pattern } : {}),
+        }))
+      : [],
+    frequency: word.frequency,
+    isHighFreq: word.isHighFreq,
+    topics: Array.isArray(word.topics) ? [...word.topics] : [],
+    collocations: Array.isArray(word.collocations)
+      ? word.collocations.slice(0, 2).map((c) => ({ ...c }))
+      : [],
+    examples: Array.isArray(word.examples)
+      ? word.examples.slice(0, 1).map((e) => ({ ...e }))
+      : [],
+    derivatives: [],
+    learnedInChapter: Boolean(word.learnedInChapter),
+    inWordbook: true,
+    bookStatus: word.bookStatus,
+    srs: { ...word.srs },
+    source: word.source,
+    ...(word.publishedBy ? { publishedBy: word.publishedBy } : {}),
+    ...(word.notes !== undefined ? { notes: word.notes } : {}),
+    createdAt: word.createdAt,
+    updatedAt: word.updatedAt,
+  };
+}
 
 /**
  * Build a full OpenDict JSON backup payload (v2: includes 9-attribute words,
@@ -29,27 +176,6 @@ export async function buildExportBackup(
     getSettings(database),
   ]);
 
-  const sanitizedSettings: AppSettings = {
-    ...settings,
-    ai: {
-      ...settings.ai,
-      apiKey: includeApiKey ? settings.ai.apiKey : '',
-      providerKeys: includeApiKey ? { ...(settings.ai.providerKeys ?? {}) } : {},
-      ...(settings.ai.fallback
-        ? {
-            fallback: {
-              ...settings.ai.fallback,
-              apiKey: includeApiKey ? settings.ai.fallback.apiKey : '',
-            },
-          }
-        : {}),
-    },
-    cloudSync: {
-      ...settings.cloudSync,
-      token: includeApiKey ? settings.cloudSync.token : '',
-    },
-  };
-
   return {
     schemaVersion: BACKUP_SCHEMA_VERSION,
     app: 'OpenDict',
@@ -60,7 +186,118 @@ export async function buildExportBackup(
     quizSessions,
     draftWords,
     checkPlans,
-    settings: sanitizedSettings,
+    settings: sanitizeSettingsForBackup(settings, includeApiKey),
+  };
+}
+
+/**
+ * Build a slim OpenDict v3 cloud sync backup payload for GitHub Private Gist.
+ * NEVER includes untouched static dictionary bodies, curated AI cache, or API keys/tokens.
+ */
+export async function buildGistSyncBackupV3(
+  options: {
+    database?: OpenDictDB;
+    includeApiKey?: boolean;
+  } = {},
+): Promise<GistSyncBackupV3> {
+  const database = options.database ?? db;
+
+  const [
+    words,
+    aiCache,
+    quizSessions,
+    draftWords,
+    checkPlans,
+    settings,
+    installedPacksRaw,
+    archivedProgress,
+  ] = await Promise.all([
+    database.words.toArray(),
+    database.aiCache.toArray(),
+    database.quizSessions.toArray(),
+    database.draftWords.toArray(),
+    database.checkPlans.toArray(),
+    getSettings(database),
+    getInstalledPacks(database),
+    database.archivedProgress.toArray(),
+  ]);
+
+  const installedPacks = installedPacksRaw
+    .filter((pack) => pack.status !== 'uninstalled')
+    .map((pack) => ({
+      ...pack,
+      installedShards: Array.isArray(pack.installedShards) ? [...pack.installedShards] : [],
+    }));
+
+  const progressMap = new Map<string, WordProgressSyncItem>();
+  const customWords: WordEntry[] = [];
+  const customWordIds = new Set<string>();
+  const wordbookFallbackWords: WordEntry[] = [];
+
+  for (const word of words) {
+    const isCustom = isCustomOrEditedWord(word);
+    if (isCustom) {
+      customWords.push(word);
+      customWordIds.add(word.id);
+    }
+
+    if (hasUserWordProgress(word)) {
+      progressMap.set(word.id, toWordProgressSyncItem(word));
+    }
+
+    if (word.inWordbook && isOptionalPackId(word.packId) && !customWordIds.has(word.id)) {
+      wordbookFallbackWords.push(buildWordbookFallbackSnapshot(word));
+    }
+  }
+
+  for (const archived of archivedProgress) {
+    const incoming = toWordProgressSyncItem(archived);
+    const existing = progressMap.get(archived.id);
+    if (!existing) {
+      progressMap.set(archived.id, incoming);
+      continue;
+    }
+
+    const incomingTs = Math.max(
+      parseIsoMs(incoming.updatedAt),
+      parseIsoMs(incoming.srs?.lastReviewedAt),
+    );
+    const existingTs = Math.max(
+      parseIsoMs(existing.updatedAt),
+      parseIsoMs(existing.srs?.lastReviewedAt),
+    );
+    if (incomingTs > existingTs) {
+      progressMap.set(archived.id, {
+        ...incoming,
+        learnedInChapter: Boolean(existing.learnedInChapter || incoming.learnedInChapter),
+      });
+    } else if (!existing.learnedInChapter && incoming.learnedInChapter) {
+      progressMap.set(archived.id, {
+        ...existing,
+        learnedInChapter: true,
+      });
+    }
+  }
+
+  const syncedAiCache = aiCache.filter(
+    (entry) => entry.origin === 'ai' || entry.isLocked === true,
+  );
+
+  // ALWAYS strip secrets for GitHub Gist cloud sync regardless of options.includeApiKey.
+  return {
+    schemaVersion: GIST_SYNC_SCHEMA_VERSION,
+    app: 'OpenDict',
+    exportedAt: new Date().toISOString(),
+    includesApiKey: false,
+    installedPacks,
+    progressItems: Array.from(progressMap.values()),
+    customWords,
+    wordbookFallbackWords,
+    aiCache: syncedAiCache,
+    checkPlans,
+    quizSessions,
+    draftWords,
+    settings: sanitizeSettingsForBackup(settings, false),
   };
 }
 

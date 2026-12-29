@@ -20,13 +20,16 @@ import {
   syncWithGist,
   validateGistToken,
 } from '../../../src/core/gistSync';
-import { buildExportBackup } from '../../../src/core/exporter';
+import { buildExportBackup, buildGistSyncBackupV3 } from '../../../src/core/exporter';
 import { applyReviewToWord } from '../../../src/core/srs';
 import type {
   AiCacheEntry,
   AiCheckPlan,
+  ArchivedWordProgress,
   CloudSyncConfig,
   ExportBackupPayload,
+  GistSyncBackupV3,
+  InstalledPackRecord,
   QuizSessionRecord,
   WordEntry,
 } from '../../../src/types';
@@ -474,8 +477,9 @@ describe('pushSyncToGist, pullSyncFromGist & syncWithGist', () => {
     );
 
     expect(res.gistId).toBe('new-private-gist-999');
-    expect(res.wordCount).toBe(100);
+    expect(res.wordCount).toBe(0); // Untouched static builtin words MUST NOT be uploaded in v3
     expect(res.sizeBytes).toBeGreaterThan(100);
+    expect(res.sizeBytes).toBeLessThan(10_000);
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.github.com/gists',
       expect.objectContaining({ method: 'POST' }),
@@ -490,10 +494,15 @@ describe('pushSyncToGist, pullSyncFromGist & syncWithGist', () => {
     expect(uploadedContent).not.toContain('ms-secret-must-not-upload-111');
     expect(uploadedContent).not.toContain('sf-secret-must-not-upload-222');
     expect(uploadedContent).not.toContain('ghp_secret_must_not_upload_333');
-    const uploadedJson = JSON.parse(uploadedContent);
+    const uploadedJson = JSON.parse(uploadedContent) as GistSyncBackupV3;
+    expect(uploadedJson.schemaVersion).toBe(3);
     expect(uploadedJson.includesApiKey).toBe(false);
+    expect(uploadedJson.progressItems).toHaveLength(0);
+    expect(uploadedJson.customWords).toHaveLength(0);
+    expect(uploadedJson.wordbookFallbackWords).toHaveLength(0);
     expect(uploadedJson.settings.ai.apiKey).toBe('');
-    expect(uploadedJson.settings.ai.fallback.apiKey).toBe('');
+    expect(uploadedJson.settings.ai.fallback?.apiKey).toBe('');
+    expect(uploadedJson.settings.ai.providerKeys).toEqual({});
     expect(uploadedJson.settings.cloudSync.token).toBe('');
 
     const saved = await getSettings(testDb);
@@ -713,16 +722,540 @@ describe('pushSyncToGist, pullSyncFromGist & syncWithGist', () => {
       expect(res.pulledWords).toBe(1); // 'comply' pulled; older remote 'alleviate' did not overwrite local
       expect(res.wordCount).toBe(2);
 
-      // Verify pushed snapshot contains BOTH local 'alleviate' progress AND remote 'comply'
+      // Verify pushed v3 snapshot contains BOTH local 'alleviate' progress AND remote 'comply'
       const parsedPatch = JSON.parse(patchedPayload);
-      const pushedBackup = JSON.parse(parsedPatch.files[GIST_SYNC_FILENAME].content) as ExportBackupPayload;
-      const pushedAlleviate = pushedBackup.words.find((w) => w.id === 'alleviate');
-      const pushedComply = pushedBackup.words.find((w) => w.id === 'comply');
+      const pushedBackup = JSON.parse(parsedPatch.files[GIST_SYNC_FILENAME].content) as GistSyncBackupV3;
+      expect(pushedBackup.schemaVersion).toBe(3);
+      const pushedAlleviate = pushedBackup.progressItems.find((w) => w.id === 'alleviate');
+      const pushedComply = pushedBackup.progressItems.find((w) => w.id === 'comply');
       expect(pushedAlleviate?.bookStatus).toBe('known');
       expect(pushedComply?.bookStatus).toBe('forgot');
       expect(pushedComply?.inWordbook).toBe(true);
+      expect(pushedBackup.customWords.find((w) => w.id === 'alleviate')).toBeDefined();
+      expect(pushedBackup.customWords.find((w) => w.id === 'comply')).toBeDefined();
     } finally {
       await remoteDb.delete();
     }
+  });
+});
+
+describe('schemaVersion 3 slim cloud sync', () => {
+  it('buildGistSyncBackupV3 excludes 400+ untouched static words, keeps only 5 studied progressItems, filters aiCache, builds optional wordbook fallback, merges archivedProgress, and ALWAYS strips secrets', async () => {
+    await saveSettings(
+      {
+        ai: {
+          provider: 'openai_compatible',
+          baseUrl: 'https://api-inference.modelscope.cn/v1',
+          apiKey: 'ms-v3-secret-key-alpha',
+          model: 'Qwen/Qwen3.8-Flash-Next',
+          fallback: {
+            enabled: true,
+            provider: 'openai_compatible',
+            baseUrl: 'https://qianfan.baidubce.com/v2',
+            apiKey: 'qf-v3-fallback-secret-beta',
+            model: 'ernie-5.5-flash-preview',
+          },
+          providerKeys: {
+            modelscope: 'ms-vault-secret-gamma',
+            deepseek: 'ds-vault-secret-delta',
+          },
+        },
+        cloudSync: {
+          ...BASE_SYNC_CONFIG,
+          token: 'ghp_v3_token_secret_epsilon',
+        },
+      },
+      testDb,
+    );
+
+    const staticWords: WordEntry[] = [];
+    for (let i = 0; i < 420; i += 1) {
+      const isOptional = i >= 220;
+      const isStudied = i < 3 || i === 250 || i === 251;
+      const isWordbookOptional = i === 250;
+      const isWordbookCore = i === 1;
+      const isNoted = i === 2;
+      staticWords.push(
+        makeWord({
+          id: `static-word-${i}`,
+          word: `staticword${i}`,
+          packId: isOptional ? 'ielts-listening-scenarios' : 'ielts-core',
+          chapter: Math.floor(i / 20) + 1,
+          orderInChapter: (i % 20) + 1,
+          source: 'builtin',
+          publishedBy: 'builtin',
+          collocations: [
+            { phrase: `collocation-${i}-a`, meaning: '长搭配释义'.repeat(4) },
+            { phrase: `collocation-${i}-b`, meaning: '长搭配释义'.repeat(4) },
+            { phrase: `collocation-${i}-c`, meaning: '长搭配释义'.repeat(4) },
+          ],
+          examples: [
+            {
+              sentence: `Long static dictionary example sentence number ${i} for testing slim sync size.`,
+              translation: '非常长的静态例句中文翻译内容用于验证瘦身同步体积。',
+            },
+          ],
+          derivatives: [{ word: `deriv${i}`, pos: 'n.', meaning: '派生词' }],
+          learnedInChapter: isStudied && !isNoted,
+          inWordbook: isWordbookOptional || isWordbookCore,
+          bookStatus: i === 0 ? 'known' : i === 250 ? 'forgot' : 'new',
+          notes: isNoted ? '容易拼错，重点记忆' : undefined,
+          createdAt: '2025-01-01T00:00:00.000Z',
+          updatedAt: isStudied ? '2026-06-01T08:00:00.000Z' : '2025-01-01T00:00:00.000Z',
+        }),
+      );
+    }
+
+    const customWord = makeWord({
+      id: 'my-custom-word',
+      word: 'perspicacious',
+      packId: 'custom',
+      source: 'manual',
+      publishedBy: 'admin_manual',
+    });
+
+    await testDb.words.bulkPut([...staticWords, customWord]);
+
+    const archivedItem: ArchivedWordProgress = {
+      id: 'archived-reading-word',
+      packId: 'ielts-academic-75',
+      learnedInChapter: true,
+      inWordbook: false,
+      bookStatus: 'known',
+      srs: {
+        reps: 3,
+        intervalDays: 10,
+        easeFactor: 2.5,
+        dueDate: '2026-07-01',
+        lastReviewedAt: '2026-06-02T00:00:00.000Z',
+        lapses: 0,
+      },
+      updatedAt: '2026-06-02T00:00:00.000Z',
+    };
+    await testDb.archivedProgress.put(archivedItem);
+
+    await testDb.installedPacks.bulkPut([
+      {
+        packId: 'ielts-core',
+        version: '1.0.0',
+        status: 'installed',
+        installedAt: '2026-05-01T00:00:00.000Z',
+        updatedAt: '2026-05-01T00:00:00.000Z',
+        installedShards: ['s01'],
+        totalShards: 12,
+        loadedWords: 4000,
+        totalWords: 4000,
+      },
+      {
+        packId: 'ielts-listening-scenarios',
+        version: '1.0.0',
+        status: 'installed',
+        installedAt: '2026-05-02T00:00:00.000Z',
+        updatedAt: '2026-05-02T00:00:00.000Z',
+        installedShards: ['l01'],
+        totalShards: 4,
+        loadedWords: 1200,
+        totalWords: 1200,
+      },
+      {
+        packId: 'ielts-foundation-cet',
+        version: '1.0.0',
+        status: 'uninstalled',
+        updatedAt: '2026-05-03T00:00:00.000Z',
+        installedShards: [],
+        totalShards: 7,
+        loadedWords: 0,
+        totalWords: 2500,
+      },
+    ]);
+
+    await testDb.aiCache.bulkPut([
+      {
+        id: 'curated-unlocked',
+        type: 'word_analysis',
+        targetKey: 'static-word-0',
+        version: 1,
+        isActive: true,
+        isLocked: false,
+        origin: 'curated',
+        payload: { big: 'x'.repeat(2000) },
+        createdAt: '2025-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'curated-locked',
+        type: 'word_analysis',
+        targetKey: 'static-word-1',
+        version: 1,
+        isActive: true,
+        isLocked: true,
+        origin: 'curated',
+        payload: { locked: true },
+        createdAt: '2026-05-01T00:00:00.000Z',
+      },
+      {
+        id: 'user-ai',
+        type: 'word_paraphrase',
+        targetKey: 'static-word-2',
+        version: 1,
+        isActive: true,
+        isLocked: false,
+        origin: 'ai',
+        payload: { generated: true },
+        createdAt: '2026-05-02T00:00:00.000Z',
+      },
+    ]);
+
+    // Even if includeApiKey: true is passed, Gist v3 sync MUST strip all secrets
+    const payload = await buildGistSyncBackupV3({ database: testDb, includeApiKey: true });
+    const serialized = JSON.stringify(payload);
+
+    expect(payload.schemaVersion).toBe(3);
+    expect(payload.app).toBe('OpenDict');
+    expect(payload.includesApiKey).toBe(false);
+    expect(payload.settings.ai.apiKey).toBe('');
+    expect(payload.settings.ai.fallback?.apiKey).toBe('');
+    expect(payload.settings.ai.providerKeys).toEqual({});
+    expect(payload.settings.cloudSync.token).toBe('');
+    expect(serialized).not.toContain('ms-v3-secret-key-alpha');
+    expect(serialized).not.toContain('qf-v3-fallback-secret-beta');
+    expect(serialized).not.toContain('ms-vault-secret-gamma');
+    expect(serialized).not.toContain('ds-vault-secret-delta');
+    expect(serialized).not.toContain('ghp_v3_token_secret_epsilon');
+
+    // Only the 5 studied static words + 1 archived progress item
+    expect(payload.progressItems).toHaveLength(6);
+    expect(payload.progressItems.map((p) => p.id).sort()).toEqual([
+      'archived-reading-word',
+      'static-word-0',
+      'static-word-1',
+      'static-word-2',
+      'static-word-250',
+      'static-word-251',
+    ]);
+    // Untouched static dictionary bodies MUST NOT appear
+    expect(serialized).not.toContain('staticword400');
+    expect(serialized).not.toContain('Long static dictionary example sentence number 300');
+
+    // Only custom/admin word in customWords (NOT the 5 studied builtin words!)
+    expect(payload.customWords.map((w) => w.id)).toEqual(['my-custom-word']);
+
+    // wordbookFallbackWords includes optional pack wordbook item only (not ielts-core)
+    expect(payload.wordbookFallbackWords.map((w) => w.id)).toEqual(['static-word-250']);
+    expect(payload.wordbookFallbackWords[0].derivatives).toEqual([]);
+    expect(payload.wordbookFallbackWords[0].collocations.length).toBeLessThanOrEqual(2);
+    expect(payload.wordbookFallbackWords[0].examples.length).toBeLessThanOrEqual(1);
+
+    // installedPacks excludes 'uninstalled'
+    expect(payload.installedPacks.map((p) => p.packId).sort()).toEqual([
+      'ielts-core',
+      'ielts-listening-scenarios',
+    ]);
+
+    // aiCache includes only origin === 'ai' or isLocked === true
+    expect(payload.aiCache.map((c) => c.id).sort()).toEqual(['curated-locked', 'user-ai']);
+
+    // Payload stays tiny despite 420+ static words
+    expect(new TextEncoder().encode(serialized).byteLength).toBeLessThan(12_000);
+  });
+
+  it('includes learned AND isUserEdited builtin/optional words in customWords during Gist v3 export', async () => {
+    await testDb.words.put(
+      makeWord({
+        id: 'edited-studied-core',
+        word: 'editedstudiedcore',
+        packId: 'ielts-core',
+        source: 'builtin',
+        publishedBy: 'builtin',
+        learnedInChapter: true,
+        isUserEdited: true,
+        posMeanings: [{ pos: 'vt.', meaning: '已学后手动修订的释义' }],
+        updatedAt: '2026-12-30T00:00:00.000Z',
+      }),
+    );
+    const payload = await buildGistSyncBackupV3({ database: testDb });
+    expect(payload.customWords.some((w) => w.id === 'edited-studied-core')).toBe(true);
+    expect(payload.progressItems.some((p) => p.id === 'edited-studied-core')).toBe(true);
+  });
+
+  it('v3 pull restores progress, customWords, wordbookFallbackWords, archives uninstalled optional pack progress, and marks missing packs as missing_from_sync', async () => {
+    // Seed local DB with 1 core word (newer than remote) + 1 core word (older than remote)
+    // + 1 already-installed optional pack (`ielts-writing-speaking`)
+    await testDb.words.bulkPut([
+      makeWord({
+        id: 'core-newer',
+        word: 'corenewer',
+        packId: 'ielts-core',
+        source: 'builtin',
+        publishedBy: 'builtin',
+        bookStatus: 'known',
+        inWordbook: true,
+        learnedInChapter: false,
+        updatedAt: '2026-06-10T10:00:00.000Z',
+        posMeanings: [{ pos: 'n.', meaning: '本地完整释义保留' }],
+      }),
+      makeWord({
+        id: 'core-older',
+        word: 'coreolder',
+        packId: 'ielts-core',
+        source: 'builtin',
+        publishedBy: 'builtin',
+        bookStatus: 'new',
+        inWordbook: false,
+        learnedInChapter: false,
+        updatedAt: '2026-05-01T00:00:00.000Z',
+        posMeanings: [{ pos: 'vt.', meaning: '本地完整静态释义必须保留' }],
+      }),
+      makeWord({
+        id: 'writing-full',
+        word: 'writingfull',
+        packId: 'ielts-writing-speaking',
+        source: 'builtin',
+        publishedBy: 'builtin',
+        bookStatus: 'new',
+        inWordbook: true,
+        updatedAt: '2026-05-01T00:00:00.000Z',
+        posMeanings: [{ pos: 'adj.', meaning: '本地已装完整词条不应被回退快照覆盖' }],
+      }),
+    ]);
+
+    const installedWriting: InstalledPackRecord = {
+      packId: 'ielts-writing-speaking',
+      version: '1.0.0',
+      status: 'installed',
+      installedAt: '2026-05-01T00:00:00.000Z',
+      updatedAt: '2026-05-01T00:00:00.000Z',
+      installedShards: ['w01'],
+      totalShards: 5,
+      loadedWords: 1500,
+      totalWords: 1500,
+    };
+    await testDb.installedPacks.put(installedWriting);
+
+    const remoteV3: GistSyncBackupV3 = {
+      schemaVersion: 3,
+      app: 'OpenDict',
+      exportedAt: '2026-06-11T00:00:00.000Z',
+      includesApiKey: false,
+      installedPacks: [
+        {
+          packId: 'ielts-core',
+          version: '1.0.0',
+          status: 'installed',
+          installedAt: '2026-05-01T00:00:00.000Z',
+          updatedAt: '2026-05-01T00:00:00.000Z',
+          installedShards: ['c01'],
+          totalShards: 12,
+          loadedWords: 4000,
+          totalWords: 4000,
+        },
+        {
+          packId: 'ielts-listening-scenarios',
+          version: '1.2.0',
+          status: 'installed',
+          installedAt: '2026-06-05T00:00:00.000Z',
+          updatedAt: '2026-06-05T00:00:00.000Z',
+          installedShards: ['l01', 'l02', 'l03', 'l04'],
+          totalShards: 4,
+          loadedWords: 1200,
+          totalWords: 1200,
+        },
+        {
+          packId: 'ielts-writing-speaking',
+          version: '1.0.0',
+          status: 'installed',
+          installedAt: '2026-05-01T00:00:00.000Z',
+          updatedAt: '2026-06-05T00:00:00.000Z',
+          installedShards: ['w01'],
+          totalShards: 5,
+          loadedWords: 1500,
+          totalWords: 1500,
+        },
+      ],
+      progressItems: [
+        {
+          id: 'core-newer',
+          packId: 'ielts-core',
+          learnedInChapter: true,
+          inWordbook: false,
+          bookStatus: 'forgot',
+          srs: { reps: 1, intervalDays: 1, easeFactor: 2.5, dueDate: '2026-05-10', lapses: 1 },
+          updatedAt: '2026-05-09T00:00:00.000Z',
+        },
+        {
+          id: 'core-older',
+          packId: 'ielts-core',
+          learnedInChapter: true,
+          inWordbook: true,
+          bookStatus: 'fuzzy',
+          srs: { reps: 2, intervalDays: 3, easeFactor: 2.4, dueDate: '2026-06-15', lapses: 0 },
+          notes: '来自 Mac 的备注',
+          updatedAt: '2026-06-09T00:00:00.000Z',
+        },
+        {
+          id: 'listen-uninstalled-word',
+          packId: 'ielts-listening-scenarios',
+          learnedInChapter: true,
+          inWordbook: false,
+          bookStatus: 'known',
+          srs: { reps: 4, intervalDays: 14, easeFactor: 2.6, dueDate: '2026-06-25', lapses: 0 },
+          notes: '听力常考拼写',
+          updatedAt: '2026-06-08T00:00:00.000Z',
+        },
+      ],
+      customWords: [
+        makeWord({
+          id: 'remote-custom-1',
+          word: 'serendipity',
+          packId: 'custom',
+          source: 'manual',
+          publishedBy: 'admin_manual',
+          updatedAt: '2026-06-07T00:00:00.000Z',
+        }),
+      ],
+      wordbookFallbackWords: [
+        makeWord({
+          id: 'listen-wordbook-fallback',
+          word: 'accommodation',
+          packId: 'ielts-listening-scenarios',
+          source: 'builtin',
+          publishedBy: 'builtin',
+          inWordbook: true,
+          bookStatus: 'forgot',
+          updatedAt: '2026-06-06T00:00:00.000Z',
+        }),
+        makeWord({
+          id: 'writing-full',
+          word: 'writingfull',
+          packId: 'ielts-writing-speaking',
+          source: 'builtin',
+          publishedBy: 'builtin',
+          inWordbook: true,
+          bookStatus: 'fuzzy',
+          posMeanings: [{ pos: 'adj.', meaning: '精简快照' }],
+          updatedAt: '2026-06-06T00:00:00.000Z',
+        }),
+      ],
+      aiCache: [],
+      checkPlans: [],
+      quizSessions: [],
+      draftWords: [],
+      settings: await getSettings(testDb),
+    };
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      makeJsonResponse({
+        id: 'v3-gist-1',
+        files: {
+          [GIST_SYNC_FILENAME]: {
+            filename: GIST_SYNC_FILENAME,
+            truncated: false,
+            content: JSON.stringify(remoteV3),
+          },
+        },
+      }),
+    );
+
+    const pullRes = await pullSyncFromGist({ ...BASE_SYNC_CONFIG, gistId: 'v3-gist-1' }, testDb);
+    expect(pullRes.foundRemote).toBe(true);
+    expect(pullRes.mergedWords).toBe(6);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // NEVER auto-downloads packs!
+
+    // Newer local word keeps local bookStatus/inWordbook, OR-merges learnedInChapter
+    const coreNewer = (await testDb.words.get('core-newer'))!;
+    expect(coreNewer.bookStatus).toBe('known');
+    expect(coreNewer.inWordbook).toBe(true);
+    expect(coreNewer.learnedInChapter).toBe(true);
+    expect(coreNewer.posMeanings[0].meaning).toBe('本地完整释义保留');
+
+    // Older local word adopts remote progress while preserving full local dictionary content
+    const coreOlder = (await testDb.words.get('core-older'))!;
+    expect(coreOlder.bookStatus).toBe('fuzzy');
+    expect(coreOlder.inWordbook).toBe(true);
+    expect(coreOlder.learnedInChapter).toBe(true);
+    expect(coreOlder.notes).toBe('来自 Mac 的备注');
+    expect(coreOlder.posMeanings[0].meaning).toBe('本地完整静态释义必须保留');
+
+    // Custom word & wordbook fallback word are immediately usable offline
+    expect(await testDb.words.get('remote-custom-1')).toBeDefined();
+    const fallbackWord = (await testDb.words.get('listen-wordbook-fallback'))!;
+    expect(fallbackWord.inWordbook).toBe(true);
+    expect(fallbackWord.bookStatus).toBe('forgot');
+
+    // Existing full optional pack word keeps its full definition even when fallback snapshot is newer
+    const writingFull = (await testDb.words.get('writing-full'))!;
+    expect(writingFull.bookStatus).toBe('fuzzy');
+    expect(writingFull.posMeanings[0].meaning).toBe('本地已装完整词条不应被回退快照覆盖');
+
+    // Uninstalled optional pack word progress is archived for later restore
+    const archived = await testDb.archivedProgress.get('listen-uninstalled-word');
+    expect(archived).toBeDefined();
+    expect(archived?.packId).toBe('ielts-listening-scenarios');
+    expect(archived?.bookStatus).toBe('known');
+    expect(archived?.notes).toBe('听力常考拼写');
+    expect(await testDb.words.get('listen-uninstalled-word')).toBeUndefined();
+
+    // Missing optional pack is marked `missing_from_sync`, existing installed pack stays `installed`, core untouched
+    const listeningPack = await testDb.installedPacks.get('ielts-listening-scenarios');
+    expect(listeningPack).toMatchObject({
+      packId: 'ielts-listening-scenarios',
+      status: 'missing_from_sync',
+      version: '1.2.0',
+      installedShards: [],
+      loadedWords: 0,
+      totalWords: 1200,
+    });
+    const writingPack = await testDb.installedPacks.get('ielts-writing-speaking');
+    expect(writingPack?.status).toBe('installed');
+    expect(await testDb.installedPacks.get('ielts-core')).toBeUndefined();
+
+    // Re-exporting from this fresh device MUST preserve `missing_from_sync` and `archivedProgress`
+    const reExport = await buildGistSyncBackupV3({ database: testDb });
+    expect(reExport.installedPacks.find((p) => p.packId === 'ielts-listening-scenarios')?.status).toBe(
+      'missing_from_sync',
+    );
+    expect(reExport.progressItems.find((p) => p.id === 'listen-uninstalled-word')?.bookStatus).toBe(
+      'known',
+    );
+  });
+
+  it('keeps legacy schemaVersion 2 backup pull fully compatible', async () => {
+    const legacyV2: ExportBackupPayload = {
+      schemaVersion: 2,
+      app: 'OpenDict',
+      exportedAt: '2026-04-01T00:00:00.000Z',
+      includesApiKey: false,
+      words: [
+        makeWord({
+          id: 'legacy-word',
+          word: 'legacyword',
+          bookStatus: 'known',
+          learnedInChapter: true,
+          updatedAt: '2026-04-01T00:00:00.000Z',
+        }),
+      ],
+      aiCache: [],
+      quizSessions: [],
+      checkPlans: [],
+      draftWords: [],
+      settings: await getSettings(testDb),
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      makeJsonResponse({
+        id: 'legacy-v2-gist',
+        files: {
+          [GIST_SYNC_FILENAME]: {
+            filename: GIST_SYNC_FILENAME,
+            truncated: false,
+            content: JSON.stringify(legacyV2),
+          },
+        },
+      }),
+    );
+
+    const res = await pullSyncFromGist({ ...BASE_SYNC_CONFIG, gistId: 'legacy-v2-gist' }, testDb);
+    expect(res.foundRemote).toBe(true);
+    expect(res.mergedWords).toBe(1);
+    expect((await testDb.words.get('legacy-word'))?.bookStatus).toBe('known');
   });
 });

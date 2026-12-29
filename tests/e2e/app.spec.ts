@@ -80,6 +80,36 @@ async function bootApp(page: Page): Promise<void> {
   await expect(page.getByTestId('study-card')).toBeVisible();
 }
 
+async function waitForCoreHydrated(
+  page: Page,
+  minChapters = 200,
+  minWords = 4000,
+): Promise<void> {
+  // Wait for background ielts-core shard hydration (>= 200 chapters / >= 4,000 words)
+  // to finish so counts & chapter directories are deterministic even after adding custom words.
+  await expect
+    .poll(
+      async () => {
+        const text = await page.getByTestId('chapters-seg-directory').innerText();
+        const match = text.match(/(\d+)/);
+        return match ? Number(match[1]) : 0;
+      },
+      { timeout: 20_000, message: `Expected chapters-seg-directory >= ${minChapters}` },
+    )
+    .toBeGreaterThanOrEqual(minChapters);
+
+  await expect
+    .poll(
+      async () => {
+        const text = await page.getByTestId('chapters-seg-words').innerText();
+        const match = text.match(/(\d+)/);
+        return match ? Number(match[1]) : 0;
+      },
+      { timeout: 20_000, message: `Expected chapters-seg-words >= ${minWords}` },
+    )
+    .toBeGreaterThanOrEqual(minWords);
+}
+
 async function openSettingsSection(
   page: Page,
   section: 'ai' | 'cloud' | 'data' | 'dev',
@@ -108,7 +138,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     assertZeroErrors(tracker);
   });
 
-  test('1. cold start: 5 chapters / 100 built-in words, 5 bottom tabs >=44px tap targets, zero horizontal overflow', async ({
+  test('1. cold start: Scheme A chapters directory (no horizontal strip), 200 chapters / 4,000 words hydrated, 5 bottom tabs >=44px tap targets, zero horizontal overflow', async ({
     page,
   }, testInfo) => {
     await bootApp(page);
@@ -135,11 +165,18 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await page.getByTestId('nav-tab-chapters').click();
     await expect(page.getByTestId('nav-tab-chapters')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('chapters-page')).toBeVisible();
-    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 100 词');
+    // Scheme A permanently removed the horizontal-scrolling chapter card strip
+    await expect(page.getByTestId('chapter-cards-strip')).toHaveCount(0);
+    await expect(page.getByTestId('chapters-seg-directory')).toHaveAttribute('aria-pressed', 'true');
+    await waitForCoreHydrated(page);
     for (let ch = 1; ch <= 5; ch += 1) {
-      await expect(page.getByTestId(`chapter-card-${ch}`)).toBeVisible();
+      await expect(page.getByTestId(`chapter-row-${ch}`)).toBeVisible();
     }
-    await assertNoHorizontalOverflow(page, 'chapters');
+    await assertNoHorizontalOverflow(page, 'chapters-directory');
+
+    await page.getByTestId('chapters-seg-words').click();
+    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 4000 词');
+    await assertNoHorizontalOverflow(page, 'chapters-words');
 
     await page.getByTestId('nav-tab-wordbook').click();
     await expect(page.getByTestId('nav-tab-wordbook')).toHaveAttribute('aria-current', 'page');
@@ -254,10 +291,10 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('today-progress-strip')).toContainText('已学 3 / 20');
     await expect(page.getByTestId('today-progress-strip')).toContainText('生词本 3');
 
-    // Chapters progress card also persists Ch.1 3/20
+    // Chapters progress row also persists Ch.1 3/20
     await page.getByTestId('nav-tab-chapters').click();
-    await expect(page.getByTestId('chapter-card-1')).toContainText('已学 3/20');
-    await expect(page.getByTestId('chapter-card-1')).toContainText('学习中');
+    await expect(page.getByTestId('chapter-row-1')).toContainText('已学 3/20');
+    await expect(page.getByTestId('chapter-row-1')).toContainText('学习中');
 
     // Stage B: Switch to Wordbook -> verify all 3 words listed as untagged initially
     await page.getByTestId('nav-tab-wordbook').click();
@@ -329,12 +366,17 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
   }) => {
     await bootApp(page);
     await page.getByTestId('nav-tab-chapters').click();
-    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 100 词');
+    await waitForCoreHydrated(page);
+    await expect(page.getByTestId('chapter-cards-strip')).toHaveCount(0);
 
-    // Verify 20-word chapters
+    // Verify 20-word chapters in Scheme A vertical directory
     for (let ch = 1; ch <= 5; ch += 1) {
-      await expect(page.getByTestId(`chapter-card-${ch}`)).toContainText('/20');
+      await expect(page.getByTestId(`chapter-row-${ch}`)).toContainText('/20');
     }
+
+    // Switch to All Words segment for frequency, POS, and topic filters
+    await page.getByTestId('chapters-seg-words').click();
+    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 4000 词');
 
     const getResultCount = async (): Promise<number> => {
       const text = await page.getByTestId('chapters-result-count').innerText();
@@ -342,29 +384,32 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       return match ? Number(match[1]) : -1;
     };
 
+    const totalCount = await getResultCount();
+    expect(totalCount).toBe(4000);
+
     // Frequency filters: High / Medium / Low
     await page.getByTestId('filter-freq-high').click();
     const highCount = await getResultCount();
     expect(highCount).toBeGreaterThan(0);
-    expect(highCount).toBeLessThan(100);
+    expect(highCount).toBeLessThan(totalCount);
     await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('高频');
 
     await page.getByTestId('filter-freq-medium').click();
     const mediumCount = await getResultCount();
     expect(mediumCount).toBeGreaterThan(0);
-    expect(mediumCount).toBeLessThan(100);
+    expect(mediumCount).toBeLessThan(totalCount);
     await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('中频');
 
     await page.getByTestId('filter-freq-low').click();
     const lowCount = await getResultCount();
     expect(lowCount).toBeGreaterThan(0);
-    expect(lowCount).toBeLessThan(100);
+    expect(lowCount).toBeLessThan(totalCount);
     await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('低频');
-    expect(highCount + mediumCount + lowCount).toBe(100);
+    expect(highCount + mediumCount + lowCount).toBe(totalCount);
 
     // Reset frequency back to all
     await page.getByTestId('filter-freq-all').click();
-    expect(await getResultCount()).toBe(100);
+    expect(await getResultCount()).toBe(totalCount);
 
     // POS & Topic filters sit inside the collapsible drawer toggled by btn-toggle-filters
     await expect(page.getByTestId('chapters-filter-drawer')).toHaveCount(0);
@@ -375,13 +420,13 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await page.getByTestId('pos-filter-vt').click();
     const vtCount = await getResultCount();
     expect(vtCount).toBeGreaterThan(0);
-    expect(vtCount).toBeLessThan(100);
+    expect(vtCount).toBeLessThan(totalCount);
     await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('vt.');
 
     await page.getByTestId('pos-filter-vi').click();
     const viCount = await getResultCount();
     expect(viCount).toBeGreaterThan(0);
-    expect(viCount).toBeLessThan(100);
+    expect(viCount).toBeLessThan(totalCount);
     await expect(page.locator('[data-testid^="word-row-"]').first()).toContainText('vi.');
 
     // Combine High-Freq + Topic (environment)
@@ -656,9 +701,13 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       .fill('雅思阅读与写作 8+ 高分形容词，形容洞察深刻。');
 
     await editor.getByTestId('btn-admin-publish').click();
-    await expect(page.getByTestId('admin-publish-toast')).toBeVisible();
-    await expect(page.getByTestId('admin-publish-toast')).toContainText('已发布「perspicacious」');
-    await expect(page.getByTestId('admin-publish-toast')).toContainText('第 6 章');
+    const publishToast = page.getByTestId('admin-publish-toast');
+    await expect(publishToast).toBeVisible();
+    await expect(publishToast).toContainText('已发布「perspicacious」');
+    const toastText = await publishToast.innerText();
+    const publishedChapterMatch = toastText.match(/第\s*(\d+)\s*章/);
+    expect(publishedChapterMatch, `Expected chapter number in toast: ${toastText}`).not.toBeNull();
+    const publishedChapter = publishedChapterMatch![1];
     await assertNoHorizontalOverflow(page, 'admin-after-publish');
 
     // Existing-word overwrite confirmation: attempting to publish an existing word surfaces confirmation banner
@@ -678,10 +727,16 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await page.getByTestId('btn-cancel-overwrite-publish').click();
     await expect(overwriteBanner).toBeHidden();
 
-    // Verify published word appears cleanly in Chapters lexicon & detail sheet with 9 attributes
+    // Verify published word appears cleanly in custom pack & detail sheet with 9 attributes, while ielts-core stays exact 4000 words
     await page.getByTestId('nav-tab-chapters').click();
-    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 101 词');
-    await expect(page.getByTestId('chapter-card-6')).toBeVisible();
+    await waitForCoreHydrated(page);
+    await page.getByTestId('chapters-seg-words').click();
+    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 4000 词');
+
+    // Switch to custom pack via pack-switcher dropdown
+    await page.getByTestId('pack-switcher-btn').click();
+    await page.getByTestId('pack-option-custom').click();
+    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 1 词');
     await page.getByTestId('chapters-search-input').fill('perspicacious');
     await expect(page.getByTestId('word-row-perspicacious')).toBeVisible();
     await page.getByTestId('word-row-perspicacious').click();
@@ -723,24 +778,33 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByText('AI 配置已保存至本地 IndexedDB')).toBeVisible();
 
     // Upload examples/ielts-sample.csv via hidden file input
+    await page.getByTestId('nav-tab-chapters').click();
+    await waitForCoreHydrated(page);
+    await page.getByTestId('nav-tab-settings').click();
     await openSettingsSection(page, 'data');
     await page.getByTestId('import-file-input').setInputFiles(SAMPLE_CSV_PATH);
 
-    // Dry-run preview renders (8 rows: 7 new + 1 duplicate 'allocate')
+    // Dry-run preview renders: all 8 sample CSV rows already exist in the hydrated 4,000-word ielts-core pack (+0 / 8 合并)
     const previewPanel = page.getByTestId('import-preview-panel');
     await expect(previewPanel).toBeVisible();
     await expect(previewPanel).toContainText('导入预检结果（CSV）');
-    await expect(previewPanel).toContainText('+7');
-    await expect(previewPanel).toContainText('1 合并');
+    await expect(previewPanel).toContainText('+0');
+    await expect(previewPanel).toContainText('8 合并');
 
-    // Confirm import and verify word count increases from 100 -> 107
+    // Confirm import and verify deduped merge preserves exact word count (no duplicates created)
     await page.getByTestId('btn-confirm-import').click();
-    await expect(page.getByTestId('import-success-banner')).toBeVisible();
-    await expect(page.getByTestId('import-success-banner')).toContainText('新增 7 词');
+    const successBanner = page.getByTestId('import-success-banner');
+    await expect(successBanner).toBeVisible();
+    const successText = await successBanner.innerText();
+    const addedMatch = successText.match(/新增\s*(\d+)\s*词/);
+    expect(addedMatch, `Expected added word count in banner: ${successText}`).not.toBeNull();
+    expect(Number(addedMatch![1])).toBe(0);
+    const expectedTotalWords = 4000 + Number(addedMatch![1]);
 
-    // Verify Chapters tab reflects 107 total words
+    // Verify Chapters tab reflects exact hydrated + imported total words
     await page.getByTestId('nav-tab-chapters').click();
-    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 107 词');
+    await page.getByTestId('chapters-seg-words').click();
+    await expect(page.getByTestId('chapters-result-count')).toHaveText(`共 ${expectedTotalWords} 词`);
 
     // Return to Settings and verify JSON export strips apiKey by default
     await page.getByTestId('nav-tab-settings').click();
@@ -767,7 +831,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     expect(backup.app).toBe('OpenDict');
     expect(backup.includesApiKey).toBe(false);
     expect(backup.settings.ai.apiKey).toBe('');
-    expect(backup.words.length).toBe(107);
+    expect(backup.words.length).toBe(expectedTotalWords);
   });
 
   test('6b. negative path: invalid AI endpoint shows honest inline ai-error-banner preserving existing curated cache', async ({
@@ -844,6 +908,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     // Confirm persistence in Chapters & Wordbook views
     await page.getByTestId('nav-tab-chapters').click();
+    await page.getByTestId('chapters-seg-words').click();
     await expect(page.getByTestId(`word-row-${firstWord.toLowerCase()}`)).toContainText('生词本');
 
     await page.getByTestId('nav-tab-wordbook').click();
@@ -1126,15 +1191,28 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
             dummyGistToken,
           );
           const parsedBackup = JSON.parse(syncContent) as {
+            schemaVersion: number;
             includesApiKey: boolean;
+            words?: unknown[];
+            progressItems: unknown[];
+            customWords: unknown[];
+            wordbookFallbackWords: unknown[];
+            installedPacks: unknown[];
             settings: {
               ai: { apiKey: string; fallback?: { apiKey: string } };
               cloudSync: { token: string };
             };
           };
+          expect(parsedBackup.schemaVersion).toBe(3);
           expect(parsedBackup.includesApiKey).toBe(false);
           expect(parsedBackup.settings.ai.apiKey).toBe('');
           expect(parsedBackup.settings.cloudSync.token).toBe('');
+          expect(parsedBackup.words, 'Gist v3 slim sync must NOT upload static words array').toBeUndefined();
+          expect(Array.isArray(parsedBackup.progressItems)).toBe(true);
+          expect(parsedBackup.progressItems.length).toBeGreaterThanOrEqual(1);
+          expect(Array.isArray(parsedBackup.customWords)).toBe(true);
+          expect(Array.isArray(parsedBackup.wordbookFallbackWords)).toBe(true);
+          expect(Array.isArray(parsedBackup.installedPacks)).toBe(true);
 
           storedGistContent = syncContent;
           await route.fulfill({
@@ -1634,7 +1712,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     // Verify update card renders current version
     await expect(page.getByTestId('app-update-card')).toBeVisible();
-    await expect(page.getByTestId('app-current-version')).toContainText('v1.1.1');
+    await expect(page.getByTestId('app-current-version')).toContainText('v1.2.0');
 
     // Positive path: GitHub Releases reports newer v9.9.0 with Android APK asset
     await page.route('https://api.github.com/repos/pengzuhao/openDict/releases/latest', (route) =>
@@ -1661,7 +1739,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     await page.getByTestId('btn-check-update').click();
     await expect(page.getByTestId('app-update-available')).toBeVisible();
-    await expect(page.getByTestId('app-update-available')).toContainText('v1.1.1 → v9.9.0');
+    await expect(page.getByTestId('app-update-available')).toContainText('v1.2.0 → v9.9.0');
     const downloadLink = page.getByTestId('link-download-update');
     await expect(downloadLink).toBeVisible();
     await expect(downloadLink).toHaveAttribute(
@@ -1703,5 +1781,172 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('invite-unlock-modal')).toBeVisible();
     await page.getByTestId('btn-dismiss-invite').click();
     await assertNoHorizontalOverflow(page, 'settings-import-invite');
+  });
+
+  test('14. Scheme A 200-chapter scale: exam-skill pills filter cleanly & jump to Ch.80 with zero overflow', async ({
+    page,
+  }) => {
+    await bootApp(page);
+    await page.getByTestId('nav-tab-chapters').click();
+    await waitForCoreHydrated(page);
+
+    // Horizontal card strip must stay completely gone
+    await expect(page.getByTestId('chapter-cards-strip')).toHaveCount(0);
+    await expect(page.getByTestId('chapters-directory-panel')).toBeVisible();
+    await expect(page.getByTestId('chapters-directory-count')).toContainText('200');
+    await assertNoHorizontalOverflow(page, 'scheme-a-200-chapters');
+
+    // First 20-chapter bucket is expanded by default with >= 6 visible chapters on screen
+    await expect(page.getByTestId('chapter-bucket-1-20')).toBeVisible();
+    for (let ch = 1; ch <= 6; ch += 1) {
+      await expect(page.getByTestId(`chapter-row-${ch}`)).toBeVisible();
+    }
+
+    // Verify all 5 single-row exam-skill filter pills fit >=40px height without clipping/overflow
+    const skillIds = [
+      'skill-filter-all',
+      'skill-filter-listening',
+      'skill-filter-reading',
+      'skill-filter-writing',
+      'skill-filter-speaking',
+    ] as const;
+    for (const id of skillIds) {
+      const pill = page.getByTestId(id);
+      await expect(pill).toBeVisible();
+      const box = await pill.boundingBox();
+      expect(box, `Missing boundingBox for ${id}`).not.toBeNull();
+      expect(box!.height, `${id} height should be >= 40px`).toBeGreaterThanOrEqual(40);
+    }
+
+    const parseDirCount = async (): Promise<number> => {
+      const text = await page.getByTestId('chapters-directory-count').innerText();
+      const match = text.match(/(\d+)/);
+      return match ? Number(match[1]) : -1;
+    };
+
+    for (const skill of ['listening', 'reading', 'writing', 'speaking'] as const) {
+      await page.getByTestId(`skill-filter-${skill}`).click();
+      await expect(page.getByTestId(`skill-filter-${skill}`)).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const count = await parseDirCount();
+      expect(count, `Skill filter "${skill}" should return >0 chapters`).toBeGreaterThan(0);
+      expect(count, `Skill filter "${skill}" should filter <200 chapters`).toBeLessThan(200);
+      await assertNoHorizontalOverflow(page, `scheme-a-skill-${skill}`);
+    }
+
+    // Reset to all & jump directly to Ch.80
+    await page.getByTestId('skill-filter-all').click();
+    expect(await parseDirCount()).toBe(200);
+
+    await page.getByTestId('chapter-jump-input').fill('80');
+    await page.getByTestId('btn-chapter-jump').click();
+    await expect(page.getByTestId('chapter-bucket-61-80')).toBeVisible();
+    await expect(page.getByTestId('chapter-row-80')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'scheme-a-jump-ch80');
+
+    // Sequential jump 80 -> 195 + invalid jump 999 feedback
+    await page.getByTestId('chapter-jump-input').fill('195');
+    await page.getByTestId('btn-chapter-jump').click();
+    await expect(page.getByTestId('chapter-row-195')).toBeVisible();
+    await page.getByTestId('chapter-jump-input').fill('999');
+    await page.getByTestId('btn-chapter-jump').click();
+    await expect(page.getByTestId('chapter-jump-error')).toContainText('1–200');
+
+    // Switch to All Words segment: 4,000 words with batched rendering
+    await page.getByTestId('chapters-seg-words').click();
+    await expect(page.getByTestId('chapters-result-count')).toHaveText('共 4000 词');
+    await expect(page.getByTestId('btn-load-more-words')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'scheme-a-words-4000');
+  });
+
+  test('15. Pack Manager Drawer: failed download shows Chinese error & retry; install -> study & wordbook -> uninstall keeps wordbook -> reinstall restores progress', async ({
+    page,
+  }) => {
+    const optionalPackId = 'ielts-listening-scenarios';
+    const optionalPackPattern = `**/data/packs/${optionalPackId}/**`;
+
+    await bootApp(page);
+    await page.getByTestId('nav-tab-chapters').click();
+    await waitForCoreHydrated(page);
+
+    // Open Pack Manager Drawer
+    await page.getByTestId('btn-open-pack-manager').click();
+    const drawer = page.getByTestId('pack-manager-drawer');
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByTestId('pack-card-ielts-core')).toContainText('内置核心 · 不可卸载');
+    await expect(drawer.getByTestId('btn-uninstall-pack-ielts-core')).toHaveCount(0);
+    await assertNoHorizontalOverflow(page, 'pack-manager-open');
+
+    // Negative path: fail optional pack shard requests -> explicit Chinese error & 一键重试 button
+    tracker.allowNetworkErrorUrls.push(
+      new URL(`/data/packs/${optionalPackId}/`, page.url()).href,
+    );
+    await page.route(optionalPackPattern, (route) =>
+      route.fulfill({ status: 500, contentType: 'text/plain', body: 'mock failure' }),
+    );
+
+    const optCard = drawer.getByTestId(`pack-card-${optionalPackId}`);
+    await expect(optCard).toBeVisible();
+    const downloadBtn = drawer.getByTestId(`btn-download-pack-${optionalPackId}`);
+    await downloadBtn.click();
+
+    const errorAlert = optCard.getByRole('alert');
+    await expect(errorAlert).toBeVisible({ timeout: 10_000 });
+    expect(await errorAlert.innerText()).toMatch(/[\u4e00-\u9fa5]/);
+    await expect(downloadBtn).toContainText('一键重试');
+
+    // Positive path: restore network route -> click 一键重试 -> pack installs cleanly
+    await page.unroute(optionalPackPattern);
+    await downloadBtn.click();
+
+    await expect(optCard).toContainText('已安装', { timeout: 20_000 });
+    await expect(drawer.getByTestId(`btn-use-pack-${optionalPackId}`)).toBeVisible();
+    await expect(drawer.getByTestId(`btn-uninstall-pack-${optionalPackId}`)).toBeVisible();
+
+    // Switch active pack to ielts-listening-scenarios
+    await drawer.getByTestId(`btn-use-pack-${optionalPackId}`).click();
+    await expect(drawer).toBeHidden();
+    await expect(page.getByTestId('pack-switcher-btn')).toContainText('听力专项');
+
+    // Learn word 1 (added to Wordbook -> kept inline on uninstall) and word 2 (NOT in Wordbook -> archived & restored on reinstall)
+    await page.getByTestId('btn-start-chapter-1').click();
+    await expect(page.getByTestId('today-study-page')).toBeVisible();
+    const listeningWord = (await page.getByTestId('study-headword').innerText()).trim();
+    expect(listeningWord.length).toBeGreaterThan(0);
+
+    await page.getByTestId('study-toggle-wordbook').click();
+    await expect(page.getByTestId('study-toggle-wordbook')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('study-mark-learned').click();
+    await expect(page.getByTestId('study-headword')).not.toHaveText(listeningWord);
+    await page.getByTestId('study-mark-learned').click();
+    await expect(page.getByTestId('today-progress-strip')).toContainText('已学 2 / 20');
+
+    // Uninstall optional pack with inline confirmation
+    await page.getByTestId('nav-tab-chapters').click();
+    await page.getByTestId('btn-open-pack-manager').click();
+    await expect(drawer).toBeVisible();
+    await drawer.getByTestId(`btn-uninstall-pack-${optionalPackId}`).click();
+    await expect(optCard).toContainText('生词本与已编辑词条永久保留，其余已学进度自动归档，重装后无损恢复');
+    await drawer.getByTestId(`btn-confirm-uninstall-${optionalPackId}`).click();
+    await expect(optCard).toContainText('已卸载', { timeout: 10_000 });
+    await drawer.getByTestId('btn-close-pack-manager').click();
+
+    // Wordbook item from uninstalled pack MUST remain visible offline
+    await page.getByTestId('nav-tab-wordbook').click();
+    await expect(page.getByTestId(`wordbook-item-${listeningWord.toLowerCase()}`)).toBeVisible();
+
+    // Reinstall optional pack -> verify BOTH kept wordbook progress & archived non-wordbook progress restored
+    await page.getByTestId('nav-tab-chapters').click();
+    await page.getByTestId('btn-open-pack-manager').click();
+    await expect(drawer).toBeVisible();
+    await drawer.getByTestId(`btn-download-pack-${optionalPackId}`).click();
+    await expect(optCard).toContainText('已安装', { timeout: 20_000 });
+    await drawer.getByTestId(`btn-use-pack-${optionalPackId}`).click();
+    await expect(drawer).toBeHidden();
+
+    await expect(page.getByTestId('pack-switcher-btn')).toContainText('听力专项');
+    await expect(page.getByTestId('chapter-row-1')).toContainText('已学 2/20');
   });
 });

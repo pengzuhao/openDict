@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -94,13 +95,54 @@ function strictCspPlugin(): Plugin {
   };
 }
 
+function swPrecachePlugin(): Plugin {
+  return {
+    name: 'opendict-sw-precache',
+    apply: 'build',
+    closeBundle() {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      const swPath = path.join(distDir, 'sw.js');
+      const assetsDir = path.join(distDir, 'assets');
+      if (!existsSync(swPath) || !existsSync(assetsDir)) return;
+
+      const assetFiles = readdirSync(assetsDir)
+        .filter((name) => /\.(js|css)$/.test(name))
+        .sort()
+        .map((name) => `./assets/${name}`);
+
+      const hash = createHash('sha256')
+        .update(`${APP_VERSION}:${assetFiles.join(',')}`)
+        .digest('hex')
+        .slice(0, 8);
+
+      let swContent = readFileSync(swPath, 'utf8');
+      swContent = swContent.replace(
+        /const CACHE_NAME = ['"][^'"]+['"];/,
+        `const CACHE_NAME = 'opendict-pwa-v7-${hash}';`,
+      );
+      swContent = swContent.replace(
+        /\/\*__PRECACHE_BUILD_ASSETS__\*\/\s*\[\]/,
+        JSON.stringify(assetFiles),
+      );
+      writeFileSync(swPath, swContent, 'utf8');
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __EMBEDDED_LOCAL_CONFIG__: JSON.stringify(EMBEDDED_LOCAL_CONFIG),
   },
-  plugins: [react(), tailwindcss(), publishPipelinePlugin(), localConfigPlugin(), strictCspPlugin()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    publishPipelinePlugin(),
+    localConfigPlugin(),
+    strictCspPlugin(),
+    swPrecachePlugin(),
+  ],
   server: {
     host: true,
     port: 5173,

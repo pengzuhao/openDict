@@ -4,6 +4,18 @@ All notable changes to OpenDict will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-29
+
+### Added
+- **Scheme A Vertical Chapter Directory & Exam-Skill Filtering (`ChaptersPage`)**: Replaces horizontal scrolling chapter cards with a dual-segment (`章节目录 | 全部词表`) vertical directory, 5-pill IELTS exam-skill filter (`全部 / 听力 / 阅读 / 写作 / 口语`), status filter, 20-chapter collapsible buckets, inline chapter drill-down, `直达章号` with validation feedback, and custom word switcher entry.
+- **4,000-Word IELTS Core + 4 On-Demand Specialty Packs (11,000 Unique Lemmas / 550 Chapters)**: Derived from MIT `skywind3000/ECDICT` with 100% UK IPA phonetics, pure headword lemma filtering (zero inflected plurals/participles), zero fabricated exam citations (`C15T2P3`), honest empty collocations/examples/derivatives, and SHA-256 verified shard downloads (`PackManagerDrawer`).
+- **Gist v3 Slim Sync & Lossless `OpenDictDB` v3 Upgrade**: Syncs only user progress, notes, custom/edited words, and minimal wordbook fallbacks (never static dictionary bodies or secrets) while seamlessly preserving v2 backup imports and `archivedProgress` across uninstall/reinstall.
+
+### Fixed
+- **First-Visit Offline Zero-White-Screen PWA (`public/sw.js` + `vite.config.ts`)**: Pre-caches hashed Vite `./assets/*` shell bundles at build time (strictly excluding `/data/packs/*`) and silently degrades offline manifest fetches when `ielts-core` is already hydrated locally (no raw `Failed to fetch` banner).
+- **Strict `packId` Isolation Across Edit, Uninstall, Import, Publish & Studio**: Adds independent `isUserEdited` flag decoupled from learning progress so edited words survive uninstall and Gist v3 sync; scopes `WordEditorModal` capacity checks, `StudioPage` / `StoryReaderPanel` / `CheckPlanPanel` / `DictationPanel` chapters, story cache keys, and Settings/Admin chapter counters by `(packId, chapter)`; routes new imported/published words into `packId: 'custom'`.
+- **UI & Honesty Polish**: Shows truthful collapsed-card copy for sharded words without curated collocations/examples, labels phonetic-less audio buttons clearly (`美音` / `英音`), fixes truncated dropdown chapter titles, eliminates duplicate `<input type="search">` clear buttons, scrolls to top on tab switch, fixes mobile touch target sizes, and hides desktop layout toggle on phones.
+
 ## [1.1.1] - 2026-12-29
 
 ### Fixed

@@ -215,7 +215,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
             className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
           >
             <FileText className="h-4 w-4 shrink-0" />
-            <span>{isParsing ? '正在预检...' : '预检解析（Dry-Run）'}</span>
+            <span>{isParsing ? '正在预检...' : '预检解析'}</span>
           </button>
           {(rawText || preview) && (
             <button

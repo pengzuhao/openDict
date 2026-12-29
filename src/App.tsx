@@ -3,12 +3,13 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ErrorInfo,
   type ReactNode,
 } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AlertTriangle, ArrowUpCircle, RotateCw, ShieldOff, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpCircle, Loader2, RotateCw, ShieldOff, X } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import { UnlockInviteModal } from './components/settings/EncryptedInviteModal';
 import {
@@ -27,6 +28,14 @@ import {
   isLocalConfigDevEnv,
   syncLocalConfigOnBoot,
 } from './core/localConfigSync';
+import {
+  DEFAULT_PACK_ID,
+  fetchPacksManifest,
+  hydrateCorePackBackground,
+  readCachedPacksManifest,
+  toFriendlyNetworkError,
+  type HydrateCorePackProgress,
+} from './core/packManager';
 import { isCapacitorNativePlatform } from './core/pwa';
 import {
   extractEncryptedHashPayload,
@@ -47,7 +56,16 @@ import { SettingsPage } from './pages/SettingsPage';
 import { StudioPage } from './pages/StudioPage';
 import { TodayStudyPage } from './pages/TodayStudyPage';
 import { WordbookPage } from './pages/WordbookPage';
-import type { AppSettings, AppTab, StoryMode, WordEntry } from './types';
+import type {
+  ActivePackScope,
+  AppSettings,
+  AppTab,
+  InstalledPackRecord,
+  PackId,
+  StoryMode,
+  VocabPacksManifest,
+  WordEntry,
+} from './types';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -134,17 +152,38 @@ function OpenDictApp() {
 
   const [activeTab, setActiveTab] = useState<AppTab>('today');
   const [studyChapter, setStudyChapter] = useState<number | null>(null);
+  const [studyPackId, setStudyPackId] = useState<PackId | 'custom' | null>(null);
   const [studioChapter, setStudioChapter] = useState<number | undefined>(1);
   const [studioSubTab, setStudioSubTab] = useState<'story' | 'plan' | undefined>('story');
   const [studioStoryMode, setStudioStoryMode] = useState<StoryMode | undefined>(
     'chapter_story',
   );
+  const [studioPackId, setStudioPackId] = useState<PackId | 'custom'>(DEFAULT_PACK_ID);
   const [pendingInvitePayload, setPendingInvitePayload] = useState<string | null>(null);
   const [inviteRevokedNotice, setInviteRevokedNotice] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckError, setUpdateCheckError] = useState<string | null>(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+
+  // Vocabulary pack manifest & background core hydration state (seeded from localStorage for offline titles)
+  const [packsManifest, setPacksManifest] = useState<VocabPacksManifest | null>(() =>
+    readCachedPacksManifest(),
+  );
+  const [manifestLoading, setManifestLoading] = useState(false);
+  const [manifestError, setManifestError] = useState<string | null>(null);
+  const [hydrateState, setHydrateState] = useState<'idle' | 'hydrating' | 'done' | 'error'>(
+    'idle',
+  );
+  const [hydrateProgress, setHydrateProgress] = useState<HydrateCorePackProgress | null>(
+    null,
+  );
+  const [hydrateError, setHydrateError] = useState<string | null>(null);
+  const [hydrateBannerDismissed, setHydrateBannerDismissed] = useState(false);
+  const hydrateAbortRef = useRef<AbortController | null>(null);
+
+  const activePackId: ActivePackScope = settings.activePackId ?? DEFAULT_PACK_ID;
+  const packBaseUrl = settings.packBaseUrl;
 
   const localRevokedIds = useMemo(
     () =>
@@ -316,10 +355,169 @@ function OpenDictApp() {
     [bootState],
   );
 
+  const installedPacksLive = useLiveQuery<InstalledPackRecord[]>(
+    async () => (bootState === 'ready' ? db.installedPacks.toArray() : []),
+    [bootState],
+  );
+
   const words = allWords ?? [];
+  const installedPacks = installedPacksLive ?? [];
+
+  const runPackManifestAndHydration = useCallback(
+    async (options?: { forceHydrateBanner?: boolean }) => {
+      hydrateAbortRef.current?.abort();
+      const controller = new AbortController();
+      hydrateAbortRef.current = controller;
+
+      setManifestLoading(true);
+      setManifestError(null);
+      if (options?.forceHydrateBanner) {
+        setHydrateBannerDismissed(false);
+        setHydrateError(null);
+      }
+
+      try {
+        const fetchedManifest = await fetchPacksManifest({
+          baseUrl: packBaseUrl,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setPacksManifest(fetchedManifest);
+        setManifestLoading(false);
+
+        const coreEntry = fetchedManifest.packs.find((p) => p.packId === DEFAULT_PACK_ID);
+        if (!coreEntry || coreEntry.shards.length === 0) return;
+
+        const existingCore = await db.installedPacks.get(DEFAULT_PACK_ID);
+        if (controller.signal.aborted) return;
+
+        const alreadyComplete =
+          existingCore &&
+          existingCore.status === 'installed' &&
+          existingCore.version === coreEntry.version &&
+          existingCore.installedShards.length >= coreEntry.shards.length;
+
+        if (alreadyComplete) {
+          setHydrateState('done');
+          setHydrateError(null);
+          return;
+        }
+
+        const totalWords =
+          coreEntry.shards.reduce((acc, s) => acc + (s.count || 0), 0) ||
+          coreEntry.uniqueNewWords;
+        setHydrateState('hydrating');
+        setHydrateError(null);
+        setHydrateProgress({
+          loadedShards: existingCore?.installedShards.length ?? 0,
+          totalShards: coreEntry.shards.length,
+          loadedWords: existingCore?.loadedWords ?? 0,
+          totalWords,
+        });
+
+        const result = await hydrateCorePackBackground({
+          manifest: fetchedManifest,
+          baseUrl: packBaseUrl,
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (!controller.signal.aborted) {
+              setHydrateProgress(progress);
+            }
+          },
+        });
+
+        if (controller.signal.aborted) return;
+        if (result.errors.length > 0 && result.loadedShards < result.totalShards) {
+          setHydrateState('error');
+          setHydrateError(
+            `核心词库后台补齐未完成（已保留前 5 章精校词条）：${result.errors[0]}`,
+          );
+        } else {
+          setHydrateState('done');
+          setHydrateError(null);
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        const msg = toFriendlyNetworkError(
+          err,
+          '当前处于离线状态，暂无法获取扩展词库列表；已下载词库仍可正常学习。',
+        );
+        setManifestLoading(false);
+        setManifestError(msg);
+        // Check if `ielts-core` is already hydrated locally — if so, degrade silently without flashing a red error banner
+        try {
+          const [existingCore, coreWordCount] = await Promise.all([
+            db.installedPacks.get(DEFAULT_PACK_ID),
+            db.words.where('packId').equals(DEFAULT_PACK_ID).count(),
+          ]);
+          const isOfflineComplete =
+            existingCore?.status === 'installed' || coreWordCount >= 3900;
+          if (isOfflineComplete) {
+            setHydrateState('done');
+            setHydrateError(null);
+            return;
+          }
+        } catch {
+          // Fall through to error banner if DB check itself fails
+        }
+        setHydrateState('error');
+        setHydrateError(msg);
+      }
+    },
+    [packBaseUrl],
+  );
+
+  // Trigger non-blocking manifest fetch + background core hydration once Ch.1–5 are ready
+  useEffect(() => {
+    if (bootState !== 'ready') return;
+    void runPackManifestAndHydration();
+    return () => {
+      hydrateAbortRef.current?.abort();
+    };
+  }, [bootState, runPackManifestAndHydration]);
+
+  const refreshManifestOnly = useCallback(async () => {
+    setManifestLoading(true);
+    setManifestError(null);
+    try {
+      const fetchedManifest = await fetchPacksManifest({ baseUrl: packBaseUrl });
+      setPacksManifest(fetchedManifest);
+    } catch (err) {
+      const msg = toFriendlyNetworkError(
+        err,
+        '当前处于离线状态，暂无法刷新扩展词库列表，请联网后重试。',
+      );
+      setManifestError(msg);
+    } finally {
+      setManifestLoading(false);
+    }
+  }, [packBaseUrl]);
+
+  const coreManifestEntry = useMemo(
+    () => packsManifest?.packs.find((p) => p.packId === DEFAULT_PACK_ID) ?? null,
+    [packsManifest],
+  );
+  const coreBuiltinCount = coreManifestEntry?.builtinIncludedWords ?? 100;
+  const coreDisplayTotal =
+    coreManifestEntry?.totalCoveredWords ??
+    (hydrateProgress ? hydrateProgress.totalWords + coreBuiltinCount : 4000);
+
+  const effectiveStudyPackId: PackId | 'custom' =
+    studyPackId ?? (activePackId !== 'all' ? activePackId : DEFAULT_PACK_ID);
+
+  const studyPackChapterMeta = useMemo(() => {
+    if (!packsManifest || effectiveStudyPackId === 'custom') return undefined;
+    return packsManifest.packs.find((p) => p.packId === effectiveStudyPackId)?.chapters;
+  }, [packsManifest, effectiveStudyPackId]);
 
   const { remainingInActiveChapter, wordbookPendingCount } = useMemo(() => {
-    const summaries = buildChapterSummaries(words);
+    const scopedForBadge = words.filter(
+      (w) => (w.packId ?? DEFAULT_PACK_ID) === effectiveStudyPackId,
+    );
+    const summaries = buildChapterSummaries(scopedForBadge, {
+      packId: effectiveStudyPackId === 'custom' ? undefined : effectiveStudyPackId,
+      chapterMeta: studyPackChapterMeta,
+    });
     const activeSummary =
       (studyChapter !== null
         ? summaries.find((c) => c.chapter === studyChapter)
@@ -339,27 +537,54 @@ function OpenDictApp() {
       remainingInActiveChapter: remaining,
       wordbookPendingCount: pendingWordbook,
     };
-  }, [words, studyChapter]);
+  }, [words, studyChapter, effectiveStudyPackId, studyPackChapterMeta]);
+
+  const handleChangeActivePack = useCallback(
+    (nextPackId: ActivePackScope) => {
+      void updateSettings({ activePackId: nextPackId });
+      setStudyPackId(null);
+      setStudyChapter(null);
+    },
+    [updateSettings],
+  );
 
   const handleOpenChapterStory = useCallback(
-    (chapter: number, mode: StoryMode = 'chapter_story') => {
+    (
+      chapter: number,
+      mode: StoryMode = 'chapter_story',
+      packId?: PackId | 'custom',
+    ) => {
+      const resolvedPack: PackId | 'custom' =
+        packId ?? (activePackId !== 'all' ? activePackId : DEFAULT_PACK_ID);
+      setStudioPackId(resolvedPack);
       setStudioChapter(chapter);
       setStudioStoryMode(mode);
       setStudioSubTab('story');
       setActiveTab('studio');
     },
-    [],
+    [activePackId],
   );
+
+  // Scroll to top when switching top-level tabs so page headers (e.g. AdminPublishPage) are never clipped under sticky header
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeTab]);
 
   const handleOpenCheckPlan = useCallback(() => {
     setStudioSubTab('plan');
     setActiveTab('studio');
   }, []);
 
-  const handleStartChapterStudy = useCallback((chapter: number) => {
-    setStudyChapter(chapter);
-    setActiveTab('today');
-  }, []);
+  const handleStartChapterStudy = useCallback(
+    (chapter: number, packId?: PackId | 'custom') => {
+      setStudyChapter(chapter);
+      setStudyPackId(
+        packId ?? (activePackId !== 'all' ? activePackId : DEFAULT_PACK_ID),
+      );
+      setActiveTab('today');
+    },
+    [activePackId],
+  );
 
   if (bootState === 'loading') {
     return <BootSkeleton />;
@@ -415,6 +640,84 @@ function OpenDictApp() {
       cloudSyncStatus={headerCloudSyncStatus}
       onTriggerCloudSync={() => void cloudSync.triggerManualSync()}
     >
+      {hydrateState === 'hydrating' && hydrateProgress && !hydrateBannerDismissed && (
+        <div
+          role="status"
+          data-testid="core-hydrate-banner"
+          className="mb-3 rounded-2xl border border-blue-200 bg-[var(--brand-soft)] px-3.5 py-2.5 text-xs text-[var(--brand-ink)] shadow-xs dark:border-blue-800/70"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              <span className="truncate font-semibold">
+                正在准备雅思核心词库{' '}
+                {Math.min(
+                  hydrateProgress.loadedWords + coreBuiltinCount,
+                  coreDisplayTotal,
+                ).toLocaleString()}{' '}
+                / {coreDisplayTotal.toLocaleString()} 词…
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHydrateBannerDismissed(true)}
+              aria-label="收起核心词库准备进度"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg opacity-75 hover:bg-[var(--bg-card)]/60 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-card)]/70">
+            <div
+              className="h-full rounded-full bg-[var(--brand-primary)] transition-all duration-300"
+              style={{
+                width: `${Math.min(
+                  100,
+                  Math.max(
+                    5,
+                    Math.round(
+                      (hydrateProgress.loadedShards /
+                        Math.max(1, hydrateProgress.totalShards)) *
+                        100,
+                    ),
+                  ),
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {hydrateState === 'error' && hydrateError && (
+        <div
+          role="alert"
+          data-testid="core-hydrate-error-banner"
+          className="mb-3 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 shadow-xs dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="break-words font-medium leading-relaxed">{hydrateError}</p>
+            <button
+              type="button"
+              data-testid="btn-retry-core-hydrate"
+              onClick={() => void runPackManifestAndHydration({ forceHydrateBanner: true })}
+              className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 text-[11px] font-semibold text-white hover:bg-rose-700"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              重试
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setHydrateError(null)}
+            aria-label="关闭核心词库错误提示"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-950/70"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {updateInfo?.hasUpdate && !updateBannerDismissed && activeTab !== 'settings' && (
         <div
           role="status"
@@ -498,6 +801,9 @@ function OpenDictApp() {
           words={words}
           settings={settings}
           layoutMode={settings.layoutMode}
+          activePackId={activePackId}
+          studyPackId={studyPackId}
+          packChapterMeta={studyPackChapterMeta}
           selectedChapter={studyChapter}
           onSelectChapter={setStudyChapter}
           onOpenChapterStory={handleOpenChapterStory}
@@ -510,6 +816,13 @@ function OpenDictApp() {
         <ChaptersPage
           words={words}
           settings={settings}
+          manifest={packsManifest}
+          manifestLoading={manifestLoading}
+          manifestError={manifestError}
+          installedPacks={installedPacks}
+          activePackId={activePackId}
+          onChangeActivePack={handleChangeActivePack}
+          onRefreshPacks={() => refreshManifestOnly()}
           onStartChapterStudy={handleStartChapterStudy}
           onOpenChapterStory={handleOpenChapterStory}
           onNavigateSettings={() => setActiveTab('settings')}
@@ -533,8 +846,10 @@ function OpenDictApp() {
           words={words}
           layoutMode={settings.layoutMode}
           initialChapter={studioChapter}
+          initialPackId={studioPackId}
           initialSubTab={studioSubTab}
           initialStoryMode={studioStoryMode}
+          packsManifest={packsManifest}
           defaultAccent={settings.accent}
           onNavigateSettings={() => setActiveTab('settings')}
           onStartChapterStudy={handleStartChapterStudy}

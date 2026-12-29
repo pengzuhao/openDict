@@ -47,6 +47,8 @@ import type {
   AiCheckPlan,
   CheckPlanItem,
   CheckQuestionType,
+  PackChapterMeta,
+  PackId,
   WordEntry,
 } from '../../types';
 import { PosBadge } from '../word/PosBadge';
@@ -58,6 +60,8 @@ type PlanSubView = 'plan' | 'dictation' | 'meaning' | 'recall';
 
 interface CheckPlanPanelProps {
   words: WordEntry[];
+  packId?: PackId | 'custom';
+  packChapterMeta?: PackChapterMeta[];
   initialChapter?: number;
   defaultAccent: AccentType;
   onNavigateSettings?: () => void;
@@ -123,6 +127,8 @@ function isAbortError(err: unknown): boolean {
 
 export function CheckPlanPanel({
   words,
+  packId = 'ielts-core',
+  packChapterMeta,
   initialChapter,
   defaultAccent,
   onNavigateSettings,
@@ -544,6 +550,8 @@ export function CheckPlanPanel({
       {subView === 'dictation' && (
         <DictationPanel
           words={words}
+          packId={packId}
+          packChapterMeta={packChapterMeta}
           initialChapter={initialChapter}
           defaultAccent={defaultAccent}
         />
@@ -552,6 +560,8 @@ export function CheckPlanPanel({
       {subView === 'meaning' && (
         <MeaningReviewPanel
           words={words}
+          packId={packId}
+          packChapterMeta={packChapterMeta}
           initialChapter={initialChapter}
           defaultAccent={defaultAccent}
         />
@@ -560,6 +570,8 @@ export function CheckPlanPanel({
       {subView === 'recall' && (
         <ReverseRecallPanel
           words={words}
+          packId={packId}
+          packChapterMeta={packChapterMeta}
           initialChapter={initialChapter}
           defaultAccent={defaultAccent}
         />

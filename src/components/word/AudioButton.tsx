@@ -84,7 +84,8 @@ export function AudioButton({
     }
   };
 
-  const label = accent === 'uk' ? '英' : '美';
+  const hasPhoneticText = Boolean(showPhonetic && phonetic);
+  const label = accent === 'uk' ? (hasPhoneticText ? '英' : '英音') : hasPhoneticText ? '美' : '美音';
   const sizeClass =
     size === 'sm'
       ? 'min-h-[40px] min-w-[40px] px-2.5 py-1.5 text-xs gap-1.5'

@@ -1,8 +1,13 @@
 import { db, type OpenDictDB } from '../db';
 import {
+  BUILTIN_CHAPTER_EXAM_META,
   BUILTIN_CHAPTER_TITLES,
+  type ActivePackScope,
   type BookStatus,
   type ChapterSummary,
+  type ExamSkill,
+  type PackChapterMeta,
+  type PackId,
   type ReviewRating,
   type SrsState,
   type TodayQueueResult,
@@ -423,28 +428,73 @@ export function requeueForgottenWord<T extends { id: string }>(
   return [...queue, item];
 }
 
+export interface BuildChapterSummariesOptions {
+  today?: string;
+  packId?: ActivePackScope;
+  chapterMeta?: PackChapterMeta[];
+}
+
 /**
  * Aggregate chapter-level progress statistics for the 20-word Chapters view.
  * `learnedCount` counts words with `learnedInChapter || bookStatus !== 'new'`.
  * A chapter is `isCompleted` once all words in that chapter are learned.
+ *
+ * Supports both legacy `buildChapterSummaries(words, today)` and
+ * `buildChapterSummaries(words, { today, packId, chapterMeta })`.
  */
 export function buildChapterSummaries(
   words: WordEntry[],
-  today: string = formatLocalDate(),
+  todayOrOptions?: string | BuildChapterSummariesOptions,
+  maybeOptions?: { packId?: ActivePackScope; chapterMeta?: PackChapterMeta[] },
 ): ChapterSummary[] {
-  const byChapter = new Map<number, WordEntry[]>();
-  for (const word of words) {
-    const list = byChapter.get(word.chapter);
-    if (list) {
-      list.push(word);
-    } else {
-      byChapter.set(word.chapter, [word]);
+  const today =
+    typeof todayOrOptions === 'string'
+      ? todayOrOptions
+      : (todayOrOptions?.today ?? formatLocalDate());
+  const options =
+    typeof todayOrOptions === 'object' && todayOrOptions !== null
+      ? todayOrOptions
+      : maybeOptions;
+
+  const packScope = options?.packId;
+  const chapterMetaMap = new Map<number, PackChapterMeta>();
+  if (Array.isArray(options?.chapterMeta)) {
+    for (const meta of options.chapterMeta) {
+      chapterMetaMap.set(meta.chapter, meta);
     }
   }
 
-  return Array.from(byChapter.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([chapter, chapterWords]) => {
+  const scopedWords =
+    packScope && packScope !== 'all'
+      ? words.filter((w) => (w.packId ?? 'ielts-core') === packScope)
+      : words;
+
+  const byGroup = new Map<string, { packId?: PackId | 'custom'; chapter: number; words: WordEntry[] }>();
+  for (const word of scopedWords) {
+    const key =
+      packScope === 'all'
+        ? `${word.packId ?? 'ielts-core'}:${word.chapter}`
+        : `${word.chapter}`;
+    const group = byGroup.get(key);
+    if (group) {
+      group.words.push(word);
+    } else {
+      byGroup.set(key, {
+        packId: word.packId,
+        chapter: word.chapter,
+        words: [word],
+      });
+    }
+  }
+
+  return Array.from(byGroup.values())
+    .sort((a, b) => {
+      if (packScope === 'all' && a.packId !== b.packId) {
+        return String(a.packId ?? '').localeCompare(String(b.packId ?? ''));
+      }
+      return a.chapter - b.chapter;
+    })
+    .map(({ packId, chapter, words: chapterWords }) => {
       let learnedCount = 0;
       let wordbookCount = 0;
       let newCount = 0;
@@ -453,6 +503,10 @@ export function buildChapterSummaries(
       let knownCount = 0;
       let dueCount = 0;
       let highFreqCount = 0;
+      const skillSet = new Set<ExamSkill>();
+      let inferredExamSceneTag: string | undefined;
+      let inferredExamBoard: string | undefined;
+      let inferredPackId: PackId | 'custom' | undefined = packId;
 
       for (const w of chapterWords) {
         const learned = isWordLearned(w);
@@ -474,14 +528,66 @@ export function buildChapterSummaries(
         if (w.isHighFreq || w.frequency === 'high') {
           highFreqCount += 1;
         }
+
+        if (Array.isArray(w.examSkills)) {
+          for (const skill of w.examSkills) {
+            skillSet.add(skill);
+          }
+        }
+        if (!inferredExamSceneTag && w.examSceneTag) {
+          inferredExamSceneTag = w.examSceneTag;
+        }
+        if (!inferredExamBoard && w.examBoard) {
+          inferredExamBoard = w.examBoard;
+        }
+        if (!inferredPackId && w.packId) {
+          inferredPackId = w.packId;
+        }
       }
+
+      const meta =
+        packScope && packScope !== 'all'
+          ? chapterMetaMap.get(chapter)
+          : packScope === 'all' && inferredPackId && inferredPackId !== 'ielts-core'
+            ? undefined
+            : chapterMetaMap.get(chapter);
+
+      const builtinMeta =
+        (!inferredPackId || inferredPackId === 'ielts-core')
+          ? BUILTIN_CHAPTER_EXAM_META[chapter]
+          : undefined;
+
+      const resolvedExamSkills =
+        meta?.examSkills && meta.examSkills.length > 0
+          ? [...meta.examSkills]
+          : skillSet.size > 0
+            ? Array.from(skillSet)
+            : builtinMeta?.examSkills
+              ? [...builtinMeta.examSkills]
+              : undefined;
+
+      const resolvedExamSceneTag =
+        meta?.examSceneTag ?? inferredExamSceneTag ?? builtinMeta?.examSceneTag;
+      const resolvedExamBoard =
+        meta?.examBoard ?? inferredExamBoard ?? builtinMeta?.examBoard;
+
+      const title =
+        meta?.title?.trim() ||
+        ((!inferredPackId || inferredPackId === 'ielts-core')
+          ? BUILTIN_CHAPTER_TITLES[chapter]
+          : undefined) ||
+        `第 ${chapter} 章`;
 
       const total = chapterWords.length;
       const masteryPercent = total === 0 ? 0 : Math.round((knownCount / total) * 100);
 
       return {
         chapter,
-        title: BUILTIN_CHAPTER_TITLES[chapter] ?? `第 ${chapter} 章`,
+        title,
+        ...(inferredPackId ? { packId: inferredPackId } : {}),
+        ...(resolvedExamSkills ? { examSkills: resolvedExamSkills } : {}),
+        ...(resolvedExamSceneTag ? { examSceneTag: resolvedExamSceneTag } : {}),
+        ...(resolvedExamBoard ? { examBoard: resolvedExamBoard } : {}),
         total,
         learnedCount,
         wordbookCount,

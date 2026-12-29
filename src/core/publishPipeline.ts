@@ -944,9 +944,10 @@ export async function publishDraftToLexicon(
       );
     }
 
+    const targetPackId = existing ? (existing.packId ?? 'ielts-core') : 'custom';
     const slot = existing
       ? { chapter: existing.chapter, orderInChapter: existing.orderInChapter }
-      : computeNextChapterSlot(allWords);
+      : computeNextChapterSlot(allWords.filter((w) => (w.packId ?? 'ielts-core') === 'custom'));
 
     const frequency: WordFrequency =
       attrs.frequency === 'high' || attrs.frequency === 'medium' || attrs.frequency === 'low'
@@ -965,6 +966,16 @@ export async function publishDraftToLexicon(
       word: cleanWord,
       chapter: slot.chapter,
       orderInChapter: slot.orderInChapter,
+      packId: targetPackId,
+      sourcePackIds:
+        existing?.sourcePackIds && existing.sourcePackIds.length > 0
+          ? [...existing.sourcePackIds]
+          : [targetPackId],
+      ...(existing?.examSkills && existing.examSkills.length > 0
+        ? { examSkills: [...existing.examSkills] }
+        : {}),
+      ...(existing?.examSceneTag ? { examSceneTag: existing.examSceneTag } : {}),
+      ...(existing?.examBoard ? { examBoard: existing.examBoard } : {}),
       letterStructure:
         attrs.letterStructure?.trim() || buildLetterStructureHeuristic(cleanWord),
       phonetics: {
@@ -985,6 +996,7 @@ export async function publishDraftToLexicon(
       bookStatus: existing ? existing.bookStatus : 'new',
       srs: existing ? existing.srs : createInitialSrs(today),
       source: existing ? existing.source : 'manual',
+      isUserEdited: true,
       publishedBy,
       verificationSummary:
         attrs.verificationSummary ??

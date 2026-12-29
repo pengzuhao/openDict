@@ -93,6 +93,170 @@ export const BUILTIN_CHAPTER_TITLES: Record<number, string> = {
   5: '医疗、公共卫生与健康',
 };
 
+export type ExamSkill = 'listening' | 'reading' | 'writing' | 'speaking';
+
+export const ALL_EXAM_SKILLS: readonly ExamSkill[] = [
+  'listening',
+  'reading',
+  'writing',
+  'speaking',
+] as const;
+
+export const EXAM_SKILL_LABELS: Record<ExamSkill, string> = {
+  listening: '听力',
+  reading: '阅读',
+  writing: '写作',
+  speaking: '口语',
+};
+
+export type PackId =
+  | 'ielts-core'
+  | 'ielts-listening-scenarios'
+  | 'ielts-writing-speaking'
+  | 'ielts-foundation-cet'
+  | 'ielts-academic-75';
+
+export type ActivePackScope = PackId | 'custom' | 'all';
+
+export type InstalledPackStatus =
+  | 'bundled'
+  | 'hydrating'
+  | 'installed'
+  | 'downloading'
+  | 'error'
+  | 'uninstalled'
+  | 'missing_from_sync';
+
+export interface PackShardManifest {
+  id: string;
+  path: string;
+  count: number;
+  bytes: number;
+  compressedBytes?: number;
+  sha256: string;
+}
+
+export interface PackChapterMeta {
+  chapter: number;
+  title: string;
+  examBoard?: string;
+  examSceneTag?: string;
+  examSkills?: ExamSkill[];
+  wordCount?: number;
+}
+
+export interface VocabPackManifestEntry {
+  packId: PackId;
+  name: string;
+  subtitle?: string;
+  description: string;
+  builtIn: boolean;
+  version: string;
+  license: string;
+  examSkills: ExamSkill[];
+  totalCoveredWords: number;
+  overlapCount: number;
+  uniqueNewWords: number;
+  builtinIncludedWords?: number;
+  chapterCount: number;
+  bytes: number;
+  compressedBytes: number;
+  chapters?: PackChapterMeta[];
+  shards: PackShardManifest[];
+}
+
+export interface VocabPacksManifest {
+  schemaVersion: number;
+  generatedAt: string;
+  source?: string;
+  packs: VocabPackManifestEntry[];
+}
+
+export interface PackShardWord {
+  id: string;
+  word: string;
+  packId: PackId;
+  chapter: number;
+  orderInChapter: number;
+  letterStructure: string;
+  phonetics?: { uk?: string; us?: string };
+  pos: PosTag[];
+  posMeanings: PosMeaning[];
+  frequency: WordFrequency;
+  isHighFreq?: boolean;
+  topics: IeltsTopic[];
+  examSkills?: ExamSkill[];
+  examSceneTag?: string;
+  examBoard?: string;
+  collocations?: WordCollocationItem[];
+  examples?: WordExampleItem[];
+  derivatives?: WordDerivative[];
+  aiExplanation?: string;
+}
+
+export interface PackShardFile {
+  packId: PackId;
+  shardId: string;
+  words: PackShardWord[];
+}
+
+export interface InstalledPackRecord {
+  packId: PackId;
+  version: string;
+  status: InstalledPackStatus;
+  installedAt?: string;
+  updatedAt: string;
+  installedShards: string[];
+  totalShards: number;
+  loadedWords: number;
+  totalWords: number;
+  errorMessage?: string;
+}
+
+export interface ArchivedWordProgress {
+  id: string;
+  packId: PackId;
+  chapter?: number;
+  orderInChapter?: number;
+  learnedInChapter: boolean;
+  inWordbook: boolean;
+  bookStatus: BookStatus;
+  srs: SrsState;
+  notes?: string;
+  updatedAt: string;
+}
+
+export const BUILTIN_CHAPTER_EXAM_META: Record<
+  number,
+  { examBoard: string; examSkills: ExamSkill[]; examSceneTag: string }
+> = {
+  1: {
+    examBoard: '生物生态与环境能源',
+    examSkills: ['reading', 'listening', 'writing'],
+    examSceneTag: '读 高频 35–40%',
+  },
+  2: {
+    examBoard: '科技发明、媒体与工程',
+    examSkills: ['reading', 'writing'],
+    examSceneTag: '读 高频 25%',
+  },
+  3: {
+    examBoard: '教育成长与心理认知',
+    examSkills: ['writing', 'reading', 'speaking'],
+    examSceneTag: '写 Task2 第一母题',
+  },
+  4: {
+    examBoard: '政府治理、法律犯罪与公共社会',
+    examSkills: ['writing', 'reading'],
+    examSceneTag: '写 Task2 母题',
+  },
+  5: {
+    examBoard: '听力 Part 1–2 高频生活生存场景',
+    examSkills: ['listening', 'speaking'],
+    examSceneTag: '听 P1–2 拼写',
+  },
+};
+
 export interface PosMeaning {
   pos: PosTag;
   meaning: string;
@@ -158,6 +322,11 @@ export interface WordEntry {
   word: string;
   chapter: number;
   orderInChapter: number;
+  packId?: PackId | 'custom';
+  sourcePackIds?: string[];
+  examSkills?: ExamSkill[];
+  examSceneTag?: string;
+  examBoard?: string;
   /** 单词字母组成 / 音节与构词拆解 */
   letterStructure: string;
   /** 美英音标与发音 */
@@ -187,6 +356,8 @@ export interface WordEntry {
   bookStatus: BookStatus;
   srs: SrsState;
   source: 'builtin' | 'import' | 'manual';
+  /** Set to true whenever the user manually edits a word's static content (decoupled from learning progress) */
+  isUserEdited?: boolean;
   publishedBy?: WordPublishedBy;
   verificationSummary?: WordVerificationSummary;
   notes?: string;
@@ -467,6 +638,8 @@ export interface AppSettings {
   dailyNewLimit: number;
   autoPlayAudio: boolean;
   showPhonetics: boolean;
+  activePackId?: ActivePackScope;
+  packBaseUrl?: string;
   ai: AiProviderConfig;
   adminPipeline: AdminPipelineConfig;
   cloudSync: CloudSyncConfig;
@@ -529,6 +702,33 @@ export interface ExportBackupPayload {
   settings: AppSettings;
 }
 
+export interface WordProgressSyncItem {
+  id: string;
+  packId?: PackId | 'custom';
+  learnedInChapter: boolean;
+  inWordbook: boolean;
+  bookStatus: BookStatus;
+  srs: SrsState;
+  notes?: string;
+  updatedAt: string;
+}
+
+export interface GistSyncBackupV3 {
+  schemaVersion: 3;
+  app: 'OpenDict';
+  exportedAt: string;
+  includesApiKey: boolean;
+  installedPacks: InstalledPackRecord[];
+  progressItems: WordProgressSyncItem[];
+  customWords: WordEntry[];
+  wordbookFallbackWords: WordEntry[];
+  aiCache: AiCacheEntry[];
+  checkPlans: AiCheckPlan[];
+  quizSessions: QuizSessionRecord[];
+  draftWords: AdminDraftWord[];
+  settings: AppSettings;
+}
+
 export type AudioPlaybackSource = 'online' | 'speech' | 'unavailable';
 
 export interface AudioPlayResult {
@@ -542,6 +742,10 @@ export interface AudioPlayResult {
 export interface ChapterSummary {
   chapter: number;
   title: string;
+  packId?: PackId | 'custom';
+  examSkills?: ExamSkill[];
+  examSceneTag?: string;
+  examBoard?: string;
   total: number;
   learnedCount: number;
   wordbookCount: number;

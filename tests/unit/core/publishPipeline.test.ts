@@ -315,7 +315,8 @@ describe('Admin draft CRUD & 20-word chapter publishing', () => {
 
     const published = await publishDraftToLexicon(draft.id, testDb);
     expect(published.id).toBe('ameliorate');
-    expect(published.chapter).toBe(6);
+    expect(published.packId).toBe('custom');
+    expect(published.chapter).toBe(1);
     expect(published.orderInChapter).toBe(1);
     expect(published.frequency).toBe('high');
     expect(published.isHighFreq).toBe(true);
@@ -330,14 +331,15 @@ describe('Admin draft CRUD & 20-word chapter publishing', () => {
     await saveAdminDraft(secondDraft, testDb);
 
     const published2 = await publishDraftToLexicon(secondDraft.id, testDb);
-    expect(published2.chapter).toBe(6);
+    expect(published2.packId).toBe('custom');
+    expect(published2.chapter).toBe(1);
     expect(published2.orderInChapter).toBe(2);
     expect(published2.publishedBy).toBe('admin_manual');
 
     // Draft status updated to published
     const updatedDraft = await testDb.draftWords.get(draft.id);
     expect(updatedDraft?.status).toBe('published');
-    expect(updatedDraft?.publishedChapter).toBe(6);
+    expect(updatedDraft?.publishedChapter).toBe(1);
 
     // Delete draft works cleanly
     await deleteAdminDraft(secondDraft.id, testDb);

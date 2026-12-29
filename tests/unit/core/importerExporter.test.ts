@@ -127,38 +127,70 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
     expect(merged?.derivatives).toEqual(existing.derivatives);
   });
 
-  it('enforces strict 20-word chapter cap by auto-slotting explicit full-chapter overflow into next <20 chapter', async () => {
+  it('enforces strict 20-word per-pack chapter cap by auto-slotting custom imports into custom Ch.1 and overflowing full custom Ch.1 to Ch.2', async () => {
     await ensureSeedData(testDb);
     const existingWords = await testDb.words.toArray();
-    expect(existingWords.filter((w) => w.chapter === 1)).toHaveLength(20);
+    expect(existingWords.filter((w) => w.packId === 'ielts-core' && w.chapter === 1)).toHaveLength(20);
 
-    // Explicitly target full Chapter 1 for 3 brand new words
-    const csv = [
-      'word,pos,meaning,chapter',
-      'ameliorate,vt.,改善,1',
-      'corroborate,vt.,证实,1',
-      'ephemeral,adj.,短暂的,1',
+    // ielts-core Ch.1..5 are full (100 words), so 3 brand new non-builtin words land in custom Ch.1 slots 1..3
+    const firstCsv = [
+      'word,pos,meaning',
+      'ameliorate,vt.,改善',
+      'corroborate,vt.,证实',
+      'ephemeral,adj.,短暂的',
     ].join('\n');
 
-    const preview = previewImport(csv, { format: 'csv', existingWords });
-    expect(preview.validWords).toHaveLength(3);
-    // Chapters 1..5 are all full (20 words each), so overflow lands in Chapter 6 slots 1..3
-    expect(preview.validWords.map((w) => [w.chapter, w.orderInChapter])).toEqual([
-      [6, 1],
-      [6, 2],
-      [6, 3],
+    const firstPreview = previewImport(firstCsv, { format: 'csv', existingWords });
+    expect(firstPreview.validWords).toHaveLength(3);
+    expect(firstPreview.validWords.map((w) => [w.packId, w.chapter, w.orderInChapter])).toEqual([
+      ['custom', 1, 1],
+      ['custom', 1, 2],
+      ['custom', 1, 3],
     ]);
-    expect(preview.issues.filter((i) => i.severity === 'warning').length).toBeGreaterThanOrEqual(3);
+    await commitImport(firstPreview, { database: testDb });
 
-    await commitImport(preview, { database: testDb });
-    const allAfter = await testDb.words.toArray();
-    const byChapter = new Map<number, WordEntry[]>();
-    for (const w of allAfter) {
-      const list = byChapter.get(w.chapter) ?? [];
-      list.push(w);
-      byChapter.set(w.chapter, list);
+    // Fill the remaining 17 slots of custom Ch.1 (total 20 words in custom Ch.1)
+    const fillerRows = ['word,pos,meaning,chapter'];
+    for (let i = 1; i <= 17; i += 1) {
+      fillerRows.push(`customfill${i},n.,自定义填充词${i},1`);
     }
-    for (const [, chWords] of byChapter) {
+    const fillerPreview = previewImport(fillerRows.join('\n'), {
+      format: 'csv',
+      existingWords: await testDb.words.toArray(),
+    });
+    expect(fillerPreview.validWords).toHaveLength(17);
+    await commitImport(fillerPreview, { database: testDb });
+
+    // Explicitly target full custom Ch.1 for 3 more new words -> overflows cleanly to custom Ch.2 slots 1..3
+    const overflowCsv = [
+      'word,pos,meaning,chapter',
+      'quixotic,adj.,不切实际的,1',
+      'sesquipedalian,adj.,冗长繁复的,1',
+      'defenestrate,vt.,扔出窗外,1',
+    ].join('\n');
+
+    const overflowPreview = previewImport(overflowCsv, {
+      format: 'csv',
+      existingWords: await testDb.words.toArray(),
+    });
+    expect(overflowPreview.validWords).toHaveLength(3);
+    expect(overflowPreview.validWords.map((w) => [w.packId, w.chapter, w.orderInChapter])).toEqual([
+      ['custom', 2, 1],
+      ['custom', 2, 2],
+      ['custom', 2, 3],
+    ]);
+    expect(overflowPreview.issues.filter((i) => i.severity === 'warning').length).toBeGreaterThanOrEqual(3);
+
+    await commitImport(overflowPreview, { database: testDb });
+    const allAfter = await testDb.words.toArray();
+    const byPackChapter = new Map<string, WordEntry[]>();
+    for (const w of allAfter) {
+      const key = `${w.packId ?? 'ielts-core'}:${w.chapter}`;
+      const list = byPackChapter.get(key) ?? [];
+      list.push(w);
+      byPackChapter.set(key, list);
+    }
+    for (const [, chWords] of byPackChapter) {
       expect(chWords.length).toBeLessThanOrEqual(20);
       const uniqueOrders = new Set(chWords.map((w) => w.orderInChapter));
       expect(uniqueOrders.size).toBe(chWords.length);
