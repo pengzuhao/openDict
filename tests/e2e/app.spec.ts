@@ -1983,6 +1983,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByTestId('mnemonic-input')).toBeVisible();
     await page.getByTestId('mnemonic-input').fill(customMnemonic);
     await page.getByTestId('mnemonic-save-btn').click();
+    await expect(page.getByTestId('mnemonic-input')).toBeHidden({ timeout: 15_000 });
     await expect(page.getByTestId('mnemonic-card')).toContainText(customMnemonic);
 
     await page.reload();
