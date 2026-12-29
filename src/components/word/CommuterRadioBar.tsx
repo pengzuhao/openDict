@@ -362,7 +362,7 @@ export function CommuterRadioBar({
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 safe-bottom px-2.5 pb-2.5"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom,0px))] z-[35] px-2.5 pb-2.5"
       role="region"
       aria-label="OpenDict 随身听"
       data-testid="commuter-radio-bar"
