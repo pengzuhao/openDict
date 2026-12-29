@@ -20,11 +20,17 @@ import {
   RotateCcw,
   Settings,
   Sparkles,
+  Square,
   Volume2,
   X,
 } from 'lucide-react';
 import { db, getSettings, saveQuizSession } from '../../db';
-import { playWordAudio } from '../../core/audio';
+import {
+  playSentenceAudio,
+  playWordAudio,
+  stopWordAudio,
+  type AudioPlaybackRate,
+} from '../../core/audio';
 import {
   buildChapterSummaries,
   getLearnedChapters,
@@ -164,6 +170,12 @@ export function StoryReaderPanel({
   const [ratingNotice, setRatingNotice] = useState<string | null>(null);
   const [audioSourceNote, setAudioSourceNote] = useState<string | null>(null);
 
+  // Narration (full story / per-paragraph) state
+  const [narrationRate, setNarrationRate] = useState<AudioPlaybackRate>(1);
+  const [narrationMode, setNarrationMode] = useState<'idle' | 'full' | 'paragraph'>('idle');
+  const [playingParagraphIdx, setPlayingParagraphIdx] = useState<number | null>(null);
+  const [narrationError, setNarrationError] = useState<string | null>(null);
+
   // Cloze interactive state
   const [clozeInputs, setClozeInputs] = useState<Record<string, string>>({});
   const [clozeCheck, setClozeCheck] = useState<ClozeCheckState | null>(null);
@@ -176,6 +188,13 @@ export function StoryReaderPanel({
   const blankInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const abortControllerRef = useRef<AbortController | null>(null);
   const ratingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const narrationRunIdRef = useRef(0);
+  const narrationRateRef = useRef<AudioPlaybackRate>(narrationRate);
+  const defaultAccentRef = useRef<AccentType>(defaultAccent);
+  const paragraphsRef = useRef<string[]>([]);
+
+  narrationRateRef.current = narrationRate;
+  defaultAccentRef.current = defaultAccent;
 
   useEffect(() => {
     if (initialChapter && initialChapter > 0) {
@@ -239,6 +258,98 @@ export function StoryReaderPanel({
         : versions.find((v) => v.isActive) ?? versions[0],
     [versions, shouldShowUnlearnedGlobalPrompt],
   );
+
+  paragraphsRef.current = activeEntry?.payload.paragraphs ?? [];
+
+  const stopNarration = () => {
+    narrationRunIdRef.current += 1;
+    stopWordAudio();
+    setNarrationMode('idle');
+    setPlayingParagraphIdx(null);
+    setNarrationError(null);
+  };
+
+  const playParagraphAt = async (
+    pIdx: number,
+    runMode: 'full' | 'paragraph',
+    rateOverride?: AudioPlaybackRate,
+  ) => {
+    const paragraphs = paragraphsRef.current;
+    const text = paragraphs[pIdx]?.trim();
+    if (!text) {
+      stopNarration();
+      return;
+    }
+
+    const runId = narrationRunIdRef.current + 1;
+    narrationRunIdRef.current = runId;
+    setNarrationMode(runMode);
+    setPlayingParagraphIdx(pIdx);
+    setNarrationError(null);
+
+    const activeRate = rateOverride ?? narrationRateRef.current;
+    const res = await playSentenceAudio(text, {
+      accent: defaultAccentRef.current,
+      rate: activeRate,
+      onEnd: () => {
+        if (narrationRunIdRef.current !== runId) return;
+        if (runMode === 'full') {
+          const nextIdx = pIdx + 1;
+          if (nextIdx < paragraphsRef.current.length) {
+            void playParagraphAt(nextIdx, 'full');
+            return;
+          }
+        }
+        setNarrationMode('idle');
+        setPlayingParagraphIdx(null);
+      },
+    });
+
+    if (narrationRunIdRef.current !== runId) return;
+    if (!res.ok) {
+      setNarrationMode('idle');
+      setPlayingParagraphIdx(null);
+      setNarrationError(res.error ?? '当前设备暂不支持在线或本地语音朗读');
+    }
+  };
+
+  const handleToggleFullNarration = () => {
+    if (narrationMode === 'full') {
+      stopNarration();
+      return;
+    }
+    if (paragraphsRef.current.length === 0) return;
+    void playParagraphAt(0, 'full');
+  };
+
+  const handleToggleParagraphNarration = (pIdx: number) => {
+    if (playingParagraphIdx === pIdx && narrationMode !== 'idle') {
+      stopNarration();
+      return;
+    }
+    void playParagraphAt(pIdx, 'paragraph');
+  };
+
+  const handleToggleNarrationRate = () => {
+    const nextRate: AudioPlaybackRate = narrationRate === 1 ? 0.75 : 1;
+    narrationRateRef.current = nextRate;
+    setNarrationRate(nextRate);
+    if (playingParagraphIdx !== null && narrationMode !== 'idle') {
+      void playParagraphAt(playingParagraphIdx, narrationMode, nextRate);
+    }
+  };
+
+  // Stop narration when switching story, chapter, mode, demo toggle, or cloze mode, and on unmount
+  useEffect(() => {
+    stopNarration();
+  }, [mode, selectedChapter, useDemoGlobal, activeEntry?.id, isClozeMode]);
+
+  useEffect(() => {
+    return () => {
+      narrationRunIdRef.current += 1;
+      stopWordAudio();
+    };
+  }, []);
 
   // Abort in-flight AI generation on chapter/mode switch or unmount
   useEffect(() => {
@@ -496,6 +607,9 @@ export function StoryReaderPanel({
   };
 
   const handlePlayWord = async (wordText: string, accent: AccentType) => {
+    if (narrationMode !== 'idle') {
+      stopNarration();
+    }
     setAudioSourceNote(null);
     const res = await playWordAudio(wordText, accent);
     if (res.ok && res.source === 'speech') {
@@ -968,10 +1082,112 @@ export function StoryReaderPanel({
             </div>
           )}
 
+          {/* Story Narration Toolbar (reading mode) */}
+          {!isClozeMode && activeEntry.payload.paragraphs.length > 0 && (
+            <div
+              data-testid="story-narration-toolbar"
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2"
+            >
+              <button
+                type="button"
+                data-testid="btn-narrate-full"
+                onClick={handleToggleFullNarration}
+                aria-pressed={narrationMode === 'full'}
+                className={`inline-flex min-h-[40px] shrink-0 touch-manipulation items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors active:scale-[0.98] ${
+                  narrationMode === 'full'
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-ink)]'
+                }`}
+              >
+                {narrationMode === 'full' ? (
+                  <>
+                    <Square className="h-3.5 w-3.5 shrink-0 fill-current" />
+                    <span>停止朗读</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5 shrink-0 text-[var(--brand-ink)]" />
+                    <span>朗读短文</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="btn-narrate-rate"
+                onClick={handleToggleNarrationRate}
+                aria-label={`切换短文朗读倍速，当前 ${narrationRate === 0.75 ? '0.75x 慢速' : '1.0x 原速'}`}
+                className={`inline-flex min-h-[40px] shrink-0 touch-manipulation items-center rounded-full border px-3 font-mono text-xs font-semibold transition-colors active:scale-[0.98] ${
+                  narrationRate === 0.75
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {narrationRate === 0.75 ? '0.75x 慢速' : '1.0x 原速'}
+              </button>
+
+              {playingParagraphIdx !== null && narrationMode !== 'idle' && (
+                <span className="text-[11px] font-medium text-[var(--brand-ink)]">
+                  正在朗读第 {playingParagraphIdx + 1} 段
+                </span>
+              )}
+
+              {narrationError && (
+                <p
+                  role="alert"
+                  data-testid="story-narration-error"
+                  className="w-full rounded-lg border border-rose-200 bg-rose-50/90 px-2.5 py-1.5 text-[11px] font-medium text-rose-800 break-words dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200"
+                >
+                  {narrationError}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Paragraphs */}
           <div className="space-y-4">
-            {tokenizedParagraphs.map(({ tokens, blankKeys }, pIdx) => (
-              <div key={pIdx} className="space-y-2">
+            {tokenizedParagraphs.map(({ tokens, blankKeys }, pIdx) => {
+              const isParagraphPlaying = playingParagraphIdx === pIdx && narrationMode !== 'idle';
+              return (
+              <div
+                key={pIdx}
+                data-testid={`story-paragraph-${pIdx}`}
+                className={`space-y-2 rounded-xl border px-3 py-2.5 transition-colors ${
+                  !isClozeMode && isParagraphPlaying
+                    ? 'border-[var(--brand-primary)]/45 bg-[var(--brand-soft)]/55'
+                    : 'border-transparent'
+                }`}
+              >
+                {!isClozeMode && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[var(--ink-muted)]">
+                      第 {pIdx + 1} 段
+                    </span>
+                    <button
+                      type="button"
+                      data-testid={`btn-narrate-paragraph-${pIdx}`}
+                      onClick={() => handleToggleParagraphNarration(pIdx)}
+                      aria-pressed={isParagraphPlaying}
+                      className={`inline-flex min-h-[40px] shrink-0 touch-manipulation items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition-colors active:scale-[0.98] ${
+                        isParagraphPlaying
+                          ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-ink)]'
+                      }`}
+                    >
+                      {isParagraphPlaying ? (
+                        <>
+                          <Square className="h-3 w-3 shrink-0 fill-current" />
+                          <span>停止</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>读本段</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
                 <p
                   className={`font-oxford text-[15.5px] text-[var(--ink-primary)] break-words ${
                     isClozeMode ? 'leading-10' : 'leading-8'
@@ -1082,7 +1298,8 @@ export function StoryReaderPanel({
                   </p>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Reading mode translation toggle */}
