@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Eye,
   EyeOff,
@@ -17,7 +17,7 @@ export type RadioPhase = 'word' | 'meaning' | 'example';
 export type RadioPlaybackRate = 0.75 | 1;
 
 export interface RadioWordLike {
-  examples?: { sentence: string }[];
+  examples?: { sentence: string; translation?: string }[];
 }
 
 export interface CommuterRadioBarProps {
@@ -66,9 +66,60 @@ function normalizeIndex(index: number, length: number): number {
   return ((floored % length) + length) % length;
 }
 
+function getPrimaryExample(
+  word?: RadioWordLike,
+): { sentence: string; translation: string } | null {
+  const first = word?.examples?.[0];
+  const sentence = typeof first?.sentence === 'string' ? first.sentence.trim() : '';
+  if (!sentence) return null;
+  const translation = typeof first?.translation === 'string' ? first.translation.trim() : '';
+  return { sentence, translation };
+}
+
 function getPrimaryExampleSentence(word?: RadioWordLike): string {
-  const raw = word?.examples?.[0]?.sentence;
-  return typeof raw === 'string' ? raw.trim() : '';
+  return getPrimaryExample(word)?.sentence ?? '';
+}
+
+function escapeRegExp(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function renderHighlightedExample(sentence: string, targetWord: string): ReactNode {
+  const cleanTarget = targetWord.trim();
+  if (!cleanTarget) return sentence;
+
+  const escaped = escapeRegExp(cleanTarget);
+  const stem =
+    cleanTarget.length >= 5 ? escapeRegExp(cleanTarget.slice(0, -1)) : escaped;
+  const pattern = new RegExp(`\\b(${escaped}[a-z]*|${stem}(?:s|es|ed|ing|er|est|ly|d)?)\\b`, 'gi');
+
+  const nodes: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = pattern.exec(sentence)) !== null) {
+    const start = match.index;
+    const text = match[0];
+    if (!text) break;
+    if (start > lastIndex) {
+      nodes.push(sentence.slice(lastIndex, start));
+    }
+    nodes.push(
+      <mark
+        key={`hl-${keyIdx++}`}
+        className="rounded bg-[var(--brand-soft)] px-1 font-semibold text-[var(--brand-ink)]"
+      >
+        {text}
+      </mark>,
+    );
+    lastIndex = start + text.length;
+  }
+
+  if (lastIndex < sentence.length) {
+    nodes.push(sentence.slice(lastIndex));
+  }
+  return nodes.length > 0 ? nodes : sentence;
 }
 
 function formatPrimaryMeaning(word: WordEntry): string {
@@ -446,8 +497,15 @@ export function CommuterRadioBar({
     return null;
   }
 
-  const exampleSentence = getPrimaryExampleSentence(activeWord);
+  const primaryExample = getPrimaryExample(activeWord);
+  const exampleSentence = primaryExample?.sentence ?? '';
+  const exampleTranslation = primaryExample?.translation ?? '';
   const meaningText = activeWord ? formatPrimaryMeaning(activeWord) : '';
+  const activePhonetic = activeWord
+    ? accent === 'uk'
+      ? activeWord.phonetics?.uk || activeWord.phonetics?.us || ''
+      : activeWord.phonetics?.us || activeWord.phonetics?.uk || ''
+    : '';
 
   return (
     <div
@@ -507,22 +565,39 @@ export function CommuterRadioBar({
                   </div>
                 ) : (
                   <div className="min-w-0">
-                    <div
-                      className="font-oxford truncate text-base font-semibold leading-snug text-[var(--ink-primary)]"
-                      data-testid="commuter-radio-word"
-                    >
-                      {activeWord.word}
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span
+                        className="font-oxford break-words text-base font-semibold leading-snug text-[var(--ink-primary)]"
+                        data-testid="commuter-radio-word"
+                      >
+                        {activeWord.word}
+                      </span>
+                      {activePhonetic && (
+                        <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                          {activePhonetic}
+                        </span>
+                      )}
                     </div>
                     {phase === 'example' && exampleSentence ? (
-                      <p
-                        className="truncate text-xs text-[var(--ink-secondary)]"
-                        data-testid="commuter-radio-example"
-                      >
-                        {exampleSentence}
-                      </p>
+                      <div className="mt-1.5 max-h-36 space-y-1 overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2">
+                        <p
+                          className="break-words text-xs leading-relaxed text-[var(--ink-primary)]"
+                          data-testid="commuter-radio-example"
+                        >
+                          {renderHighlightedExample(exampleSentence, activeWord.word)}
+                        </p>
+                        {exampleTranslation && (
+                          <p
+                            className="break-words text-[11px] leading-relaxed text-[var(--ink-secondary)]"
+                            data-testid="commuter-radio-translation"
+                          >
+                            {exampleTranslation}
+                          </p>
+                        )}
+                      </div>
                     ) : (
                       <p
-                        className={`truncate text-xs ${
+                        className={`mt-0.5 break-words text-xs leading-relaxed ${
                           phase === 'meaning'
                             ? 'font-medium text-[var(--brand-ink)]'
                             : 'text-[var(--ink-secondary)]'

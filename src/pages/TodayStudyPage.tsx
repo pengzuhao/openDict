@@ -273,9 +273,9 @@ export function TodayStudyPage({
   const currentWordText = !showCompletionGate ? (currentWord?.word ?? null) : null;
 
   useEffect(() => {
-    if (!settings.autoPlayAudio || !currentWordId || !currentWordText) return;
+    if (radioOpen || !settings.autoPlayAudio || !currentWordId || !currentWordText) return;
     void playWordAudio(currentWordText, settings.accent);
-  }, [currentWordId, currentWordText, settings.autoPlayAudio, settings.accent]);
+  }, [radioOpen, currentWordId, currentWordText, settings.autoPlayAudio, settings.accent]);
 
   const handleToggleWordbook = useCallback(async () => {
     if (!currentWord || isBusy) return;
@@ -1100,6 +1100,14 @@ export function TodayStudyPage({
         accent={settings.accent}
         isOpen={radioOpen}
         onClose={() => setRadioOpen(false)}
+        onActiveWordChange={(word) => {
+          if (editingWord !== null || derivativeSheet !== null) return;
+          const idx = chapterWords.findIndex((w) => w.id === word.id);
+          if (idx >= 0) {
+            setCurrentIndex(idx);
+            setAiOpen(false);
+          }
+        }}
         playSentence={(sentence, accent, rate, onEnd) =>
           playSentenceAudio(sentence, { accent, rate, onEnd })
         }

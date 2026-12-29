@@ -4,8 +4,12 @@ import { isCapacitorNativePlatform } from './pwa';
 
 const DEFAULT_ONLINE_TIMEOUT_MS = 2500;
 const DEFAULT_SENTENCE_ONLINE_TIMEOUT_MS = 3000;
+const DEFAULT_GOOGLE_SENTENCE_TIMEOUT_MS = 2200;
+const GOOGLE_TTS_COOLDOWN_MS = 60_000;
 const DEFAULT_SPEECH_START_TIMEOUT_MS = 1500;
 const DEFAULT_TTS_CHUNK_MAX_CHARS = 140;
+const HIGH_QUALITY_VOICE_RE =
+  /natural|neural|enhanced|premium|siri|google|daniel|samantha|serena/i;
 
 export type AudioPlaybackRate = 0.75 | 1;
 
@@ -35,6 +39,39 @@ let sharedAudioContext: AudioContext | null = null;
 let audioWarmedUp = false;
 let gestureListenersAttached = false;
 let playbackSeq = 0;
+let googleCooldownUntil = 0;
+
+/**
+ * Reset circuit-breaker cooldowns (primarily for deterministic unit testing).
+ */
+export function resetAudioCircuitBreakers(): void {
+  googleCooldownUntil = 0;
+}
+
+function isGoogleTtsAvailable(now: number = Date.now()): boolean {
+  return now >= googleCooldownUntil;
+}
+
+function markGoogleTtsCooldown(now: number = Date.now()): void {
+  googleCooldownUntil = now + GOOGLE_TTS_COOLDOWN_MS;
+}
+
+function pickPreferredVoice(
+  voices: SpeechSynthesisVoice[],
+  targetLang: string,
+): SpeechSynthesisVoice | undefined {
+  const lowerTarget = targetLang.toLowerCase();
+  const sameLangVoices = voices.filter((v) => v.lang.toLowerCase() === lowerTarget);
+  const highQualityExact = sameLangVoices.find((v) =>
+    HIGH_QUALITY_VOICE_RE.test(v.name ?? ''),
+  );
+  if (highQualityExact) return highQualityExact;
+  if (sameLangVoices[0]) return sameLangVoices[0];
+
+  const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+  const highQualityEn = enVoices.find((v) => HIGH_QUALITY_VOICE_RE.test(v.name ?? ''));
+  return highQualityEn ?? enVoices[0];
+}
 
 function revokeObjectUrl(url: string | null): void {
   if (!url) return;
@@ -56,6 +93,7 @@ function revokeObjectUrl(url: string | null): void {
 export function resetAudioWarmUpState(): void {
   audioWarmedUp = false;
   gestureListenersAttached = false;
+  resetAudioCircuitBreakers();
   if (sharedAudioContext && typeof sharedAudioContext.close === 'function') {
     void Promise.resolve(sharedAudioContext.close()).catch(() => {});
   }
@@ -72,11 +110,16 @@ export function getYoudaoAudioUrl(word: string, accent: AccentType = 'uk'): stri
 }
 
 /**
- * Build the Baidu TTS URL for sentence or word pronunciation.
+ * Build the Baidu TTS URL for sentence or word pronunciation (mainland-direct fallback).
  */
-export function getBaiduTtsUrl(text: string, accent: AccentType = 'uk'): string {
+export function getBaiduTtsUrl(
+  text: string,
+  accent: AccentType = 'uk',
+  rate: AudioPlaybackRate = 1,
+): string {
   const lan = accent === 'uk' ? 'uk' : 'en';
-  return `https://fanyi.baidu.com/gettts?lan=${lan}&text=${encodeURIComponent(text.trim())}&spd=3&source=web`;
+  const spd = rate === 0.75 ? 3 : 4;
+  return `https://fanyi.baidu.com/gettts?lan=${lan}&text=${encodeURIComponent(text.trim())}&spd=${spd}&source=web`;
 }
 
 /**
@@ -493,14 +536,9 @@ function playWebSpeechUtterance(
       utterance.rate = rate === 0.75 ? 0.75 : normalSpeechRate;
 
       const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
-      const exactVoice = voices.find(
-        (v) => v.lang.toLowerCase() === targetLang.toLowerCase(),
-      );
-      const fallbackEnVoice = voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-      if (exactVoice) {
-        utterance.voice = exactVoice;
-      } else if (fallbackEnVoice) {
-        utterance.voice = fallbackEnVoice;
+      const preferredVoice = pickPreferredVoice(voices, targetLang);
+      if (preferredVoice) {
+        utterance.voice = preferredVoice;
       }
 
       let settled = false;
@@ -671,9 +709,39 @@ export async function playWordAudio(
       };
     }
 
-    // Tier 2: Baidu TTS
+    // Tier 2: Google TTS (high-quality 64kbps/24kHz; skipped during cooldown)
+    if (isGoogleTtsAvailable()) {
+      const googleOk = await playOnlineAudioUrl(
+        getGoogleTtsUrl(cleanWord, accent),
+        rate,
+        Math.min(timeoutMs, DEFAULT_GOOGLE_SENTENCE_TIMEOUT_MS),
+        seq,
+        undefined,
+        options.onEnd,
+      );
+      if (seq !== playbackSeq) {
+        return {
+          ok: false,
+          source: 'unavailable',
+          accent,
+          word: cleanWord,
+          error: '播放已被新请求取代',
+        };
+      }
+      if (googleOk) {
+        return {
+          ok: true,
+          source: 'online',
+          accent,
+          word: cleanWord,
+        };
+      }
+      markGoogleTtsCooldown();
+    }
+
+    // Tier 3: Baidu TTS (mainland-direct fallback)
     const baiduOk = await playOnlineAudioUrl(
-      getBaiduTtsUrl(cleanWord, accent),
+      getBaiduTtsUrl(cleanWord, accent, rate),
       rate,
       timeoutMs,
       seq,
@@ -787,9 +855,24 @@ async function playSentenceChunk(
   onChunkEnd?: () => void,
 ): Promise<AudioPlaybackSource> {
   if (!preferSpeech && isOnline) {
-    // Tier 1: Baidu TTS
+    // Tier 1: Google TTS (64kbps/24kHz neural quality; circuit-broken for 60s on failure)
+    if (isGoogleTtsAvailable()) {
+      const googleOk = await playOnlineAudioUrl(
+        getGoogleTtsUrl(chunkText, accent),
+        rate,
+        Math.min(timeoutMs, DEFAULT_GOOGLE_SENTENCE_TIMEOUT_MS),
+        seq,
+        onChunkProgress,
+        onChunkEnd,
+      );
+      if (seq !== playbackSeq) return 'unavailable';
+      if (googleOk) return 'online';
+      markGoogleTtsCooldown();
+    }
+
+    // Tier 2: Baidu TTS (mainland-direct fallback)
     const baiduOk = await playOnlineAudioUrl(
-      getBaiduTtsUrl(chunkText, accent),
+      getBaiduTtsUrl(chunkText, accent, rate),
       rate,
       timeoutMs,
       seq,
@@ -798,18 +881,6 @@ async function playSentenceChunk(
     );
     if (seq !== playbackSeq) return 'unavailable';
     if (baiduOk) return 'online';
-
-    // Tier 2: Google TTS
-    const googleOk = await playOnlineAudioUrl(
-      getGoogleTtsUrl(chunkText, accent),
-      rate,
-      timeoutMs,
-      seq,
-      onChunkProgress,
-      onChunkEnd,
-    );
-    if (seq !== playbackSeq) return 'unavailable';
-    if (googleOk) return 'online';
   }
 
   if (seq !== playbackSeq) return 'unavailable';

@@ -41,6 +41,7 @@ import {
   getYouGlishUrl,
   playSentenceAudio,
   playWordAudio,
+  resetAudioCircuitBreakers,
   splitTextIntoTtsChunks,
   stopWordAudio,
 } from '../../../src/core/audio';
@@ -133,11 +134,13 @@ beforeEach(() => {
   vi.mocked(nativeTts.fetchNativeAudioBlobUrl).mockClear();
   vi.mocked(nativeTts.speakNativeTts).mockClear();
   vi.mocked(nativeTts.stopNativeTts).mockClear();
+  resetAudioCircuitBreakers();
   setOnline(true);
 });
 
 afterEach(() => {
   stopWordAudio();
+  resetAudioCircuitBreakers();
   nativeMocks.isNative = false;
   setOnline(true);
   vi.restoreAllMocks();
@@ -157,12 +160,15 @@ describe('TTS URL builders', () => {
     );
   });
 
-  it('builds Baidu TTS URLs for UK (lan=uk) and US (lan=en)', () => {
+  it('builds Baidu TTS URLs for UK (lan=uk) and US (lan=en) with spd=4 default and spd=3 slow', () => {
     expect(getBaiduTtsUrl('  Clean energy helps.  ')).toBe(
-      `https://fanyi.baidu.com/gettts?lan=uk&text=${encodeURIComponent('Clean energy helps.')}&spd=3&source=web`,
+      `https://fanyi.baidu.com/gettts?lan=uk&text=${encodeURIComponent('Clean energy helps.')}&spd=4&source=web`,
     );
     expect(getBaiduTtsUrl('Clean energy helps.', 'us')).toBe(
-      `https://fanyi.baidu.com/gettts?lan=en&text=${encodeURIComponent('Clean energy helps.')}&spd=3&source=web`,
+      `https://fanyi.baidu.com/gettts?lan=en&text=${encodeURIComponent('Clean energy helps.')}&spd=4&source=web`,
+    );
+    expect(getBaiduTtsUrl('Clean energy helps.', 'uk', 0.75)).toBe(
+      `https://fanyi.baidu.com/gettts?lan=uk&text=${encodeURIComponent('Clean energy helps.')}&spd=3&source=web`,
     );
   });
 
@@ -395,7 +401,7 @@ describe('playSentenceAudio 4-tier failover and chunked narration', () => {
     expect(speak).not.toHaveBeenCalled();
   });
 
-  it('Tier 1: plays via Baidu TTS first (never Youdao), forwards rate, and emits onProgress/onEnd', async () => {
+  it('Tier 1: plays via Google TTS first (high-quality 64kbps), forwards rate, and emits onProgress/onEnd', async () => {
     vi.stubGlobal('Audio', MockAudio);
     const onProgress = vi.fn();
     const onEnd = vi.fn();
@@ -418,7 +424,7 @@ describe('playSentenceAudio 4-tier failover and chunked narration', () => {
     });
     expect(MockAudio.instances).toHaveLength(1);
     const instance = MockAudio.instances[0]!;
-    expect(instance.src).toBe(getBaiduTtsUrl(sentence, 'us'));
+    expect(instance.src).toBe(getGoogleTtsUrl(sentence, 'us'));
     expect(instance.src).not.toContain('youdao.com');
     expect(instance.playbackRate).toBe(0.75);
 
@@ -435,28 +441,28 @@ describe('playSentenceAudio 4-tier failover and chunked narration', () => {
     expect(onEnd).toHaveBeenCalledTimes(1);
   });
 
-  it('Tier 2: switches to Google TTS when Baidu TTS fails', async () => {
-    class BaiduFailAudio extends MockAudio {
+  it('Tier 2: switches to Baidu TTS on Google failure and cools down Google for 60s', async () => {
+    class GoogleFailAudio extends MockAudio {
       constructor(url?: string) {
         super(url);
-        if (url?.includes('fanyi.baidu.com')) {
-          this.playImpl = () => Promise.reject(new Error('baidu 0 bytes'));
+        if (url?.includes('translate.google.com')) {
+          this.playImpl = () => Promise.reject(new Error('google blocked'));
         }
       }
     }
 
-    vi.stubGlobal('Audio', BaiduFailAudio);
+    vi.stubGlobal('Audio', GoogleFailAudio);
     const onEnd = vi.fn();
     const sentence = 'Biodiversity depends on intact ecosystems.';
 
-    const res = await playSentenceAudio(sentence, {
+    const res1 = await playSentenceAudio(sentence, {
       accent: 'uk',
       rate: 1,
       timeoutMs: 200,
       onEnd,
     });
 
-    expect(res).toEqual({
+    expect(res1).toEqual({
       ok: true,
       source: 'online',
       accent: 'uk',
@@ -464,14 +470,27 @@ describe('playSentenceAudio 4-tier failover and chunked narration', () => {
       text: sentence,
     });
     expect(MockAudio.instances).toHaveLength(2);
-    expect(MockAudio.instances[0]!.initialSrc).toBe(getBaiduTtsUrl(sentence, 'uk'));
-    expect(MockAudio.instances[1]!.initialSrc).toBe(getGoogleTtsUrl(sentence, 'uk'));
+    expect(MockAudio.instances[0]!.initialSrc).toBe(getGoogleTtsUrl(sentence, 'uk'));
+    expect(MockAudio.instances[1]!.initialSrc).toBe(getBaiduTtsUrl(sentence, 'uk', 1));
 
     MockAudio.instances[1]!.emit('ended');
     expect(onEnd).toHaveBeenCalledTimes(1);
+
+    // Second call during 60s cooldown skips Google and goes straight to Baidu
+    MockAudio.instances = [];
+    const res2 = await playSentenceAudio(sentence, { accent: 'uk', rate: 0.75 });
+    expect(res2.ok).toBe(true);
+    expect(MockAudio.instances).toHaveLength(1);
+    expect(MockAudio.instances[0]!.initialSrc).toBe(getBaiduTtsUrl(sentence, 'uk', 0.75));
+
+    // After resetting breaker, Google is tried first again
+    resetAudioCircuitBreakers();
+    MockAudio.instances = [];
+    await playSentenceAudio(sentence, { accent: 'uk', rate: 1 });
+    expect(MockAudio.instances[0]!.initialSrc).toBe(getGoogleTtsUrl(sentence, 'uk'));
   });
 
-  it('Tier 3: falls back to Capacitor Native TTS when Baidu and Google fail on native platform', async () => {
+  it('Tier 3: falls back to Capacitor Native TTS when Google and Baidu fail on native platform', async () => {
     nativeMocks.isNative = true;
     vi.mocked(nativeTts.fetchNativeAudioBlobUrl).mockResolvedValue(null);
     let capturedOnEnd: (() => void) | undefined;
@@ -508,12 +527,12 @@ describe('playSentenceAudio 4-tier failover and chunked narration', () => {
     expect(nativeTts.fetchNativeAudioBlobUrl).toHaveBeenCalledTimes(2);
     expect(nativeTts.fetchNativeAudioBlobUrl).toHaveBeenNthCalledWith(
       1,
-      getBaiduTtsUrl(sentence, 'us'),
+      getGoogleTtsUrl(sentence, 'us'),
       expect.any(Number),
     );
     expect(nativeTts.fetchNativeAudioBlobUrl).toHaveBeenNthCalledWith(
       2,
-      getGoogleTtsUrl(sentence, 'us'),
+      getBaiduTtsUrl(sentence, 'us', 0.75),
       expect.any(Number),
     );
     expect(nativeTts.speakNativeTts).toHaveBeenCalledTimes(1);
@@ -655,7 +674,7 @@ describe('playSentenceAudio 4-tier failover and chunked narration', () => {
     expect(res.ok).toBe(true);
     expect(res.source).toBe('online');
     expect(MockAudio.instances).toHaveLength(1);
-    expect(MockAudio.instances[0]!.src).toBe(getBaiduTtsUrl(s1, 'uk'));
+    expect(MockAudio.instances[0]!.src).toBe(getGoogleTtsUrl(s1, 'uk'));
 
     // Chunk 0 progress & completion -> starts chunk 1 without firing onEnd
     MockAudio.instances[0]!.duration = 2;
@@ -666,7 +685,7 @@ describe('playSentenceAudio 4-tier failover and chunked narration', () => {
     await Promise.resolve();
 
     expect(MockAudio.instances).toHaveLength(2);
-    expect(MockAudio.instances[1]!.src).toBe(getBaiduTtsUrl(s2, 'uk'));
+    expect(MockAudio.instances[1]!.src).toBe(getGoogleTtsUrl(s2, 'uk'));
     expect(onEnd).not.toHaveBeenCalled();
 
     // Chunk 1 progress & completion -> starts chunk 2 without firing onEnd
@@ -678,7 +697,7 @@ describe('playSentenceAudio 4-tier failover and chunked narration', () => {
     await Promise.resolve();
 
     expect(MockAudio.instances).toHaveLength(3);
-    expect(MockAudio.instances[2]!.src).toBe(getBaiduTtsUrl(s3, 'uk'));
+    expect(MockAudio.instances[2]!.src).toBe(getGoogleTtsUrl(s3, 'uk'));
     expect(onEnd).not.toHaveBeenCalled();
 
     // Chunk 2 completion -> emits 1.0 and fires onEnd exactly once
@@ -809,7 +828,7 @@ describe('playSentenceAudio 4-tier failover and chunked narration', () => {
 });
 
 describe('playWordAudio failover and lifecycle', () => {
-  it('supports Youdao -> Baidu failover and forwards rate/onEnd cleanly', async () => {
+  it('supports Youdao -> Google -> Baidu failover and forwards rate/onEnd cleanly', async () => {
     class YoudaoFailAudio extends MockAudio {
       constructor(url?: string) {
         super(url);
@@ -833,7 +852,7 @@ describe('playWordAudio failover and lifecycle', () => {
     });
     expect(MockAudio.instances).toHaveLength(2);
     expect(MockAudio.instances[0]!.initialSrc).toBe(getYoudaoAudioUrl('sustainability', 'uk'));
-    expect(MockAudio.instances[1]!.initialSrc).toBe(getBaiduTtsUrl('sustainability', 'uk'));
+    expect(MockAudio.instances[1]!.initialSrc).toBe(getGoogleTtsUrl('sustainability', 'uk'));
     expect(MockAudio.instances[1]!.playbackRate).toBe(0.75);
 
     MockAudio.instances[1]!.emit('playing');

@@ -312,6 +312,24 @@ describe('CommuterRadioBar', () => {
       expect.any(Function),
     );
 
+    // Full unwrapped example with highlighted target word and Chinese translation
+    const exampleEl = screen.getByTestId('commuter-radio-example');
+    expect(exampleEl.className).not.toContain('truncate');
+    expect(exampleEl.textContent).toBe('Trees help mitigate urban heat.');
+    expect(exampleEl.querySelector('mark')?.textContent).toBe('mitigate');
+    expect(screen.getByTestId('commuter-radio-translation').textContent).toBe(
+      '树木有助于缓解城市热岛效应。',
+    );
+
+    // Blind mode hides example and translation too
+    fireEvent.click(screen.getByTestId('commuter-radio-blind'));
+    expect(screen.queryByTestId('commuter-radio-example')).toBeNull();
+    expect(screen.queryByTestId('commuter-radio-translation')).toBeNull();
+    fireEvent.click(screen.getByTestId('commuter-radio-blind'));
+    expect(screen.getByTestId('commuter-radio-example').textContent).toBe(
+      'Trees help mitigate urban heat.',
+    );
+
     // Long sentence still playing past old 1400ms cutoff MUST stay on example phase
     await flushMicrotasks();
     await act(async () => {
