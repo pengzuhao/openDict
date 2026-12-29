@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getYouGlishUrl,
   playSentenceAudio,
+  playWordAudio,
   stopWordAudio,
 } from '../../../src/core/audio';
 
@@ -391,5 +392,41 @@ describe('playSentenceAudio', () => {
     // Second call's ended event still fires cleanly
     MockAudio.instances[1]!.emit('ended');
     expect(secondOnEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports rate and onEnd for playWordAudio without firing early or after stopWordAudio', async () => {
+    const onEnd = vi.fn();
+    vi.stubGlobal('Audio', MockAudio);
+
+    const res = await playWordAudio('sustainability', 'uk', {
+      rate: 0.75,
+      onEnd,
+    });
+    expect(res).toEqual({
+      ok: true,
+      source: 'online',
+      accent: 'uk',
+      word: 'sustainability',
+    });
+
+    const audio = MockAudio.instances[0]!;
+    expect(audio.playbackRate).toBe(0.75);
+    audio.emit('playing');
+    expect(audio.playbackRate).toBe(0.75);
+    expect(onEnd).not.toHaveBeenCalled();
+
+    audio.emit('ended');
+    expect(onEnd).toHaveBeenCalledTimes(1);
+
+    // Consecutive cancel prevents stale onEnd
+    const cancelledOnEnd = vi.fn();
+    await playWordAudio('infrastructure', 'us', {
+      rate: 1,
+      onEnd: cancelledOnEnd,
+    });
+    const secondAudio = MockAudio.instances[1]!;
+    stopWordAudio();
+    secondAudio.emit('ended');
+    expect(cancelledOnEnd).not.toHaveBeenCalled();
   });
 });

@@ -167,6 +167,9 @@ function playOnlineYoudao(
   word: string,
   accent: AccentType,
   timeoutMs: number,
+  rate: AudioPlaybackRate,
+  seq: number,
+  onEnd?: () => void,
 ): Promise<boolean> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') {
@@ -180,25 +183,35 @@ function playOnlineYoudao(
 
     const audio = new Audio(getYoudaoAudioUrl(word, accent));
     audio.preload = 'auto';
+    audio.playbackRate = rate;
     activeAudioElement = audio;
 
     let settled = false;
-    const onEndedCleanup = () => {
-      if (activeAudioElement === audio) {
-        activeAudioElement = null;
-      }
-      audio.removeEventListener('ended', onEndedCleanup);
+    let endedHandled = false;
+
+    const removeAllListeners = () => {
+      audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
     };
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      removeAllListeners();
+      if (activePlaybackCleanup === cleanup) {
+        activePlaybackCleanup = null;
+      }
+    };
+
+    activePlaybackCleanup = cleanup;
 
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('error', onError);
       if (!ok) {
-        audio.removeEventListener('ended', onEndedCleanup);
+        cleanup();
         if (activeAudioElement === audio) {
           try {
             audio.pause();
@@ -212,26 +225,72 @@ function playOnlineYoudao(
       resolve(ok);
     };
 
-    const onPlaying = () => finish(true);
-    const onEnded = () => {
-      if (activeAudioElement === audio) {
-        activeAudioElement = null;
+    const onPlaying = () => {
+      if (seq !== playbackSeq) {
+        finish(false);
+        return;
+      }
+      try {
+        audio.playbackRate = rate;
+      } catch {
+        // ignore playbackRate errors on restricted WebViews
       }
       finish(true);
     };
-    const onError = () => finish(false);
+    const onEnded = () => {
+      if (endedHandled) return;
+      endedHandled = true;
+      const isCurrent = seq === playbackSeq;
+      cleanup();
+      if (activeAudioElement === audio) {
+        activeAudioElement = null;
+      }
+      if (!settled) {
+        finish(isCurrent);
+      }
+      if (isCurrent) {
+        onEnd?.();
+      }
+    };
+    const onError = () => {
+      const isCurrent = seq === playbackSeq;
+      if (!settled) {
+        finish(false);
+        return;
+      }
+      cleanup();
+      if (activeAudioElement === audio) {
+        activeAudioElement = null;
+      }
+      if (isCurrent && !endedHandled) {
+        endedHandled = true;
+        onEnd?.();
+      }
+    };
 
     const timer = setTimeout(() => finish(false), timeoutMs);
 
     audio.addEventListener('playing', onPlaying);
     audio.addEventListener('ended', onEnded);
-    audio.addEventListener('ended', onEndedCleanup);
     audio.addEventListener('error', onError);
 
     try {
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.then === 'function') {
-        playPromise.then(() => finish(true)).catch(() => finish(false));
+        playPromise
+          .then(() => {
+            if (seq !== playbackSeq) {
+              finish(false);
+              return;
+            }
+            try {
+              audio.playbackRate = rate;
+            } catch {
+              // ignore playbackRate errors on restricted WebViews
+            }
+            finish(true);
+          })
+          .catch(() => finish(false));
       }
     } catch {
       finish(false);
@@ -243,6 +302,9 @@ function playWebSpeech(
   word: string,
   accent: AccentType,
   startTimeoutMs: number = DEFAULT_SPEECH_START_TIMEOUT_MS,
+  rate: AudioPlaybackRate = 1,
+  seq: number = playbackSeq,
+  onEnd?: () => void,
 ): Promise<boolean> {
   return new Promise((resolve) => {
     if (
@@ -262,7 +324,7 @@ function playWebSpeech(
       const utterance = new SpeechSynthesisUtterance(word.trim());
       const targetLang = accent === 'uk' ? 'en-GB' : 'en-US';
       utterance.lang = targetLang;
-      utterance.rate = 0.95;
+      utterance.rate = rate === 0.75 ? 0.75 : 0.95;
 
       const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
       const exactVoice = voices.find(
@@ -276,16 +338,58 @@ function playWebSpeech(
       }
 
       let settled = false;
+      let endedHandled = false;
+
+      const clearTimers = () => {
+        clearTimeout(guardTimer);
+        if (activePlaybackCleanup === clearTimers) {
+          activePlaybackCleanup = null;
+        }
+      };
+
+      activePlaybackCleanup = clearTimers;
+
       const done = (ok: boolean) => {
         if (settled) return;
         settled = true;
         clearTimeout(guardTimer);
+        if (!ok) {
+          clearTimers();
+        }
         resolve(ok);
       };
 
-      utterance.onstart = () => done(true);
-      utterance.onend = () => done(true);
-      utterance.onerror = () => done(false);
+      utterance.onstart = () => {
+        if (seq !== playbackSeq) {
+          done(false);
+          return;
+        }
+        done(true);
+      };
+      utterance.onend = () => {
+        if (endedHandled) return;
+        endedHandled = true;
+        const isCurrent = seq === playbackSeq;
+        clearTimers();
+        if (!settled) {
+          done(isCurrent);
+        }
+        if (isCurrent) {
+          onEnd?.();
+        }
+      };
+      utterance.onerror = () => {
+        const isCurrent = seq === playbackSeq;
+        clearTimers();
+        if (!settled) {
+          done(false);
+          return;
+        }
+        if (isCurrent && !endedHandled) {
+          endedHandled = true;
+          onEnd?.();
+        }
+      };
 
       // Honest timeout: if neither onstart nor onend fires (e.g., silent Android WebView /
       // blocked autoplay on iOS WKWebView), cancel and report false instead of faking success.
@@ -312,9 +416,16 @@ function playWebSpeech(
 export async function playWordAudio(
   word: string,
   accent: AccentType = 'uk',
-  options: { timeoutMs?: number; speechTimeoutMs?: number; preferSpeech?: boolean } = {},
+  options: {
+    timeoutMs?: number;
+    speechTimeoutMs?: number;
+    preferSpeech?: boolean;
+    rate?: AudioPlaybackRate;
+    onEnd?: () => void;
+  } = {},
 ): Promise<AudioPlayResult> {
   const cleanWord = word.trim();
+  const rate: AudioPlaybackRate = options.rate === 0.75 ? 0.75 : 1;
   if (!cleanWord) {
     return {
       ok: false,
@@ -331,7 +442,14 @@ export async function playWordAudio(
   const speechTimeoutMs = options.speechTimeoutMs ?? DEFAULT_SPEECH_START_TIMEOUT_MS;
 
   if (!options.preferSpeech) {
-    const onlineOk = await playOnlineYoudao(cleanWord, accent, timeoutMs);
+    const onlineOk = await playOnlineYoudao(
+      cleanWord,
+      accent,
+      timeoutMs,
+      rate,
+      seq,
+      options.onEnd,
+    );
     if (seq !== playbackSeq) {
       return {
         ok: false,
@@ -361,7 +479,14 @@ export async function playWordAudio(
     };
   }
 
-  const speechOk = await playWebSpeech(cleanWord, accent, speechTimeoutMs);
+  const speechOk = await playWebSpeech(
+    cleanWord,
+    accent,
+    speechTimeoutMs,
+    rate,
+    seq,
+    options.onEnd,
+  );
   if (seq !== playbackSeq) {
     return {
       ok: false,
@@ -457,6 +582,11 @@ function playOnlineSentenceYoudao(
       if (seq !== playbackSeq) {
         finish(false);
         return;
+      }
+      try {
+        audio.playbackRate = rate;
+      } catch {
+        // ignore playbackRate errors on restricted WebViews
       }
       finish(true);
     };

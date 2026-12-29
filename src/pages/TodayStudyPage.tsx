@@ -1100,8 +1100,8 @@ export function TodayStudyPage({
         accent={settings.accent}
         isOpen={radioOpen}
         onClose={() => setRadioOpen(false)}
-        playSentence={(sentence, accent, rate) =>
-          playSentenceAudio(sentence, { accent, rate })
+        playSentence={(sentence, accent, rate, onEnd) =>
+          playSentenceAudio(sentence, { accent, rate, onEnd })
         }
       />
 

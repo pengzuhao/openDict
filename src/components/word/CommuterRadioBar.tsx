@@ -31,6 +31,7 @@ export interface CommuterRadioBarProps {
     sentence: string,
     accent: AccentType,
     rate: RadioPlaybackRate,
+    onEnd?: () => void,
   ) => Promise<unknown>;
 }
 
@@ -40,9 +41,24 @@ const PHASE_LABELS: Record<RadioPhase, string> = {
   example: '例句',
 };
 
-const WORD_PAUSE_MS = 1100;
+const WORD_AFTER_END_PAUSE_MS = 900;
 const MEANING_HOLD_MS = 2200;
-const EXAMPLE_PAUSE_MS = 1400;
+const EXAMPLE_AFTER_END_PAUSE_MS = 1200;
+const FAILED_STEP_PAUSE_MS = 1200;
+
+/**
+ * Safety timeout in case a WebView/browser never emits ended/onend for audio playback.
+ */
+export function estimatePlaybackSafetyTimeoutMs(
+  text: string,
+  rate: RadioPlaybackRate,
+): number {
+  const effectiveRate = rate === 0.75 ? 0.75 : 1;
+  return Math.min(
+    30000,
+    Math.max(4500, Math.round(((text.trim().length / 7) * 1000) / effectiveRate) + 3500),
+  );
+}
 
 function normalizeIndex(index: number, length: number): number {
   if (length <= 0) return 0;
@@ -137,11 +153,14 @@ export function CommuterRadioBar({
   const [isBlindMode, setIsBlindMode] = useState<boolean>(false);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const playbackRunRef = useRef<number>(0);
   const wasOpenRef = useRef<boolean>(false);
+  const wordsRef = useRef(words);
   const onActiveWordChangeRef = useRef(onActiveWordChange);
   const playSentenceRef = useRef(playSentence);
 
+  wordsRef.current = words;
   onActiveWordChangeRef.current = onActiveWordChange;
   playSentenceRef.current = playSentence;
 
@@ -149,6 +168,10 @@ export function CommuterRadioBar({
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
+    }
+    if (safetyTimerRef.current !== null) {
+      clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
     }
   }, []);
 
@@ -160,6 +183,9 @@ export function CommuterRadioBar({
 
   const safeIndex = words.length > 0 ? normalizeIndex(currentIndex, words.length) : 0;
   const activeWord = words.length > 0 ? words[safeIndex] : undefined;
+  const activeWordId = activeWord?.id ?? '';
+  const activeWordText = activeWord?.word ?? '';
+  const activeExampleSentence = getPrimaryExampleSentence(activeWord);
 
   // Reset radio cursor when opening from a closed state; stop everything when closing.
   useEffect(() => {
@@ -239,8 +265,9 @@ export function CommuterRadioBar({
   }, []);
 
   // Auto-advance playback state machine.
+  // Depends only on stable primitive values so Dexie useLiveQuery array refreshes never cut audio mid-word.
   useEffect(() => {
-    if (!isOpen || !isPlaying || !activeWord) {
+    if (!isOpen || !isPlaying || !activeWordId || !activeWordText) {
       return;
     }
 
@@ -253,38 +280,89 @@ export function CommuterRadioBar({
 
     const scheduleNext = (delayMs: number) => {
       if (cancelled || playbackRunRef.current !== runId) return;
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+      }
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
         if (cancelled || playbackRunRef.current !== runId) return;
-        const nextStep = getNextRadioStep(words, safeIndex, phase);
+        const nextStep = getNextRadioStep(wordsRef.current, safeIndex, phase);
         setCurrentIndex(nextStep.index);
         setPhase(nextStep.phase);
       }, Math.round(delayMs * rateMultiplier));
     };
 
-    if (phase === 'word') {
-      void Promise.resolve(playWordAudio(activeWord.word, accent))
-        .catch(() => undefined)
-        .finally(() => {
-          scheduleNext(WORD_PAUSE_MS);
+    const runAudioPhase = (
+      startPlayback: (onEnd: () => void) => Promise<unknown>,
+      text: string,
+      afterEndDelayMs: number,
+    ) => {
+      let finished = false;
+      const onFinished = () => {
+        if (finished || cancelled || playbackRunRef.current !== runId) return;
+        finished = true;
+        if (safetyTimerRef.current !== null) {
+          clearTimeout(safetyTimerRef.current);
+          safetyTimerRef.current = null;
+        }
+        scheduleNext(afterEndDelayMs);
+      };
+
+      safetyTimerRef.current = setTimeout(() => {
+        safetyTimerRef.current = null;
+        onFinished();
+      }, estimatePlaybackSafetyTimeoutMs(text, rate));
+
+      void Promise.resolve(startPlayback(onFinished))
+        .then((result) => {
+          if (cancelled || playbackRunRef.current !== runId) return;
+          if (
+            result &&
+            typeof result === 'object' &&
+            'ok' in result &&
+            (result as { ok?: unknown }).ok === false
+          ) {
+            if (!finished) {
+              finished = true;
+              if (safetyTimerRef.current !== null) {
+                clearTimeout(safetyTimerRef.current);
+                safetyTimerRef.current = null;
+              }
+              scheduleNext(FAILED_STEP_PAUSE_MS);
+            }
+          }
+        })
+        .catch(() => {
+          if (cancelled || playbackRunRef.current !== runId || finished) return;
+          finished = true;
+          if (safetyTimerRef.current !== null) {
+            clearTimeout(safetyTimerRef.current);
+            safetyTimerRef.current = null;
+          }
+          scheduleNext(FAILED_STEP_PAUSE_MS);
         });
+    };
+
+    if (phase === 'word') {
+      runAudioPhase(
+        (onEnd) => playWordAudio(activeWordText, accent, { rate, onEnd }),
+        activeWordText,
+        WORD_AFTER_END_PAUSE_MS,
+      );
     } else if (phase === 'meaning') {
       scheduleNext(MEANING_HOLD_MS);
+    } else if (!activeExampleSentence) {
+      scheduleNext(0);
     } else {
-      const sentence = getPrimaryExampleSentence(activeWord);
-      if (!sentence) {
-        scheduleNext(0);
-      } else {
-        const customPlaySentence = playSentenceRef.current;
-        const audioTask = customPlaySentence
-          ? customPlaySentence(sentence, accent, rate)
-          : playWordAudio(sentence, accent);
-        void Promise.resolve(audioTask)
-          .catch(() => undefined)
-          .finally(() => {
-            scheduleNext(EXAMPLE_PAUSE_MS);
-          });
-      }
+      const customPlaySentence = playSentenceRef.current;
+      runAudioPhase(
+        (onEnd) =>
+          customPlaySentence
+            ? customPlaySentence(activeExampleSentence, accent, rate, onEnd)
+            : playWordAudio(activeExampleSentence, accent, { rate, onEnd }),
+        activeExampleSentence,
+        EXAMPLE_AFTER_END_PAUSE_MS,
+      );
     }
 
     return () => {
@@ -292,7 +370,18 @@ export function CommuterRadioBar({
       clearScheduledTimer();
       stopWordAudio();
     };
-  }, [isOpen, isPlaying, activeWord, words, safeIndex, phase, accent, rate, clearScheduledTimer]);
+  }, [
+    isOpen,
+    isPlaying,
+    safeIndex,
+    activeWordId,
+    activeWordText,
+    activeExampleSentence,
+    phase,
+    accent,
+    rate,
+    clearScheduledTimer,
+  ]);
 
   // Safe navigator.mediaSession integration for lock-screen / headphone controls.
   useEffect(() => {

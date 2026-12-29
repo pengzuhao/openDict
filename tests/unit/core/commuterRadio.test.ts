@@ -16,6 +16,7 @@ vi.mock('../../../src/core/audio', () => ({
 import { playWordAudio, stopWordAudio } from '../../../src/core/audio';
 import {
   CommuterRadioBar,
+  estimatePlaybackSafetyTimeoutMs,
   getNextRadioStep,
 } from '../../../src/components/word/CommuterRadioBar';
 
@@ -242,9 +243,27 @@ describe('CommuterRadioBar', () => {
     expect(stopWordAudio).toHaveBeenCalledTimes(1);
   });
 
-  it('auto-advances through word -> meaning -> example and calls playSentence', async () => {
+  it('waits for actual word and sentence onEnd callbacks before advancing', async () => {
     vi.useFakeTimers();
-    const playSentence = vi.fn().mockResolvedValue({ ok: true });
+    let triggerWordEnd: (() => void) | undefined;
+    let triggerSentenceEnd: (() => void) | undefined;
+
+    vi.mocked(playWordAudio).mockImplementation((_word, accent, options) => {
+      triggerWordEnd = options?.onEnd;
+      return Promise.resolve({
+        ok: true,
+        source: 'online',
+        accent: accent ?? 'uk',
+        word: _word,
+      });
+    });
+
+    const playSentence = vi.fn(
+      (_sentence: string, _accent: string, _rate: number, onEnd?: () => void) => {
+        triggerSentenceEnd = onEnd;
+        return Promise.resolve({ ok: true });
+      },
+    );
 
     render(
       React.createElement(CommuterRadioBar, {
@@ -256,12 +275,29 @@ describe('CommuterRadioBar', () => {
       }),
     );
 
-    expect(playWordAudio).toHaveBeenCalledWith('mitigate', 'us');
+    expect(playWordAudio).toHaveBeenCalledWith(
+      'mitigate',
+      'us',
+      expect.objectContaining({ rate: 1, onEnd: expect.any(Function) }),
+    );
     expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('单词');
 
+    // Long word still playing past old 1100ms cutoff MUST stay on word phase
     await flushMicrotasks();
     await act(async () => {
-      vi.advanceTimersByTime(1100);
+      vi.advanceTimersByTime(1800);
+    });
+    expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('单词');
+
+    // Only after real onEnd + 900ms pause does it advance to meaning
+    await act(async () => {
+      triggerWordEnd?.();
+      vi.advanceTimersByTime(899);
+    });
+    expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('单词');
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
     });
     expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('释义');
 
@@ -273,14 +309,101 @@ describe('CommuterRadioBar', () => {
       'Trees help mitigate urban heat.',
       'us',
       1,
+      expect.any(Function),
+    );
+
+    // Long sentence still playing past old 1400ms cutoff MUST stay on example phase
+    await flushMicrotasks();
+    await act(async () => {
+      vi.advanceTimersByTime(2400);
+    });
+    expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('例句');
+    expect(screen.getByTestId('commuter-radio-word').textContent).toBe('mitigate');
+
+    // Advances to next word only after sentence onEnd + 1200ms pause
+    await act(async () => {
+      triggerSentenceEnd?.();
+      vi.advanceTimersByTime(1200);
+    });
+    expect(screen.getByTestId('commuter-radio-word').textContent).toBe('resilient');
+    expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('单词');
+  });
+
+  it('does not cut off playback when words array gets a new reference with identical active word', async () => {
+    const { rerender } = render(
+      React.createElement(CommuterRadioBar, {
+        words: SAMPLE_WORDS,
+        accent: 'uk',
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
+    );
+
+    await flushMicrotasks();
+    vi.mocked(playWordAudio).mockClear();
+    vi.mocked(stopWordAudio).mockClear();
+
+    const clonedWords = SAMPLE_WORDS.map((w) => ({ ...w }));
+    rerender(
+      React.createElement(CommuterRadioBar, {
+        words: clonedWords,
+        accent: 'uk',
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
+    );
+
+    await flushMicrotasks();
+    expect(stopWordAudio).not.toHaveBeenCalled();
+    expect(playWordAudio).not.toHaveBeenCalled();
+  });
+
+  it('falls back to safety timeout when audio never emits onEnd', async () => {
+    vi.useFakeTimers();
+    const safetyMs = estimatePlaybackSafetyTimeoutMs('mitigate', 1);
+
+    render(
+      React.createElement(CommuterRadioBar, {
+        words: SAMPLE_WORDS,
+        accent: 'uk',
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
+    );
+
+    await flushMicrotasks();
+    expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('单词');
+
+    await act(async () => {
+      vi.advanceTimersByTime(safetyMs + 900);
+    });
+    expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('释义');
+  });
+
+  it('advances quickly without waiting for safety timeout when playback returns ok: false', async () => {
+    vi.useFakeTimers();
+    vi.mocked(playWordAudio).mockResolvedValueOnce({
+      ok: false,
+      source: 'unavailable',
+      accent: 'uk',
+      word: 'mitigate',
+      error: 'unavailable',
+    });
+
+    render(
+      React.createElement(CommuterRadioBar, {
+        words: SAMPLE_WORDS,
+        accent: 'uk',
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
     );
 
     await flushMicrotasks();
     await act(async () => {
-      vi.advanceTimersByTime(1400);
+      vi.advanceTimersByTime(1200);
     });
-    expect(screen.getByTestId('commuter-radio-word').textContent).toBe('resilient');
-    expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('单词');
+    expect(screen.getByTestId('commuter-radio-phase').textContent).toContain('释义');
   });
 
   it('registers and cleans up navigator.mediaSession safely', () => {
