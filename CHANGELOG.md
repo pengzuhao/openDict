@@ -4,6 +4,14 @@ All notable changes to OpenDict will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-30
+
+### Changed
+- **Quality-First TTS Routing with 60s Circuit Breaker (`src/core/audio.ts`)**: Prioritizes **Google TTS (`64kbps/24kHz`)** ahead of **Baidu TTS (`24kbps/16kHz`, bumped default speed to `spd=4` and `0.75x` to `spd=3`)** for sentence/story narration and as the first fallback after Youdao for words, with a 60s cooldown on Google failures so non-VPN devices switch instantly without stalling. Also prefers high-quality system voices (`Natural/Neural/Enhanced/Premium/Siri/Google/Daniel/Samantha/Serena`) in Web Speech fallback.
+
+### Fixed
+- **Commuter Radio Full Example Display & Card Sync (`CommuterRadioBar`, `TodayStudyPage`)**: Removes single-line `truncate` clipping so the full English example sentence (with target-word highlighting), full Chinese translation, and current-accent phonetic display cleanly; syncs the main study card to the active radio word (pausing auto-play during radio to avoid interrupting playback and leaving edit/detail modals undisturbed).
+
 ## [1.3.1] - 2026-12-30
 
 ### Added
