@@ -19,6 +19,7 @@ import {
   Package,
   Play,
   Plus,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   X,
@@ -34,7 +35,7 @@ import {
 import { WordDetailSheet } from '../components/word/WordDetailSheet';
 import { WordEditorModal } from '../components/word/WordEditorModal';
 import { DEFAULT_PACK_ID } from '../core/packManager';
-import { buildChapterSummaries } from '../core/srs';
+import { buildChapterSummaries, toggleChopWord } from '../core/srs';
 import {
   ALL_EXAM_SKILLS,
   ALL_IELTS_TOPICS,
@@ -573,6 +574,11 @@ export function ChaptersPage({
     setVisibleLimit(PAGE_BATCH_SIZE);
   };
 
+  const handleRestoreChoppedWord = async (e: React.MouseEvent, wordId: string) => {
+    e.stopPropagation();
+    await toggleChopWord(wordId, false);
+  };
+
   const renderWordRow = (word: WordEntry, showPackBadge = false) => {
     const firstMeaning = word.posMeanings[0];
     const highlightedPattern = word.posMeanings.find(
@@ -594,7 +600,7 @@ export function ChaptersPage({
           }
         }}
         data-testid={`word-row-${word.id}`}
-        className="flex cursor-pointer items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-3 transition-colors hover:border-[var(--border-strong)]"
+        className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 py-3 transition-colors hover:border-[var(--border-strong)] sm:gap-2.5 sm:px-3.5"
       >
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -602,7 +608,14 @@ export function ChaptersPage({
               {word.word}
             </span>
             <FrequencyBadge frequency={word.frequency} size="xs" />
-            {word.inWordbook ? (
+            {word.chopped ? (
+              <span
+                data-testid={`chapter-word-chopped-${word.id}`}
+                className="inline-flex items-center rounded border border-[#c8d0c4] bg-[#eef1ec] px-1.5 py-0.5 text-[10px] font-semibold text-[#556151] dark:border-[#3d4a3c] dark:bg-[#232b22] dark:text-[#a8b8a4]"
+              >
+                已斩
+              </span>
+            ) : word.inWordbook ? (
               <>
                 <span className="inline-flex items-center gap-0.5 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
                   <Bookmark className="h-2.5 w-2.5" />
@@ -658,6 +671,18 @@ export function ChaptersPage({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {word.chopped && (
+            <button
+              type="button"
+              onClick={(e) => void handleRestoreChoppedWord(e, word.id)}
+              data-testid={`btn-restore-chopped-${word.id}`}
+              aria-label={`恢复已斩词 ${word.word}`}
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#c8d0c4] bg-[#f4f6f2] px-2 text-xs font-semibold text-[#4b5748] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-ink)] dark:border-[#3d4a3c] dark:bg-[#232b22] dark:text-[#b4c2b0]"
+            >
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <span>恢复</span>
+            </button>
+          )}
           <AudioButton
             word={word.word}
             accent={settings.accent}
@@ -666,7 +691,7 @@ export function ChaptersPage({
             stopPropagation
             testId={`row-audio-${word.id}`}
           />
-          <ChevronRight className="h-4 w-4 text-[var(--ink-muted)]" />
+          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
         </div>
       </div>
     );

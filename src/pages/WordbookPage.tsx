@@ -7,12 +7,14 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Headphones,
   Play,
   RotateCcw,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { AudioButton, DualAudioButtons } from '../components/word/AudioButton';
+import { CommuterRadioBar } from '../components/word/CommuterRadioBar';
 import {
   BookStatusBadge,
   FrequencyBadge,
@@ -22,7 +24,7 @@ import {
 import { WordAttributesCard } from '../components/word/WordAttributesCard';
 import { WordDetailSheet } from '../components/word/WordDetailSheet';
 import { WordEditorModal } from '../components/word/WordEditorModal';
-import { playWordAudio } from '../core/audio';
+import { playSentenceAudio, playWordAudio, stopWordAudio } from '../core/audio';
 import {
   calculateNextSrs,
   recordWordbookReview,
@@ -83,6 +85,7 @@ export function WordbookPage({
   const [reviewRevealed, setReviewRevealed] = useState(false);
   const [defaultExpanded, setDefaultExpanded] = useState(false);
   const [reviewAiOpen, setReviewAiOpen] = useState(false);
+  const [radioOpen, setRadioOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reviewToast, setReviewToast] = useState<string | null>(null);
   const [reviewStats, setReviewStats] = useState({
@@ -99,6 +102,7 @@ export function WordbookPage({
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
+      stopWordAudio();
     };
   }, []);
 
@@ -188,6 +192,8 @@ export function WordbookPage({
   const startReviewSession = useCallback(() => {
     const sourceList = filteredWords.length > 0 ? filteredWords : wordbookWords;
     if (sourceList.length === 0) return;
+    setRadioOpen(false);
+    stopWordAudio();
     setReviewQueue(sourceList.map((w) => ({ id: w.id })));
     setReviewIndex(0);
     setReviewRevealed(defaultExpanded);
@@ -198,6 +204,8 @@ export function WordbookPage({
   }, [filteredWords, wordbookWords, defaultExpanded, clearToast]);
 
   const exitReviewSession = useCallback(() => {
+    setRadioOpen(false);
+    stopWordAudio();
     clearToast();
     setIsReviewing(false);
   }, [clearToast]);
@@ -208,6 +216,31 @@ export function WordbookPage({
     : null;
   const isReviewFinished =
     isReviewing && (reviewQueue.length === 0 || reviewIndex >= reviewQueue.length);
+
+  const listRadioWords = useMemo(
+    () => filteredWords.filter((w) => w.chopped !== true),
+    [filteredWords],
+  );
+
+  const reviewRadioWords = useMemo(() => {
+    const seen = new Set<string>();
+    const list: WordEntry[] = [];
+    for (const item of reviewQueue) {
+      if (seen.has(item.id)) continue;
+      const w = wordMap.get(item.id);
+      if (w && w.chopped !== true) {
+        seen.add(item.id);
+        list.push(w);
+      }
+    }
+    return list;
+  }, [reviewQueue, wordMap]);
+
+  const reviewRadioInitialIndex = useMemo(() => {
+    if (!currentReviewWord) return 0;
+    const idx = reviewRadioWords.findIndex((w) => w.id === currentReviewWord.id);
+    return idx >= 0 ? idx : 0;
+  }, [reviewRadioWords, currentReviewWord]);
 
   // Auto-play audio in review mode if enabled
   const currentReviewWordId =
@@ -349,52 +382,73 @@ export function WordbookPage({
 
     return (
       <div
-        className="mx-auto flex min-h-[calc(100dvh-132px)] w-full max-w-2xl flex-1 flex-col gap-3"
+        className={`mx-auto flex min-h-[calc(100dvh-132px)] w-full max-w-2xl flex-1 flex-col gap-3 ${
+          radioOpen ? 'pb-36' : ''
+        }`}
         data-testid="wordbook-review-session"
       >
         {/* Review Session Top Strip */}
         <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-2.5 shadow-xs">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={exitReviewSession}
               data-testid="btn-exit-wordbook-review"
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 text-xs font-semibold text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
             >
               <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
               返回生词本
             </button>
 
-            <span className="truncate text-xs font-semibold text-[var(--ink-primary)]">
-              二次打标复习 ({Math.min(reviewIndex, reviewQueue.length)}/{reviewQueue.length})
-            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRadioOpen((prev) => !prev)}
+                aria-pressed={radioOpen}
+                data-testid="wordbook-btn-radio"
+                className={`inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-colors ${
+                  radioOpen
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-ink)]'
+                }`}
+              >
+                <Headphones className="h-3.5 w-3.5 shrink-0" />
+                <span>随身听</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setDefaultExpanded((prev) => {
-                  const next = !prev;
-                  if (next) setReviewRevealed(true);
-                  return next;
-                });
-              }}
-              aria-pressed={defaultExpanded}
-              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-xs font-medium ${
-                defaultExpanded
-                  ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
-              }`}
-            >
-              {defaultExpanded ? (
-                <Eye className="h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <EyeOff className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span>{defaultExpanded ? '默认展开：开' : '默认展开：关'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDefaultExpanded((prev) => {
+                    const next = !prev;
+                    if (next) setReviewRevealed(true);
+                    return next;
+                  });
+                }}
+                aria-pressed={defaultExpanded}
+                className={`inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-xs font-medium ${
+                  defaultExpanded
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
+                }`}
+              >
+                {defaultExpanded ? (
+                  <Eye className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{defaultExpanded ? '默认展开：开' : '默认展开：关'}</span>
+              </button>
+            </div>
           </div>
 
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+          <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+            <span className="truncate font-semibold text-[var(--ink-primary)]">
+              二次打标复习 ({Math.min(reviewIndex, reviewQueue.length)}/{reviewQueue.length})
+            </span>
+          </div>
+
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
             <div
               className="h-full rounded-full bg-[var(--brand-primary)] transition-all duration-300"
               style={{ width: `${progressPct}%` }}
@@ -621,6 +675,17 @@ export function WordbookPage({
             </section>
           </>
         )}
+
+        <CommuterRadioBar
+          words={reviewRadioWords}
+          initialIndex={reviewRadioInitialIndex}
+          accent={settings.accent}
+          isOpen={radioOpen}
+          onClose={() => setRadioOpen(false)}
+          playSentence={(sentence, accent, rate) =>
+            playSentenceAudio(sentence, { accent, rate })
+          }
+        />
       </div>
     );
   }
@@ -671,17 +736,37 @@ export function WordbookPage({
   }
 
   return (
-    <div className="space-y-3.5" data-testid="wordbook-page">
+    <div
+      className={`space-y-3.5 ${radioOpen ? 'pb-36' : ''}`}
+      data-testid="wordbook-page"
+    >
       {/* Top Clear Stage B Header + 2 Prominent CTAs */}
       <section className="space-y-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
-        <div>
-          <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-            生词本复习 · 二次打标
-          </h2>
-          <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-muted)]">
-            打标结果（忘记 / 模糊 / 认识）将直接驱动 AI 抽查计划 · 共 {counts.all} 词（未打标{' '}
-            {counts.untagged} · 忘记 {counts.forgot} · 模糊 {counts.fuzzy} · 认识 {counts.known}）
-          </p>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+              生词本复习 · 二次打标
+            </h2>
+            <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-muted)]">
+              打标结果（忘记 / 模糊 / 认识）将直接驱动 AI 抽查计划 · 共 {counts.all} 词（未打标{' '}
+              {counts.untagged} · 忘记 {counts.forgot} · 模糊 {counts.fuzzy} · 认识 {counts.known}）
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setRadioOpen((prev) => !prev)}
+            aria-pressed={radioOpen}
+            data-testid="wordbook-btn-radio"
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-colors ${
+              radioOpen
+                ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-ink)]'
+            }`}
+          >
+            <Headphones className="h-3.5 w-3.5 shrink-0" />
+            <span>随身听</span>
+          </button>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -897,6 +982,17 @@ export function WordbookPage({
         }}
         onOpenChapterStory={onOpenChapterStory}
         onNavigateSettings={onNavigateSettings}
+      />
+
+      <CommuterRadioBar
+        words={listRadioWords}
+        initialIndex={0}
+        accent={settings.accent}
+        isOpen={radioOpen}
+        onClose={() => setRadioOpen(false)}
+        playSentence={(sentence, accent, rate) =>
+          playSentenceAudio(sentence, { accent, rate })
+        }
       />
 
       <WordEditorModal

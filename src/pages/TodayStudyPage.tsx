@@ -10,21 +10,28 @@ import {
   Eye,
   EyeOff,
   Globe2,
+  Headphones,
   Newspaper,
   Pencil,
   RotateCcw,
+  Scissors,
   Sparkles,
 } from 'lucide-react';
 import { DualAudioButtons } from '../components/word/AudioButton';
+import { CommuterRadioBar } from '../components/word/CommuterRadioBar';
 import { FrequencyBadge, PosBadge } from '../components/word/PosBadge';
 import { WordAttributesCard } from '../components/word/WordAttributesCard';
 import { WordEditorModal } from '../components/word/WordEditorModal';
-import { playWordAudio } from '../core/audio';
+import { playSentenceAudio, playWordAudio, stopWordAudio } from '../core/audio';
 import {
   buildChapterSummaries,
   getLearnedChapters,
+  isWordLearned,
   markWordLearnedInChapter,
+  restoreChoppedWord,
+  toggleChopWord,
   toggleWordbookMembership,
+  type ChopPrevSnapshot,
 } from '../core/srs';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import { DEFAULT_PACK_ID } from '../core/packManager';
@@ -65,10 +72,6 @@ const STUDY_PACK_SHORT_LABELS: Record<string, string> = {
   'ielts-academic-75': '学术7.5+',
   custom: '自定义词',
 };
-
-function isWordLearned(word: WordEntry): boolean {
-  return Boolean(word.learnedInChapter) || (word.inWordbook && word.bookStatus !== 'new');
-}
 
 function compactChapterTitle(title: string): string {
   return title.replace(/^第\s*\d+\s*章\s*[·:：-]?\s*/, '').trim();
@@ -119,11 +122,19 @@ export function TodayStudyPage({
   const [aiOpen, setAiOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [undoChop, setUndoChop] = useState<{
+    wordId: string;
+    wordText: string;
+    prev: ChopPrevSnapshot;
+    returnIndex: number;
+  } | null>(null);
+  const [radioOpen, setRadioOpen] = useState(false);
   const [editingWord, setEditingWord] = useState<WordEntry | null>(null);
 
   const lastSyncedChapterRef = useRef<string | null>(null);
   const lastPackRef = useRef<PackId | 'custom'>(effectiveStudyPackId);
   const toastTimerRef = useRef<number | null>(null);
+  const undoChopTimerRef = useRef<number | null>(null);
 
   // Reset cursor when switching study pack
   useEffect(() => {
@@ -194,7 +205,19 @@ export function TodayStudyPage({
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
+      if (undoChopTimerRef.current !== null) {
+        window.clearTimeout(undoChopTimerRef.current);
+      }
+      stopWordAudio();
     };
+  }, []);
+
+  const clearUndoChop = useCallback(() => {
+    if (undoChopTimerRef.current !== null) {
+      window.clearTimeout(undoChopTimerRef.current);
+      undoChopTimerRef.current = null;
+    }
+    setUndoChop(null);
   }, []);
 
   const clearToast = useCallback(() => {
@@ -205,20 +228,35 @@ export function TodayStudyPage({
     setToastMessage(null);
   }, []);
 
-  const showToast = useCallback((msg: string) => {
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    setToastMessage(msg);
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = null;
-      setToastMessage(null);
-    }, 2600);
-  }, []);
+  const showToast = useCallback(
+    (msg: string) => {
+      clearUndoChop();
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToastMessage(msg);
+      toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
+        setToastMessage(null);
+      }, 2600);
+    },
+    [clearUndoChop],
+  );
 
   const safeIndex =
     chapterWords.length === 0 ? 0 : Math.min(currentIndex, chapterWords.length - 1);
   const currentWord = chapterWords[safeIndex] ?? null;
+
+  const radioWords = useMemo(
+    () => chapterWords.filter((w) => !w.chopped),
+    [chapterWords],
+  );
+
+  const radioInitialIndex = useMemo(() => {
+    if (!currentWord) return 0;
+    const idx = radioWords.findIndex((w) => w.id === currentWord.id);
+    return idx >= 0 ? idx : 0;
+  }, [radioWords, currentWord]);
 
   const isChapterComplete = Boolean(activeChapterSummary?.isCompleted);
   const showCompletionGate = isChapterComplete && !browsingCompleted;
@@ -292,6 +330,90 @@ export function TodayStudyPage({
     browsingCompleted,
     defaultExpanded,
   ]);
+
+  const handleToggleChop = useCallback(async () => {
+    if (!currentWord || isBusy) return;
+    setIsBusy(true);
+    try {
+      const targetWord = currentWord;
+      const returnIdx = safeIndex;
+      const { updated, prev } = await toggleChopWord(targetWord.id);
+      if (!updated || !prev) return;
+
+      if (updated.chopped) {
+        clearToast();
+        clearUndoChop();
+        setUndoChop({
+          wordId: targetWord.id,
+          wordText: targetWord.word,
+          prev,
+          returnIndex: returnIdx,
+        });
+        undoChopTimerRef.current = window.setTimeout(() => {
+          undoChopTimerRef.current = null;
+          setUndoChop(null);
+        }, 4000);
+
+        const remainingAfter = chapterWords.findIndex(
+          (w, idx) => idx > safeIndex && w.id !== targetWord.id && !isWordLearned(w),
+        );
+        const remainingBefore = chapterWords.findIndex(
+          (w, idx) => idx < safeIndex && w.id !== targetWord.id && !isWordLearned(w),
+        );
+
+        if (browsingCompleted) {
+          if (safeIndex + 1 < chapterWords.length) {
+            setCurrentIndex(safeIndex + 1);
+          } else {
+            setBrowsingCompleted(false);
+          }
+        } else if (remainingAfter >= 0) {
+          setCurrentIndex(remainingAfter);
+        } else if (remainingBefore >= 0) {
+          setCurrentIndex(remainingBefore);
+        } else {
+          setBrowsingCompleted(false);
+        }
+
+        setIsRevealed(defaultExpanded);
+        setAiOpen(false);
+      } else {
+        clearUndoChop();
+        showToast(`已取消斩词：${targetWord.word}`);
+      }
+    } finally {
+      setIsBusy(false);
+    }
+  }, [
+    currentWord,
+    isBusy,
+    safeIndex,
+    clearToast,
+    clearUndoChop,
+    chapterWords,
+    browsingCompleted,
+    defaultExpanded,
+    showToast,
+  ]);
+
+  const handleUndoChop = useCallback(async () => {
+    if (!undoChop || isBusy) return;
+    const snapshot = undoChop;
+    clearUndoChop();
+    setIsBusy(true);
+    try {
+      await restoreChoppedWord(snapshot.wordId, snapshot.prev);
+      const foundIndex = chapterWords.findIndex((w) => w.id === snapshot.wordId);
+      setCurrentIndex(foundIndex >= 0 ? foundIndex : snapshot.returnIndex);
+      if (snapshot.prev.learnedInChapter) {
+        setBrowsingCompleted(true);
+      }
+      setIsRevealed(defaultExpanded);
+      setAiOpen(false);
+    } finally {
+      setIsBusy(false);
+    }
+  }, [undoChop, isBusy, clearUndoChop, chapterWords, defaultExpanded]);
 
   const handleStep = useCallback(
     (delta: number) => {
@@ -401,38 +523,57 @@ export function TodayStudyPage({
 
   return (
     <div
-      className="mx-auto flex min-h-[calc(100dvh-132px)] w-full max-w-2xl flex-1 flex-col gap-3"
+      className={`mx-auto flex min-h-[calc(100dvh-132px)] w-full max-w-2xl flex-1 flex-col gap-3 ${
+        radioOpen ? 'pb-36' : ''
+      }`}
       data-testid="today-study-page"
     >
       {/* Top Concise Chapter Progress & Control Strip */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-2.5 shadow-xs">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)]"
-            data-testid="today-progress-strip"
-          >
-            {activeChapterSummary ? (
-              <>
-                {effectiveStudyPackId !== DEFAULT_PACK_ID && (
-                  <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)]">
-                    {STUDY_PACK_SHORT_LABELS[effectiveStudyPackId] ?? effectiveStudyPackId}
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div
+              className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)]"
+              data-testid="today-progress-strip"
+            >
+              {activeChapterSummary ? (
+                <>
+                  {effectiveStudyPackId !== DEFAULT_PACK_ID && (
+                    <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)]">
+                      {STUDY_PACK_SHORT_LABELS[effectiveStudyPackId] ?? effectiveStudyPackId}
+                    </span>
+                  )}
+                  <span className="rounded-md bg-[var(--brand-soft)] px-2 py-0.5 font-semibold text-[var(--brand-ink)]">
+                    第 {activeChapterSummary.chapter} 章
                   </span>
-                )}
-                <span className="rounded-md bg-[var(--brand-soft)] px-2 py-0.5 font-semibold text-[var(--brand-ink)]">
-                  第 {activeChapterSummary.chapter} 章
-                </span>
-                <span className="font-semibold text-[var(--ink-primary)]">
-                  已学 {learnedCount} / {totalInChapter}
-                </span>
-                {chapterWordbookCount > 0 && (
-                  <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                    生词本 {chapterWordbookCount}
+                  <span className="font-semibold text-[var(--ink-primary)]">
+                    已学 {learnedCount} / {totalInChapter}
                   </span>
-                )}
-              </>
-            ) : (
-              <span>准备章节词库</span>
-            )}
+                  {chapterWordbookCount > 0 && (
+                    <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                      生词本 {chapterWordbookCount}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span>准备章节词库</span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setRadioOpen((prev) => !prev)}
+              aria-pressed={radioOpen}
+              data-testid="btn-toggle-radio"
+              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-colors ${
+                radioOpen
+                  ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-ink)]'
+              }`}
+            >
+              <Headphones className="h-3.5 w-3.5 shrink-0" />
+              <span>随身听</span>
+            </button>
           </div>
 
           <div className="flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0">
@@ -495,7 +636,28 @@ export function TodayStudyPage({
       </section>
 
       {/* Inline Toast Feedback */}
-      {toastMessage && (
+      {undoChop && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="toast-undo-chop"
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#c8d0c4] bg-[#eef1ec] px-3.5 py-1.5 text-xs font-medium text-[#3b4738] shadow-xs dark:border-[#3d4a3c] dark:bg-[#232b22] dark:text-[#c8d4c4]"
+        >
+          <span className="min-w-0 truncate">
+            已斩「<strong className="font-oxford font-semibold">{undoChop.wordText}</strong>」
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleUndoChop()}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#b5c0af] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--brand-ink)] transition-colors hover:border-[var(--brand-primary)] dark:border-[#4b5a4a]"
+          >
+            <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+            <span>撤销</span>
+          </button>
+        </div>
+      )}
+
+      {toastMessage && !undoChop && (
         <div
           role="status"
           aria-live="polite"
@@ -683,14 +845,33 @@ export function TodayStudyPage({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setEditingWord(currentWord)}
-                aria-label="编辑当前词条"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingWord(currentWord)}
+                  aria-label="编辑当前词条"
+                  className="inline-flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleToggleChop()}
+                  aria-pressed={Boolean(currentWord.chopped)}
+                  aria-label={currentWord.chopped ? '取消斩词' : '斩词并标记为已掌握'}
+                  data-testid="btn-chop-word"
+                  className={`inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                    currentWord.chopped
+                      ? 'border-[#b9c6b4] bg-[#eef1ec] text-[#4a5747] dark:border-[#3d4a3c] dark:bg-[#232b22] dark:text-[#b4c2b0]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[#b9c6b4] hover:text-[#4a5747] dark:hover:text-[#b4c2b0]'
+                  }`}
+                >
+                  <Scissors className="h-3.5 w-3.5 shrink-0" />
+                  <span>{currentWord.chopped ? '已斩' : '斩'}</span>
+                </button>
+              </div>
             </div>
 
             {/* Headword + Dual UK/US Audio */}
@@ -892,6 +1073,18 @@ export function TodayStudyPage({
           </section>
         </>
       )}
+
+      {/* Commuter Radio Bar */}
+      <CommuterRadioBar
+        words={radioWords}
+        initialIndex={radioInitialIndex}
+        accent={settings.accent}
+        isOpen={radioOpen}
+        onClose={() => setRadioOpen(false)}
+        playSentence={(sentence, accent, rate) =>
+          playSentenceAudio(sentence, { accent, rate })
+        }
+      />
 
       {/* Edit Modal */}
       <WordEditorModal
