@@ -21,6 +21,7 @@ import { DualAudioButtons } from '../components/word/AudioButton';
 import { CommuterRadioBar } from '../components/word/CommuterRadioBar';
 import { FrequencyBadge, PosBadge } from '../components/word/PosBadge';
 import { WordAttributesCard } from '../components/word/WordAttributesCard';
+import { WordDetailSheet } from '../components/word/WordDetailSheet';
 import { WordEditorModal } from '../components/word/WordEditorModal';
 import { playSentenceAudio, playWordAudio, stopWordAudio } from '../core/audio';
 import {
@@ -43,6 +44,7 @@ import {
   type PackChapterMeta,
   type PackId,
   type StoryMode,
+  type WordDerivative,
   type WordEntry,
 } from '../types';
 
@@ -129,7 +131,13 @@ export function TodayStudyPage({
     returnIndex: number;
   } | null>(null);
   const [radioOpen, setRadioOpen] = useState(false);
+  const [derivativeSheet, setDerivativeSheet] = useState<{
+    rootWord: WordEntry;
+    derivative: WordDerivative;
+  } | null>(null);
   const [editingWord, setEditingWord] = useState<WordEntry | null>(null);
+
+  const allWordIds = useMemo(() => new Set(words.map((w) => w.id)), [words]);
 
   const lastSyncedChapterRef = useRef<string | null>(null);
   const lastPackRef = useRef<PackId | 'custom'>(effectiveStudyPackId);
@@ -459,7 +467,13 @@ export function TodayStudyPage({
         setAiOpen((prev) => !prev);
       },
     },
-    { enabled: !showCompletionGate && currentWord !== null && editingWord === null },
+    {
+      enabled:
+        !showCompletionGate &&
+        currentWord !== null &&
+        editingWord === null &&
+        derivativeSheet === null,
+    },
   );
 
   const learnedCount = activeChapterSummary?.learnedCount ?? 0;
@@ -955,6 +969,11 @@ export function TodayStudyPage({
                     aiOpen={aiOpen}
                     onToggleAi={() => setAiOpen((prev) => !prev)}
                     onNavigateSettings={onNavigateSettings}
+                    allWordIds={allWordIds}
+                    highlightStubbornMnemonic={currentWord.srs.lapses >= 2}
+                    onSelectDerivative={(derivative) =>
+                      setDerivativeSheet({ rootWord: currentWord, derivative })
+                    }
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1084,6 +1103,25 @@ export function TodayStudyPage({
         playSentence={(sentence, accent, rate) =>
           playSentenceAudio(sentence, { accent, rate })
         }
+      />
+
+      {/* Derivative Stack Detail Sheet */}
+      <WordDetailSheet
+        word={derivativeSheet?.rootWord ?? null}
+        initialDerivative={derivativeSheet?.derivative ?? null}
+        preferredAccent={settings.accent}
+        showPhonetics={settings.showPhonetics}
+        allWordIds={allWordIds}
+        onClose={() => setDerivativeSheet(null)}
+        onEdit={(w) => {
+          setDerivativeSheet(null);
+          setEditingWord(w);
+        }}
+        onOpenChapterStory={(chapter, mode) => {
+          setDerivativeSheet(null);
+          onOpenChapterStory(chapter, mode ?? 'chapter_story', effectiveStudyPackId);
+        }}
+        onNavigateSettings={onNavigateSettings}
       />
 
       {/* Edit Modal */}

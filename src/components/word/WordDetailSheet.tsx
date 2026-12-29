@@ -60,26 +60,30 @@ function computeRootKey(
   word: WordEntry | null,
   initialDerivative?: WordDerivative | null,
 ): string {
-  if (initialDerivative && initialDerivative.word.trim()) {
-    return `d:${normalizeWordId(initialDerivative.word)}`;
-  }
-  if (word) {
-    return `w:${word.id}`;
-  }
-  return '';
+  const wKey = word ? `w:${word.id}` : '';
+  const dKey =
+    initialDerivative && initialDerivative.word.trim()
+      ? `d:${normalizeWordId(initialDerivative.word)}`
+      : '';
+  if (wKey && dKey) return `${wKey}->${dKey}`;
+  return dKey || wKey;
 }
 
 function buildInitialStack(
   word: WordEntry | null,
   initialDerivative?: WordDerivative | null,
 ): DetailFrame[] {
-  if (initialDerivative && initialDerivative.word.trim()) {
-    return [{ kind: 'derivative', derivative: initialDerivative }];
-  }
+  const frames: DetailFrame[] = [];
   if (word) {
-    return [{ kind: 'word', wordId: word.id }];
+    frames.push({ kind: 'word', wordId: word.id });
   }
-  return [];
+  if (initialDerivative && initialDerivative.word.trim()) {
+    const termId = normalizeWordId(initialDerivative.word);
+    if (!word || normalizeWordId(word.word) !== termId) {
+      frames.push({ kind: 'derivative', derivative: initialDerivative });
+    }
+  }
+  return frames;
 }
 
 function renderDerivativePosChip(rawPos: string) {
@@ -172,7 +176,8 @@ export function WordDetailSheet({
 
   // Reset stack and stop audio whenever root word / initialDerivative changes or sheet closes
   useEffect(() => {
-    navSeqRef.current += 1;
+    const reqSeq = ++navSeqRef.current;
+    let cancelled = false;
     enrichAbortRef.current?.abort();
     enrichAbortRef.current = null;
     stopWordAudio();
@@ -191,6 +196,37 @@ export function WordDetailSheet({
     if (bodyScrollRef.current) {
       bodyScrollRef.current.scrollTop = 0;
     }
+
+    // Resolve initialDerivative against local IndexedDB so already-collected
+    // derivatives open as full word frames instead of uncollected previews.
+    if (initialDerivative && initialDerivative.word.trim()) {
+      const targetId = normalizeWordId(initialDerivative.word);
+      void findWordByDerivativeTerm(initialDerivative.word).then((found) => {
+        if (cancelled || !mountedRef.current || navSeqRef.current !== reqSeq || !found) {
+          return;
+        }
+        cachedWordsRef.current.set(found.id, found);
+        setStackState((prev) => {
+          if (prev.rootKey !== rootKey) return prev;
+          const idx = prev.frames.findIndex(
+            (frame) =>
+              frame.kind === 'derivative' &&
+              normalizeWordId(frame.derivative.word) === targetId,
+          );
+          if (idx < 0) return prev;
+          const nextFrames = prev.frames.slice();
+          nextFrames[idx] = { kind: 'word', wordId: found.id };
+          return {
+            rootKey,
+            frames: nextFrames,
+          };
+        });
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rootKey]);
 
