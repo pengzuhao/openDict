@@ -6,6 +6,10 @@ import { expect, test, type ConsoleMessage, type Locator, type Page } from '@pla
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(CURRENT_DIR, '..', '..');
 const SAMPLE_CSV_PATH = path.join(REPO_ROOT, 'examples', 'ielts-sample.csv');
+const PKG_VERSION = JSON.parse(
+  await fs.readFile(path.join(REPO_ROOT, 'package.json'), 'utf8'),
+).version as string;
+const EXPECTED_APP_VERSION = `v${PKG_VERSION}`;
 
 interface ErrorTracker {
   consoleErrors: string[];
@@ -1712,7 +1716,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     // Verify update card renders current version
     await expect(page.getByTestId('app-update-card')).toBeVisible();
-    await expect(page.getByTestId('app-current-version')).toContainText('v1.2.1');
+    await expect(page.getByTestId('app-current-version')).toContainText(EXPECTED_APP_VERSION);
 
     // Positive path: GitHub Releases reports newer v9.9.0 with Android APK asset
     await page.route('https://api.github.com/repos/pengzuhao/openDict/releases/latest', (route) =>
@@ -1739,7 +1743,9 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     await page.getByTestId('btn-check-update').click();
     await expect(page.getByTestId('app-update-available')).toBeVisible();
-    await expect(page.getByTestId('app-update-available')).toContainText('v1.2.1 → v9.9.0');
+    await expect(page.getByTestId('app-update-available')).toContainText(
+      `${EXPECTED_APP_VERSION} → v9.9.0`,
+    );
     const downloadLink = page.getByTestId('link-download-update');
     await expect(downloadLink).toBeVisible();
     await expect(downloadLink).toHaveAttribute(

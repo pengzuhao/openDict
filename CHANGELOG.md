@@ -4,6 +4,16 @@ All notable changes to OpenDict will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-30
+
+### Added
+- **4-Tier Sentence/Story TTS Failover & Chunked Narration (`src/core/audio.ts`, `src/core/nativeTts.ts`)**: Splits long sentences/paragraphs into `≤140`-character chunks with seamless progression and routes playback through **Baidu TTS → Google TTS → Capacitor Native TTS (`@capacitor-community/text-to-speech@6.1.0`) → Web Speech API**. Native Android/iOS fetches online MP3 bytes via `CapacitorHttp` (`blob` + `>512B` check) to avoid Referer blocking and supports full offline speech fallback.
+- **No-Referrer & CSP Media Allowlist (`index.html`, `vite.config.ts`)**: Adds `<meta name="referrer" content="no-referrer" />` and allows `https://fanyi.baidu.com`, `https://translate.google.com`, and `blob:` in `PRODUCTION_CSP` `media-src`.
+
+### Fixed
+- **Commuter Radio Early Cutoff (`src/core/audio.ts`, `CommuterRadioBar`, `TodayStudyPage`, `WordbookPage`)**: Adds `rate` and `onEnd` support to `playWordAudio`, ensures `playbackRate` is re-applied inside `playing`, waits for actual `ended`/`onend` (with a safety timeout and fast skip on `{ ok: false }`) before advancing, and stabilizes `useEffect` dependencies to prevent `useLiveQuery` refreshes from restarting playback mid-word.
+- **E2E Update Version Check (`tests/e2e/app.spec.ts`)**: Reads the current app version dynamically from `package.json` instead of hardcoding `v1.2.1`.
+
 ## [1.3.0] - 2026-12-30
 
 ### Added
