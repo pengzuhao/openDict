@@ -42,12 +42,12 @@ export function StudioPage({
   const words = propWords ?? queriedWords ?? [];
 
   return (
-    <div className="min-w-0 space-y-3 pb-6">
+    <div className="min-w-0 space-y-2.5 pb-6">
       {/* Top 2 Crisp V1 Primary Tabs: AI 故事 & AI 抽查计划 */}
       <div
         role="tablist"
         aria-label="AI 故事与抽查计划"
-        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
+        className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5"
       >
         <button
           type="button"
@@ -55,7 +55,7 @@ export function StudioPage({
           aria-selected={subTab === 'story'}
           data-testid="tab-story"
           onClick={() => setSubTab('story')}
-          className={`inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all ${
+          className={`inline-flex min-h-[40px] touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all ${
             subTab === 'story'
               ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
               : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -71,7 +71,7 @@ export function StudioPage({
           aria-selected={subTab === 'plan'}
           data-testid="tab-plan"
           onClick={() => setSubTab('plan')}
-          className={`inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all ${
+          className={`inline-flex min-h-[40px] touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all ${
             subTab === 'plan'
               ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
               : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'

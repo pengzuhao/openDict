@@ -16,9 +16,9 @@ export const ALL_CHECK_QUESTION_TYPES: readonly CheckQuestionType[] = [
 ] as const;
 
 export const CHECK_QUESTION_TYPE_LABELS: Record<CheckQuestionType, string> = {
-  audio_spelling: '听发音拼写',
-  en_to_meaning: '看英语复习语义',
-  meaning_to_spelling: '看语义拼写',
+  audio_spelling: '听音拼写',
+  en_to_meaning: '看英释义',
+  meaning_to_spelling: '看义拼写',
 };
 
 const DEFAULT_MAX_ITEMS = 12;
@@ -186,8 +186,8 @@ export function buildLocalCheckPlan(
   }
 
   const summary = isFallbackDemo
-    ? `${summaryParts[0]}，均衡覆盖「听发音拼写 / 看英语复习语义 / 看语义拼写」。`
-    : `本次按遗忘风险优先编排（${summaryParts.join(' · ')}），均衡覆盖「听发音拼写 / 看英语复习语义 / 看语义拼写」3 种抽查模式。`;
+    ? `${summaryParts[0]}，均衡覆盖「听音拼写 / 看英释义 / 看义拼写」。`
+    : `本次按遗忘风险优先编排（${summaryParts.join(' · ')}），均衡覆盖「听音拼写 / 看英释义 / 看义拼写」3 种抽查模式。`;
 
   return {
     id: makePlanId('local'),
@@ -232,7 +232,7 @@ function buildAiCheckPlanPrompt(
     '}',
     '严格要求：',
     '1. 每个 item 的 wordId 必须严格来自候选清单，绝对禁止编造不存在的 wordId；不要重复选择同一个 wordId。',
-    '2. type 必须均衡覆盖 3 种题型：audio_spelling（听发音拼写）、en_to_meaning（看英语复习语义）、meaning_to_spelling（看语义拼写）。',
+    '2. type 必须均衡覆盖 3 种题型：audio_spelling（听音拼写）、en_to_meaning（看英释义）、meaning_to_spelling（看义拼写）。',
     `3. 抽查条数最多 ${maxItems} 条，优先安排 forgot 与 fuzzy 词条。`,
   ].join('\n');
 

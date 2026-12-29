@@ -13,9 +13,11 @@ import {
 import { saveQuizSession } from '../../db';
 import { playWordAudio } from '../../core/audio';
 import {
+  autoAddWrongWordToWordbook,
   buildChapterSummaries,
   recordWordbookReview,
   toggleWordbookMembership,
+  undoAutoAddedWord,
 } from '../../core/srs';
 import { diffSpelling, type SpellingCharDiff } from '../../core/clozeEngine';
 import type { AccentType, WordEntry } from '../../types';
@@ -55,6 +57,9 @@ export function DictationPanel({
   } | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
   const [wrongWordIds, setWrongWordIds] = useState<string[]>([]);
+  const [autoAddState, setAutoAddState] = useState<
+    Record<string, 'auto_added' | 'already_in' | 'undone'>
+  >({});
   const [wordbookNotice, setWordbookNotice] = useState<Record<string, string>>({});
   const [audioNote, setAudioNote] = useState<string | null>(null);
   const [isFinished, setIsFinished] = useState(false);
@@ -105,6 +110,7 @@ export function DictationPanel({
     setCheckedDiff(null);
     setCorrectCount(0);
     setWrongWordIds([]);
+    setAutoAddState({});
     setWordbookNotice({});
     setIsFinished(false);
     startedAtRef.current = Date.now();
@@ -134,6 +140,17 @@ export function DictationPanel({
       setWrongWordIds((prev) =>
         prev.includes(currentWord.id) ? prev : [...prev, currentWord.id],
       );
+      const wasInWordbook = Boolean(currentWord.inWordbook);
+      setAutoAddState((prev) => ({
+        ...prev,
+        [currentWord.id]: wasInWordbook ? 'already_in' : 'auto_added',
+      }));
+      const addRes = await autoAddWrongWordToWordbook(currentWord.id);
+      if (addRes.alreadyInWordbook) {
+        setAutoAddState((prev) => ({ ...prev, [currentWord.id]: 'already_in' }));
+      } else if (addRes.addedNow) {
+        setAutoAddState((prev) => ({ ...prev, [currentWord.id]: 'auto_added' }));
+      }
     }
 
     // Replay pronunciation after checking to reinforce auditory-orthographic link
@@ -142,7 +159,15 @@ export function DictationPanel({
 
   const handleManualAddWordbook = async (wordId: string) => {
     await toggleWordbookMembership(wordId, true);
+    setAutoAddState((prev) => ({ ...prev, [wordId]: 'auto_added' }));
     setWordbookNotice((prev) => ({ ...prev, [wordId]: '已入生词本' }));
+  };
+
+  const handleUndoAutoAdd = async (wordId: string) => {
+    if (autoAddState[wordId] !== 'auto_added') return;
+    await undoAutoAddedWord(wordId, true);
+    setAutoAddState((prev) => ({ ...prev, [wordId]: 'undone' }));
+    setWordbookNotice((prev) => ({ ...prev, [wordId]: '已撤销自动加入' }));
   };
 
   const handleMarkForgot = async (wordId: string) => {
@@ -196,6 +221,7 @@ export function DictationPanel({
     setCheckedDiff(null);
     setCorrectCount(0);
     setWrongWordIds([]);
+    setAutoAddState({});
     setWordbookNotice({});
     setIsFinished(false);
     startedAtRef.current = Date.now();
@@ -472,9 +498,29 @@ export function DictationPanel({
                   )}
                 </div>
 
-                {/* V1 Two-Stage Rule: 1-tap 加入生词本 if not in wordbook; ONLY allow 标为忘记 when already in wordbook */}
+                {/* Wrong answers auto-add to Wordbook with safe undo; pre-existing items stay non-destructive */}
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {!currentWord.inWordbook ? (
+                  {!checkedDiff.isCorrect && autoAddState[currentWord.id] === 'auto_added' ? (
+                    <button
+                      type="button"
+                      data-testid="btn-dictation-wordbook-undo"
+                      onClick={() => void handleUndoAutoAdd(currentWord.id)}
+                      className="inline-flex min-h-[38px] touch-manipulation items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-100/70 px-2.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-200/70 dark:border-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200"
+                    >
+                      <BookmarkCheck className="h-3.5 w-3.5" />
+                      <span>已自动加入生词本 · 撤销</span>
+                    </button>
+                  ) : !checkedDiff.isCorrect && autoAddState[currentWord.id] === 'undone' ? (
+                    <button
+                      type="button"
+                      data-testid="btn-dictation-wordbook"
+                      onClick={() => void handleManualAddWordbook(currentWord.id)}
+                      className="inline-flex min-h-[38px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                    >
+                      <BookmarkPlus className="h-3.5 w-3.5" />
+                      <span>已撤销 · 重新加入</span>
+                    </button>
+                  ) : !currentWord.inWordbook ? (
                     <button
                       type="button"
                       data-testid="btn-dictation-wordbook"
@@ -491,7 +537,7 @@ export function DictationPanel({
                         className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-100/70 px-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200"
                       >
                         <BookmarkCheck className="h-3.5 w-3.5" />
-                        <span>{wordbookNotice[currentWord.id] ?? '已在生词本'}</span>
+                        <span>{wordbookNotice[currentWord.id] ?? '已在生词本中'}</span>
                       </span>
                       {!checkedDiff.isCorrect && currentWord.bookStatus !== 'forgot' && (
                         <button

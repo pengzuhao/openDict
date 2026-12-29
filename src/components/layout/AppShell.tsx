@@ -4,7 +4,6 @@ import {
   BookOpen,
   Cloud,
   CloudOff,
-  Database,
   Layers,
   Monitor,
   Moon,
@@ -51,7 +50,6 @@ export interface AppShellProps {
 export function AppShell({
   activeTab,
   onSelectTab,
-  onOpenAdmin,
   dueCount,
   wordbookAlertCount,
   accent,
@@ -94,17 +92,24 @@ export function AppShell({
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-primary)] font-oxford text-sm font-bold text-white shadow-xs">
                 O
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 leading-tight">
                 <div className="flex items-baseline gap-1.5">
                   <h1 className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-[var(--ink-primary)]">
                     {pageTitle}
                   </h1>
                   {!isMobileFrame && (
-                    <span className="hidden text-[11px] font-medium text-[var(--ink-muted)] sm:inline">
-                      OpenDict
+                    <span className="hidden whitespace-nowrap text-[11px] font-medium text-[var(--ink-muted)] md:inline">
+                      OpenDict · 雅思
                     </span>
                   )}
                 </div>
+                <p
+                  className={`whitespace-nowrap text-[10px] font-medium leading-tight text-[var(--ink-muted)] ${
+                    isMobileFrame ? 'block' : 'md:hidden'
+                  }`}
+                >
+                  OpenDict · 雅思
+                </p>
               </div>
             </div>
 
@@ -193,24 +198,6 @@ export function AppShell({
                 )}
               </button>
 
-              {/* Subtle Admin Publisher Console Icon Button */}
-              {onOpenAdmin && (
-                <button
-                  type="button"
-                  onClick={onOpenAdmin}
-                  title="后台词库发布台"
-                  aria-label="进入后台词库发布台"
-                  data-testid="header-admin-btn"
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors ${
-                    activeTab === 'admin'
-                      ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  <Database className="h-4 w-4" />
-                </button>
-              )}
-
               {/* Desktop Mobile-Preview vs Wide-Workbench Switch */}
               <div
                 className="hidden min-h-[40px] items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] p-0.5 md:inline-flex"
@@ -223,8 +210,8 @@ export function AppShell({
                   aria-label="手机视图"
                   title="手机视图"
                   data-testid="layout-btn-mobile"
-                  className={`inline-flex h-9 items-center justify-center gap-1 rounded-md text-[11px] font-medium transition-colors ${
-                    isMobileFrame ? 'w-8' : 'px-2'
+                  className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-md text-[11px] font-medium transition-colors ${
+                    isMobileFrame ? 'min-w-[36px] px-1.5' : 'px-2.5'
                   } ${
                     isMobileFrame
                       ? 'bg-[var(--brand-soft)] text-[var(--brand-ink)]'
@@ -241,8 +228,8 @@ export function AppShell({
                   aria-label="宽屏视图"
                   title="宽屏视图"
                   data-testid="layout-btn-wide"
-                  className={`inline-flex h-9 items-center justify-center gap-1 rounded-md text-[11px] font-medium transition-colors ${
-                    isMobileFrame ? 'w-8' : 'px-2'
+                  className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-md text-[11px] font-medium transition-colors ${
+                    isMobileFrame ? 'min-w-[36px] px-1.5' : 'px-2.5'
                   } ${
                     !isMobileFrame
                       ? 'bg-[var(--brand-soft)] text-[var(--brand-ink)]'

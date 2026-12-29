@@ -12,10 +12,11 @@ import {
 import { saveQuizSession } from '../../db';
 import { playWordAudio } from '../../core/audio';
 import {
+  autoAddWrongWordToWordbook,
   buildChapterSummaries,
-  getLearnedChapters,
   recordWordbookReview,
   toggleWordbookMembership,
+  undoAutoAddedWord,
 } from '../../core/srs';
 import { buildDistractorMeanings } from '../../core/checkPlanEngine';
 import type { AccentType, WordEntry } from '../../types';
@@ -67,7 +68,10 @@ export function MeaningReviewPanel({
   defaultAccent,
 }: MeaningReviewPanelProps) {
   const chapters = useMemo(() => buildChapterSummaries(words), [words]);
-  const learnedChapters = useMemo(() => getLearnedChapters(words), [words]);
+  const learnedWordCount = useMemo(
+    () => words.filter((w) => w.learnedInChapter || w.bookStatus !== 'new').length,
+    [words],
+  );
 
   const [source, setSource] = useState<MeaningSource>('chapter');
   const [interaction, setInteraction] = useState<ReviewInteraction>('choice');
@@ -81,6 +85,9 @@ export function MeaningReviewPanel({
 
   const [correctCount, setCorrectCount] = useState(0);
   const [wrongWordIds, setWrongWordIds] = useState<string[]>([]);
+  const [autoAddState, setAutoAddState] = useState<
+    Record<string, 'auto_added' | 'already_in' | 'undone'>
+  >({});
   const [wordbookNotice, setWordbookNotice] = useState<Record<string, string>>({});
   const [isFinished, setIsFinished] = useState(false);
   const [startedAt, setStartedAt] = useState<number>(() => Date.now());
@@ -126,6 +133,7 @@ export function MeaningReviewPanel({
     setCheckedCorrect(null);
     setCorrectCount(0);
     setWrongWordIds([]);
+    setAutoAddState({});
     setWordbookNotice({});
     setIsFinished(false);
     setStartedAt(Date.now());
@@ -141,6 +149,21 @@ export function MeaningReviewPanel({
 
   const correctMeaning = currentWord ? getPrimaryMeaning(currentWord) : '';
 
+  const recordWrongAnswerAutoAdd = async (word: WordEntry) => {
+    setWrongWordIds((prev) => (prev.includes(word.id) ? prev : [...prev, word.id]));
+    const wasInWordbook = Boolean(word.inWordbook);
+    setAutoAddState((prev) => ({
+      ...prev,
+      [word.id]: wasInWordbook ? 'already_in' : 'auto_added',
+    }));
+    const addRes = await autoAddWrongWordToWordbook(word.id);
+    if (addRes.alreadyInWordbook) {
+      setAutoAddState((prev) => ({ ...prev, [word.id]: 'already_in' }));
+    } else if (addRes.addedNow) {
+      setAutoAddState((prev) => ({ ...prev, [word.id]: 'auto_added' }));
+    }
+  };
+
   const handleChooseOption = (option: string) => {
     if (!currentWord || checkedCorrect !== null) return;
     const isCorrect = option === correctMeaning;
@@ -149,9 +172,7 @@ export function MeaningReviewPanel({
     if (isCorrect) {
       setCorrectCount((c) => c + 1);
     } else {
-      setWrongWordIds((prev) =>
-        prev.includes(currentWord.id) ? prev : [...prev, currentWord.id],
-      );
+      void recordWrongAnswerAutoAdd(currentWord);
     }
   };
 
@@ -161,15 +182,21 @@ export function MeaningReviewPanel({
     if (isCorrect) {
       setCorrectCount((c) => c + 1);
     } else {
-      setWrongWordIds((prev) =>
-        prev.includes(currentWord.id) ? prev : [...prev, currentWord.id],
-      );
+      void recordWrongAnswerAutoAdd(currentWord);
     }
   };
 
   const handleAddWordbook = async (wordId: string) => {
     await toggleWordbookMembership(wordId, true);
+    setAutoAddState((prev) => ({ ...prev, [wordId]: 'auto_added' }));
     setWordbookNotice((prev) => ({ ...prev, [wordId]: '已入生词本' }));
+  };
+
+  const handleUndoAutoAdd = async (wordId: string) => {
+    if (autoAddState[wordId] !== 'auto_added') return;
+    await undoAutoAddedWord(wordId, true);
+    setAutoAddState((prev) => ({ ...prev, [wordId]: 'undone' }));
+    setWordbookNotice((prev) => ({ ...prev, [wordId]: '已撤销自动加入' }));
   };
 
   const handleMarkForgot = async (wordId: string) => {
@@ -214,6 +241,7 @@ export function MeaningReviewPanel({
     setCheckedCorrect(null);
     setCorrectCount(0);
     setWrongWordIds([]);
+    setAutoAddState({});
     setWordbookNotice({});
     setIsFinished(false);
     setStartedAt(Date.now());
@@ -227,7 +255,7 @@ export function MeaningReviewPanel({
           {(
             [
               { id: 'chapter', label: '章节' },
-              { id: 'learned', label: `已学(${learnedChapters.length}章)` },
+              { id: 'learned', label: `已学(${learnedWordCount}词)` },
               { id: 'wordbook', label: '生词本' },
               { id: 'highfreq', label: '高频词' },
             ] as { id: MeaningSource; label: string }[]
@@ -315,7 +343,7 @@ export function MeaningReviewPanel({
             当前词源暂无可复习词条
           </p>
           <p className="mt-1 text-xs text-[var(--ink-muted)]">
-            可切换到「章节」或「高频词」立即练习看英语复习语义。
+            可切换到「章节」或「高频词」立即练习看英释义。
           </p>
         </div>
       ) : isFinished ? (
@@ -326,7 +354,7 @@ export function MeaningReviewPanel({
           <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-600 dark:text-emerald-400" />
           <div>
             <h3 className="text-lg font-bold text-[var(--ink-primary)]">
-              看英语复习语义完成
+              看英释义完成
             </h3>
             <p className="mt-1 text-sm text-[var(--ink-secondary)]">
               准确识别{' '}
@@ -527,9 +555,30 @@ export function MeaningReviewPanel({
                   {checkedCorrect ? '语义识别准确！' : `正确释义：${correctMeaning}`}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {!currentWord.inWordbook ? (
+                  {!checkedCorrect && autoAddState[currentWord.id] === 'auto_added' ? (
                     <button
                       type="button"
+                      data-testid="btn-meaning-wordbook-undo"
+                      onClick={() => void handleUndoAutoAdd(currentWord.id)}
+                      className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200"
+                    >
+                      <BookmarkCheck className="h-3.5 w-3.5" />
+                      <span>已自动加入生词本 · 撤销</span>
+                    </button>
+                  ) : !checkedCorrect && autoAddState[currentWord.id] === 'undone' ? (
+                    <button
+                      type="button"
+                      data-testid="btn-meaning-wordbook"
+                      onClick={() => void handleAddWordbook(currentWord.id)}
+                      className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                    >
+                      <BookmarkPlus className="h-3.5 w-3.5" />
+                      <span>已撤销 · 重新加入</span>
+                    </button>
+                  ) : !currentWord.inWordbook ? (
+                    <button
+                      type="button"
+                      data-testid="btn-meaning-wordbook"
                       onClick={() => void handleAddWordbook(currentWord.id)}
                       className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
                     >
@@ -538,9 +587,12 @@ export function MeaningReviewPanel({
                     </button>
                   ) : (
                     <>
-                      <span className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200">
+                      <span
+                        data-testid="btn-meaning-wordbook"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200"
+                      >
                         <BookmarkCheck className="h-3.5 w-3.5" />
-                        <span>{wordbookNotice[currentWord.id] ?? '已在生词本'}</span>
+                        <span>{wordbookNotice[currentWord.id] ?? '已在生词本中'}</span>
                       </span>
                       {!checkedCorrect && currentWord.bookStatus !== 'forgot' && (
                         <button

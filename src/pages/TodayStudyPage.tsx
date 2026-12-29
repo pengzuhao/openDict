@@ -413,22 +413,24 @@ export function TodayStudyPage({
               ) : (
                 <EyeOff className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span>默认展开</span>
+              <span>{defaultExpanded ? '默认展开：开' : '默认展开：关'}</span>
             </button>
           </div>
         </div>
 
         {/* Hairline Chapter Progress Bar */}
-        <div className="mt-2.5 flex items-center gap-2">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-            <div
-              className="h-full rounded-full bg-[var(--brand-primary)] transition-all duration-300"
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
-          <span className="shrink-0 font-mono text-[11px] text-[var(--ink-muted)]">
-            {learnedCount}/{totalInChapter}
-          </span>
+        <div
+          className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]"
+          role="progressbar"
+          aria-valuenow={learnedCount}
+          aria-valuemin={0}
+          aria-valuemax={totalInChapter}
+          aria-label="本章学习进度"
+        >
+          <div
+            className="h-full rounded-full bg-[var(--brand-primary)] transition-all duration-300"
+            style={{ width: `${progressPercent}%` }}
+          />
         </div>
       </section>
 
@@ -654,10 +656,17 @@ export function TodayStudyPage({
                   )}
                   <div className="space-y-1">
                     <p className="text-sm font-semibold text-[var(--ink-primary)]">
-                      点击此处或按 Space 展开完整 9 项词条详情
+                      点击此处
+                      {isWideLayout && (
+                        <span className="hidden md:[@media(hover:hover)_and_(pointer:fine)]:inline">
+                          或按 Space{' '}
+                        </span>
+                      )}
+                      展开完整 9 项词条详情
                     </p>
-                    <p className="text-xs text-[var(--ink-muted)]">
-                      包含字母组成、词性用法、高频词组、例句、派生词与 AI 释义
+                    <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+                      含字母组成、词性搭配、例句、派生与{' '}
+                      <span className="whitespace-nowrap">AI 释义</span>
                     </p>
                   </div>
                 </button>

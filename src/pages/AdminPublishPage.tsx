@@ -20,6 +20,7 @@ import { db } from '../db';
 import { AiClientError } from '../core/aiClient';
 import { enrichWordAttributesWithAi } from '../core/aiCacheService';
 import {
+  AdminMiddlewareUnavailableError,
   checkExistingWordConflict,
   createAdminDraftWord,
   deleteAdminDraft,
@@ -148,6 +149,7 @@ export function AdminPublishPage({
   const githubQueryDirtyRef = useRef(false);
   const [isSearchingGithub, setIsSearchingGithub] = useState(false);
   const [githubError, setGithubError] = useState<string | null>(null);
+  const [middlewareUnavailable, setMiddlewareUnavailable] = useState<string | null>(null);
   const [githubResult, setGithubResult] = useState<GithubSearchResponse | null>(null);
   const [manualWord, setManualWord] = useState('');
 
@@ -229,6 +231,11 @@ export function AdminPublishPage({
   const handleUpdatePipeline = async (patch: Partial<AdminPipelineConfig>) => {
     setGithubError(null);
     setVerifyError(null);
+    setMiddlewareUnavailable(null);
+    if (patch.enabled === false) {
+      setGithubResult(null);
+      setActiveVerification(null);
+    }
     await onUpdateSettings({
       adminPipeline: {
         ...pipelineConfig,
@@ -239,6 +246,7 @@ export function AdminPublishPage({
 
   const handleGithubSearch = async () => {
     setGithubError(null);
+    setMiddlewareUnavailable(null);
     setIsSearchingGithub(true);
     try {
       const effectiveQuery = githubQuery.trim() || 'ielts vocabulary';
@@ -254,7 +262,14 @@ export function AdminPublishPage({
       setGithubResult(res);
     } catch (err) {
       if (!mountedRef.current) return;
-      setGithubError(err instanceof Error ? err.message : 'GitHub 词库检索失败，请稍后重试');
+      // Clear stale candidate lists so UI never pretends old results came from the failed request
+      setGithubResult(null);
+      if (err instanceof AdminMiddlewareUnavailableError) {
+        setMiddlewareUnavailable(err.message);
+        setGithubError(null);
+      } else {
+        setGithubError(err instanceof Error ? err.message : 'GitHub 词库检索失败，请稍后重试');
+      }
     } finally {
       if (mountedRef.current) {
         setIsSearchingGithub(false);
@@ -280,6 +295,7 @@ export function AdminPublishPage({
 
     const reqSeq = ++verifySeqRef.current;
     setVerifyError(null);
+    setMiddlewareUnavailable(null);
     setAiError(null);
     setAiNotice(null);
     setValidationError(null);
@@ -342,7 +358,14 @@ export function AdminPublishPage({
       scrollToEditor();
     } catch (err) {
       if (!mountedRef.current || verifySeqRef.current !== reqSeq) return;
-      setVerifyError(err instanceof Error ? err.message : '多事实源交叉验证失败');
+      // Clear stale verification state so UI never masks a failed request
+      setActiveVerification(null);
+      if (err instanceof AdminMiddlewareUnavailableError) {
+        setMiddlewareUnavailable(err.message);
+        setVerifyError(null);
+      } else {
+        setVerifyError(err instanceof Error ? err.message : '多事实源交叉验证失败');
+      }
     } finally {
       if (mountedRef.current && verifySeqRef.current === reqSeq) {
         setIsVerifyingWord(null);
@@ -398,7 +421,7 @@ export function AdminPublishPage({
           usPhonetic: draft.attributes.phonetics.us,
           pos: draft.attributes.pos,
           definitions: draft.attributes.posMeanings
-            .map((m) => m.englishDef || m.meaning)
+            .map((m) => m.englishDef || '')
             .filter(Boolean),
           examples: draft.attributes.examples.map((e) => e.sentence).filter(Boolean),
           frequency: draft.attributes.frequency,
@@ -644,18 +667,18 @@ export function AdminPublishPage({
 
   const renderSourceCard = (src: VerificationSourceResult) => {
     const statusBadge = !src.ok ? (
-      <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-        <XCircle className="h-3 w-3" />
-        <span>{src.error ? `异常 (${src.error.slice(0, 18)})` : '超时/失败'}</span>
+      <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+        <XCircle className="h-3 w-3 shrink-0" />
+        <span>请求失败</span>
       </span>
     ) : src.wordFound ? (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-        <CheckCircle2 className="h-3 w-3" />
+      <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+        <CheckCircle2 className="h-3 w-3 shrink-0" />
         <span>命中</span>
       </span>
     ) : (
-      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-muted)]">
-        <ShieldQuestion className="h-3 w-3" />
+      <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-muted)]">
+        <ShieldQuestion className="h-3 w-3 shrink-0" />
         <span>未收录</span>
       </span>
     );
@@ -664,7 +687,11 @@ export function AdminPublishPage({
       <div
         key={src.source}
         data-testid={`verify-source-${src.source}`}
-        className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-xs"
+        className={`space-y-2 rounded-xl border p-3 text-xs ${
+          !src.ok
+            ? 'border-rose-200 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20'
+            : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)]'
+        }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <span className="font-bold text-[var(--ink-primary)]">
@@ -672,6 +699,36 @@ export function AdminPublishPage({
           </span>
           {statusBadge}
         </div>
+
+        {!src.ok && (
+          <div className="space-y-2 text-[11px] text-rose-800 dark:text-rose-200">
+            <p className="leading-relaxed break-words">
+              {src.error ? `失败原因：${src.error}` : '源站超时或暂时不可用'}
+              {src.error?.includes('403')
+                ? '（可能被源站限流或拦截）'
+                : ''}
+            </p>
+            {isPipelineEnabled && activeVerification && (
+              <button
+                type="button"
+                data-testid={`btn-retry-source-${src.source}`}
+                disabled={Boolean(isVerifyingWord)}
+                onClick={() =>
+                  void handleVerifyAndOpenDraft(activeVerification.word, {
+                    sourceRepo: activeDraft?.sourceRepo,
+                    sourceUrl: activeDraft?.sourceUrl,
+                  })
+                }
+                className="inline-flex min-h-[32px] shrink-0 whitespace-nowrap touch-manipulation items-center gap-1 rounded-lg border border-rose-300 bg-[var(--bg-card)] px-2.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 shrink-0 ${isVerifyingWord ? 'animate-spin' : ''}`}
+                />
+                <span>重试核验</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {src.ok && src.wordFound && (
           <div className="space-y-1.5 text-[11px] text-[var(--ink-secondary)]">
@@ -747,6 +804,31 @@ export function AdminPublishPage({
       {/* Persistent Switch Card */}
       <AdminPipelineSwitch config={pipelineConfig} onChange={handleUpdatePipeline} />
 
+      {/* Explicit Static-Hosting / Middleware-Unavailable Error Banner */}
+      {middlewareUnavailable && (
+        <div
+          role="alert"
+          data-testid="admin-middleware-unavailable-banner"
+          className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 shadow-xs dark:border-amber-700/80 dark:bg-amber-950/40 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-700 dark:text-amber-400" />
+            <div className="min-w-0 space-y-1">
+              <p className="font-bold">本地词库中间件不可用</p>
+              <p className="leading-relaxed">{middlewareUnavailable}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCreateManualDraft()}
+            className="inline-flex min-h-[40px] shrink-0 whitespace-nowrap touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-amber-400 bg-[var(--bg-card)] px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-100/60 dark:border-amber-700 dark:text-amber-200"
+          >
+            <FilePlus2 className="h-4 w-4 shrink-0" />
+            <span>手动新建词条</span>
+          </button>
+        </div>
+      )}
+
       {/* Step 1: GitHub Search & Manual Candidate Input */}
       <section className="space-y-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -788,7 +870,7 @@ export function AdminPublishPage({
             type="submit"
             data-testid="btn-admin-github-search"
             disabled={!isPipelineEnabled || isSearchingGithub}
-            className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex min-h-[44px] shrink-0 whitespace-nowrap touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Search className={`h-4 w-4 shrink-0 ${isSearchingGithub ? 'animate-pulse' : ''}`} />
             <span>{isSearchingGithub ? '正在检索 GitHub...' : '搜索 GitHub 词库'}</span>
@@ -815,7 +897,7 @@ export function AdminPublishPage({
                 data-testid="btn-admin-verify-manual"
                 disabled={!isPipelineEnabled || Boolean(isVerifyingWord) || !manualWord.trim()}
                 onClick={() => void handleVerifyAndOpenDraft(manualWord)}
-                className="inline-flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
+                className="inline-flex min-h-[44px] flex-1 shrink-0 whitespace-nowrap touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
               >
                 <ShieldCheck className="h-4 w-4 shrink-0" />
                 <span>
@@ -829,7 +911,7 @@ export function AdminPublishPage({
                 type="button"
                 data-testid="btn-admin-create-manual"
                 onClick={() => void handleCreateManualDraft()}
-                className="inline-flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] sm:flex-none"
+                className="inline-flex min-h-[44px] flex-1 shrink-0 whitespace-nowrap touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] sm:flex-none"
               >
                 <FilePlus2 className="h-4 w-4 shrink-0" />
                 <span>手动新建词条</span>
@@ -890,7 +972,7 @@ export function AdminPublishPage({
                             sourceUrl: cand.sourceUrl,
                           })
                         }
-                        className="inline-flex min-h-[38px] touch-manipulation items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--brand-primary)] hover:bg-[var(--brand-soft)] hover:text-[var(--brand-ink)] disabled:opacity-50"
+                        className="inline-flex min-h-[38px] shrink-0 whitespace-nowrap touch-manipulation items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--brand-primary)] hover:bg-[var(--brand-soft)] hover:text-[var(--brand-ink)] disabled:opacity-50"
                       >
                         <span className="font-mono">{cand.word}</span>
                         {alreadyInLexicon && (
@@ -988,15 +1070,28 @@ export function AdminPublishPage({
                     sourceUrl: activeDraft?.sourceUrl,
                   })
                 }
-                className="inline-flex min-h-[38px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
+                className="inline-flex min-h-[38px] shrink-0 whitespace-nowrap touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 ${isVerifyingWord ? 'animate-spin' : ''}`}
+                  className={`h-3.5 w-3.5 shrink-0 ${isVerifyingWord ? 'animate-spin' : ''}`}
                 />
                 <span>重新核验</span>
               </button>
             )}
           </div>
+
+          {activeVerification.sources.some((s) => !s.ok) && (
+            <div
+              role="status"
+              data-testid="admin-partial-source-error"
+              className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+              <span>
+                部分事实源请求失败（如 Free Dictionary HTTP 403），已保留其他可用源数据；你可在失败源卡片中点击「重试核验」或人工补全。
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             {activeVerification.sources.map((src) => renderSourceCard(src))}
@@ -1014,6 +1109,10 @@ export function AdminPublishPage({
               )}
               <span className="rounded bg-[var(--bg-card)] px-2 py-0.5 font-medium ring-1 ring-[var(--border-hairline)]">
                 预估词频：{WORD_FREQUENCY_LABELS[activeVerification.merged.frequency]}
+                {typeof activeVerification.merged.frequencyScore === 'number' &&
+                activeVerification.merged.frequencyScore > 0
+                  ? `（Datamuse f: ${activeVerification.merged.frequencyScore.toFixed(2)}）`
+                  : '（暂缺词频数据，默认中频）'}
               </span>
               {activeVerification.merged.pos.map((tag) => (
                 <PosBadge key={tag} pos={tag} size="xs" />
@@ -1057,7 +1156,7 @@ export function AdminPublishPage({
             type="button"
             data-testid="admin-tab-drafts"
             onClick={() => setBottomTab('drafts')}
-            className={`min-h-[44px] touch-manipulation rounded-lg px-3 text-xs font-semibold transition-all ${
+            className={`min-h-[44px] whitespace-nowrap touch-manipulation rounded-lg px-3 text-xs font-semibold transition-all ${
               bottomTab === 'drafts'
                 ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
                 : 'text-[var(--ink-secondary)]'
@@ -1069,7 +1168,7 @@ export function AdminPublishPage({
             type="button"
             data-testid="admin-tab-published"
             onClick={() => setBottomTab('published')}
-            className={`min-h-[44px] touch-manipulation rounded-lg px-3 text-xs font-semibold transition-all ${
+            className={`min-h-[44px] whitespace-nowrap touch-manipulation rounded-lg px-3 text-xs font-semibold transition-all ${
               bottomTab === 'published'
                 ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
                 : 'text-[var(--ink-secondary)]'
@@ -1131,7 +1230,7 @@ export function AdminPublishPage({
                       <button
                         type="button"
                         onClick={() => handleLoadDraft(draft)}
-                        className="min-h-[40px] touch-manipulation rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                        className="min-h-[40px] shrink-0 whitespace-nowrap touch-manipulation rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
                       >
                         编辑 / 发布
                       </button>
@@ -1186,7 +1285,7 @@ export function AdminPublishPage({
                   <button
                     type="button"
                     onClick={() => handleLoadPublishedWord(w)}
-                    className="min-h-[38px] shrink-0 touch-manipulation rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                    className="min-h-[38px] shrink-0 whitespace-nowrap touch-manipulation rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
                   >
                     编辑 9 属性
                   </button>

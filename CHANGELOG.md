@@ -4,6 +4,21 @@ All notable changes to OpenDict will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-29
+
+### Fixed
+- **Spot-Check Wrong Answers Auto-Route to Wordbook**: Wrong answers across all 3 check-plan modes (`听音拼写` / `看英释义` / `看义拼写`) now immediately persist to the Wordbook (preserving existing SRS scheduling) with real-time badge updates and safe undo (`已自动加入生词本 · 撤销`).
+- **Strict Batch Import Validation**: Rejects unseparated garbage strings and malformed hyphenated slugs during Dry-Run pre-check, shows scrollable line-numbered Chinese error details, and disables import when valid word count is 0.
+- **Empty API Key Invite Guard**: Blocks minting `#cfg=` encrypted invite links when neither primary nor fallback API keys (nor cloud sync) are configured for non-Ollama providers, in both UI and crypto layer.
+- **Admin Pipeline 404 Handling & Denoising**: Surfaces explicit Chinese middleware-unavailable notice on static-hosting `404` / non-JSON responses instead of silently swallowing errors or leaving stale candidate lists; filters noisy non-vocab tokens, separates English definitions from Chinese meaning fields, avoids misclassifying academic words as low-frequency, and prevents compact button text wrapping.
+- **Global Story & Quiz Polish**: Resets story view cleanly to reading mode when switching types/demos (removing dead disabled `切回阅读`), clarifies partial progress wording (`含已学词：Ch.1 (x/20)`), removes extra spaces before punctuation after word chips, masks dictation preview targets, and unifies mode labels.
+- **SM-2 First-Review Interval Separation**: Differentiates initial `模糊` (`1 天后`) and `认识` (`3 天后`) scheduling.
+
+### Changed
+- **Settings Page Reorganization & Desktop Default Wide View**: Places `学习偏好` and a single merged backup status bar at the top, collapses technical sections (`BYOK`, `GitHub Gist`, `批量导入与备份恢复`, `开发者与词库发布工具`) by default, links cloud auto-sync toggle state to its parent switch, softens crypto jargon, aligns default preset copy to ModelScope, and defaults `>= 1024px` desktop viewports to wide mode.
+- **Mobile `390×844` Layout, Header & Modal Cleanup**: Always displays `OpenDict · 雅思` branding, moves the unlabeled database icon out of the learning header, hides desktop `Space` shortcut hints on touch/narrow viewports, widens chapter cards with 2-row `whitespace-nowrap` action buttons, wraps Wordbook filter pills with zero clipping, deduplicates detail-sheet CTA/badge, and fixes `WordEditorModal` sequential numbering (`1.`–`9.`).
+- **PWA Cache Refresh**: Bumps Service Worker cache key to `opendict-pwa-v4` so iPhone/Web PWA users receive updates cleanly on next online relaunch.
+
 ## [1.1.0] - 2026-12-28
 
 ### Added

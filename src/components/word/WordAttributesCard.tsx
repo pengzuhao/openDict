@@ -23,6 +23,8 @@ export interface WordAttributesCardProps {
   showPronunciation?: boolean;
   /** Render POS tags next to letterStructure (set false to reduce badge repetition when meanings below already display POS badges). */
   showPosOverview?: boolean;
+  /** Render the frequency badge next to letterStructure (set false when parent header already displays it). */
+  showFrequencyBadge?: boolean;
   /** Show desktop keyboard shortcut badges (only in wide desktop layout). */
   showShortcutHints?: boolean;
   /** Controlled AI deep panel state (optional; falls back to internal state). */
@@ -49,6 +51,7 @@ export function WordAttributesCard({
   showPhonetics = true,
   showPronunciation = true,
   showPosOverview = true,
+  showFrequencyBadge = true,
   showShortcutHints = false,
   aiOpen,
   onToggleAi,
@@ -115,11 +118,13 @@ export function WordAttributesCard({
               {letterStructure}
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-            <FrequencyBadge frequency={word.frequency} />
-            {showPosOverview &&
-              word.pos.map((tag) => <PosBadge key={tag} pos={tag} size="xs" />)}
-          </div>
+          {(showFrequencyBadge || (showPosOverview && word.pos.length > 0)) && (
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              {showFrequencyBadge && <FrequencyBadge frequency={word.frequency} />}
+              {showPosOverview &&
+                word.pos.map((tag) => <PosBadge key={tag} pos={tag} size="xs" />)}
+            </div>
+          )}
         </div>
 
         {/* 2: UK / US Pronunciation (optional inline when not in parent header) */}

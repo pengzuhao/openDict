@@ -23,6 +23,7 @@ export interface AppUpdateCardProps {
   checking: boolean;
   error: string | null;
   onCheckUpdate: () => Promise<void> | void;
+  embedded?: boolean;
 }
 
 function formatCheckedTime(iso?: string | null): string {
@@ -61,6 +62,7 @@ export function AppUpdateCard({
   checking,
   error,
   onCheckUpdate,
+  embedded = false,
 }: AppUpdateCardProps) {
   const [showFullNotes, setShowFullNotes] = useState(false);
 
@@ -130,7 +132,11 @@ export function AppUpdateCard({
   return (
     <section
       data-testid="app-update-card"
-      className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs"
+      className={
+        embedded
+          ? 'min-w-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5'
+          : 'rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs'
+      }
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1 space-y-1">

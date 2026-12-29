@@ -6,13 +6,17 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   Globe2,
   GraduationCap,
   HelpCircle,
+  Lock,
   Newspaper,
   PenLine,
+  RefreshCw,
   RotateCcw,
   Settings,
   Sparkles,
@@ -37,6 +41,7 @@ import {
 import {
   checkClozeAnswer,
   getProgressiveHint,
+  getTokenChipSpacing,
   tokenizePassageWithTargets,
   type PassageToken,
 } from '../../core/clozeEngine';
@@ -87,13 +92,13 @@ const MODE_OPTIONS: Array<{
 }> = [
   {
     mode: 'chapter_story',
-    label: '本章用法故事',
+    label: '用法故事',
     subtitle: '串联本章 20 词用法与高频搭配',
     icon: BookOpen,
   },
   {
     mode: 'chapter_news',
-    label: '本章热点故事',
+    label: '热点故事',
     subtitle: '结合当下热点时事语境演练',
     icon: Newspaper,
   },
@@ -136,6 +141,7 @@ export function StoryReaderPanel({
   const [topicHint, setTopicHint] = useState('');
   const [isClozeMode, setIsClozeMode] = useState(false);
   const [showTranslation, setShowTranslation] = useState(false);
+  const [showVersionDrawer, setShowVersionDrawer] = useState(false);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorState, setErrorState] = useState<{ message: string; hint?: string } | null>(null);
@@ -161,6 +167,7 @@ export function StoryReaderPanel({
   useEffect(() => {
     if (initialChapter && initialChapter > 0) {
       setSelectedChapter(initialChapter);
+      setIsClozeMode(false);
     }
   }, [initialChapter]);
 
@@ -168,6 +175,7 @@ export function StoryReaderPanel({
     if (initialStoryMode) {
       setMode(initialStoryMode);
       setUseDemoGlobal(false);
+      setIsClozeMode(false);
     }
   }, [initialStoryMode]);
 
@@ -236,6 +244,8 @@ export function StoryReaderPanel({
   }, []);
 
   useEffect(() => {
+    setIsClozeMode(false);
+    setShowTranslation(false);
     setSelectedWordId(null);
     setClozeInputs({});
     setClozeCheck(null);
@@ -244,7 +254,18 @@ export function StoryReaderPanel({
     setHintLevels({});
     setWrongAddedMsg(null);
     clozeStartedAtRef.current = Date.now();
-  }, [activeEntry?.id, mode, selectedChapter, useDemoGlobal]);
+  }, [mode, selectedChapter, useDemoGlobal]);
+
+  useEffect(() => {
+    setSelectedWordId(null);
+    setClozeInputs({});
+    setClozeCheck(null);
+    setClozeNotice(null);
+    setActiveBlankKey(null);
+    setHintLevels({});
+    setWrongAddedMsg(null);
+    clozeStartedAtRef.current = Date.now();
+  }, [activeEntry?.id]);
 
   const wordById = useMemo(() => {
     const map = new Map<string, WordEntry>();
@@ -330,10 +351,50 @@ export function StoryReaderPanel({
 
   const handleModeSwitch = (nextMode: StoryMode) => {
     setMode(nextMode);
+    setIsClozeMode(false);
+    setShowTranslation(false);
+    setShowVersionDrawer(false);
     if (nextMode !== 'global_story') {
       setUseDemoGlobal(false);
     }
   };
+
+  const chapterSummaryByNum = useMemo(() => {
+    const map = new Map<number, (typeof chapters)[number]>();
+    for (const ch of chapters) map.set(ch.chapter, ch);
+    return map;
+  }, [chapters]);
+
+  const globalScopeDisplay = useMemo(() => {
+    if (useDemoGlobal) {
+      return {
+        label: '示范：',
+        items: effectiveGlobalChapters.map((ch) => `Ch.${ch}`),
+      };
+    }
+    if (effectiveGlobalChapters.length === 0) {
+      return { label: '学习范围：', items: [] as string[] };
+    }
+    const allCompleted = effectiveGlobalChapters.every((ch) =>
+      Boolean(chapterSummaryByNum.get(ch)?.isCompleted),
+    );
+    if (allCompleted) {
+      return {
+        label: '已学章节：',
+        items: effectiveGlobalChapters.map((ch) => `第 ${ch} 章`),
+      };
+    }
+    return {
+      label: '含已学词：',
+      items: effectiveGlobalChapters.map((ch) => {
+        const s = chapterSummaryByNum.get(ch);
+        return s ? `Ch.${ch} (${s.learnedCount}/${s.total})` : `Ch.${ch}`;
+      }),
+    };
+  }, [useDemoGlobal, effectiveGlobalChapters, chapterSummaryByNum]);
+
+  const generateLabel = mode === 'global_story' ? 'AI 生成全局故事' : 'AI 生成本章故事';
+  const canToggleCloze = Boolean(activeEntry && allBlanks.length > 0);
 
   const handleSelectVersion = async (id: string) => {
     setErrorState(null);
@@ -562,10 +623,10 @@ export function StoryReaderPanel({
 
   return (
     <div className={`min-w-0 space-y-3 ${selectedWord && !isClozeMode ? 'pb-56' : ''}`}>
-      {/* Mode & Chapter Controls Card */}
-      <div className="space-y-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-xs">
-        {/* 3 V1 Story Modes */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--bg-subtle)] p-1">
+      {/* Compact 2-Row Mode & Action Controls Card */}
+      <div className="space-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-2.5 shadow-xs">
+        {/* Row 1: 3 Compact Story Modes */}
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-subtle)] p-0.5">
           {MODE_OPTIONS.map((opt) => {
             const Icon = opt.icon;
             const active = mode === opt.mode;
@@ -575,7 +636,7 @@ export function StoryReaderPanel({
                 type="button"
                 data-testid={`story-mode-${opt.mode}`}
                 onClick={() => handleModeSwitch(opt.mode)}
-                className={`inline-flex min-h-[42px] touch-manipulation items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold transition-all ${
+                className={`inline-flex min-h-[38px] touch-manipulation items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold transition-all ${
                   active
                     ? 'bg-[var(--bg-card)] text-[var(--brand-ink)] shadow-xs'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -588,92 +649,138 @@ export function StoryReaderPanel({
           })}
         </div>
 
-        {/* Chapter Picker (for chapter_story / chapter_news) OR Learned Chapters Pill Strip (for global_story) */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Row 2: Unified Compact Chapter / Scope + Cloze Toggle + Version Drawer Toggle + Generate */}
+        <div className="flex items-center gap-1.5">
           {mode !== 'global_story' ? (
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <label
-                htmlFor="story-chapter-select"
-                className="shrink-0 text-xs font-semibold text-[var(--ink-secondary)]"
-              >
-                章节
-              </label>
-              <select
-                id="story-chapter-select"
-                data-testid="story-chapter-select"
-                value={selectedChapter}
-                onChange={(e) => setSelectedChapter(Number(e.target.value))}
-                className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-[13px] font-semibold text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
-              >
-                {chapters.map((ch) => (
-                  <option key={ch.chapter} value={ch.chapter}>
-                    {formatShortChapterLabel(ch.chapter, ch.title)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              id="story-chapter-select"
+              aria-label="选择章节"
+              data-testid="story-chapter-select"
+              value={selectedChapter}
+              onChange={(e) => {
+                setSelectedChapter(Number(e.target.value));
+                setIsClozeMode(false);
+              }}
+              className="min-h-[38px] min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 text-xs font-semibold text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+            >
+              {chapters.map((ch) => (
+                <option key={ch.chapter} value={ch.chapter}>
+                  {formatShortChapterLabel(ch.chapter, ch.title)}
+                </option>
+              ))}
+            </select>
           ) : (
             <div
               data-testid="global-story-chapters"
-              className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs"
+              className="flex min-h-[38px] min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-[11px] whitespace-nowrap"
             >
-              <span className="font-semibold text-[var(--ink-secondary)]">
-                {useDemoGlobal ? '示范范围：' : '已学章节：'}
+              <span className="shrink-0 font-semibold text-[var(--ink-secondary)]">
+                {globalScopeDisplay.label}
               </span>
-              {effectiveGlobalChapters.length > 0 ? (
+              {globalScopeDisplay.items.length > 0 ? (
                 <>
-                  {effectiveGlobalChapters.map((ch) => (
+                  {globalScopeDisplay.items.map((label) => (
                     <span
-                      key={ch}
-                      className="rounded-full bg-[var(--bg-card)] px-2.5 py-0.5 font-semibold text-[var(--brand-ink)] ring-1 ring-[var(--border-hairline)]"
+                      key={label}
+                      className="shrink-0 rounded-full bg-[var(--bg-card)] px-2 py-0.5 font-semibold text-[var(--brand-ink)] ring-1 ring-[var(--border-hairline)]"
                     >
-                      第 {ch} 章
+                      {label}
                     </span>
                   ))}
-                  {useDemoGlobal && learnedChapters.length === 0 && (
-                    <span className="text-[11px] text-amber-800 dark:text-amber-300">
-                      （示范预览）
-                    </span>
-                  )}
                   {useDemoGlobal && learnedChapters.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setUseDemoGlobal(false)}
-                      className="ml-auto rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-2 py-0.5 text-[11px] font-semibold text-[var(--brand-ink)] hover:bg-[var(--bg-elevated)]"
+                      onClick={() => {
+                        setIsClozeMode(false);
+                        setUseDemoGlobal(false);
+                      }}
+                      className="ml-auto shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--brand-ink)] hover:bg-[var(--bg-elevated)]"
                     >
-                      退出示范
+                      退出
                     </button>
                   )}
                 </>
               ) : (
-                <span className="text-[var(--ink-muted)]">暂未完成任何章节学习</span>
+                <span className="truncate text-[var(--ink-muted)]">暂未学习任何章节</span>
               )}
             </div>
           )}
 
-          <button
-            type="button"
-            data-testid="toggle-cloze"
-            onClick={handleToggleCloze}
-            disabled={!activeEntry || allBlanks.length === 0}
-            className={`inline-flex min-h-[42px] shrink-0 touch-manipulation items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors disabled:opacity-50 ${
-              isClozeMode
-                ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-hover)]'
-                : 'border-[var(--border-strong)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
-            }`}
-          >
-            {isClozeMode ? (
-              <>
-                <BookOpen className="h-4 w-4 shrink-0" />
-                <span>切回阅读</span>
-              </>
-            ) : (
-              <>
-                <PenLine className="h-4 w-4 shrink-0" />
-                <span>语境挖空</span>
-              </>
-            )}
-          </button>
+          {canToggleCloze && (
+            <button
+              type="button"
+              data-testid="toggle-cloze"
+              onClick={handleToggleCloze}
+              className={`inline-flex min-h-[38px] shrink-0 touch-manipulation items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition-colors ${
+                isClozeMode
+                  ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-hover)]'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
+              }`}
+            >
+              {isClozeMode ? (
+                <>
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                  <span>阅读</span>
+                </>
+              ) : (
+                <>
+                  <PenLine className="h-3.5 w-3.5 shrink-0" />
+                  <span>挖空</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {!shouldShowUnlearnedGlobalPrompt && activeEntry && (
+            <button
+              type="button"
+              data-testid="btn-toggle-version-drawer"
+              aria-expanded={showVersionDrawer}
+              aria-label="展开或收起版本控制"
+              onClick={() => setShowVersionDrawer((v) => !v)}
+              className={`inline-flex min-h-[38px] shrink-0 touch-manipulation items-center gap-0.5 rounded-xl border px-2 text-xs font-semibold transition-colors ${
+                activeEntry.isLocked
+                  ? 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600/70 dark:bg-amber-950/60 dark:text-amber-200'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              {activeEntry.isLocked && <Lock className="h-3 w-3 shrink-0" />}
+              <span>v{activeEntry.version}</span>
+              {showVersionDrawer ? (
+                <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+              )}
+            </button>
+          )}
+
+          {!shouldShowUnlearnedGlobalPrompt && !showVersionDrawer && (
+            <button
+              type="button"
+              data-testid="btn-ai-generate"
+              onClick={handleGenerate}
+              disabled={isGenerating || Boolean(activeEntry?.isLocked)}
+              title={
+                activeEntry?.isLocked
+                  ? '当前版本已锁定，请展开版本控制解锁后再重新生成'
+                  : activeEntry
+                    ? '保留旧版本并生成新版本'
+                    : generateLabel
+              }
+              className={`inline-flex min-h-[38px] shrink-0 touch-manipulation items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition-colors ${
+                activeEntry?.isLocked
+                  ? 'cursor-not-allowed border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
+                  : 'bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-hover)] disabled:opacity-60'
+              }`}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 shrink-0 ${isGenerating ? 'animate-spin' : ''}`}
+              />
+              <span>
+                {isGenerating ? '生成中' : activeEntry ? '重生' : generateLabel}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Optional Topic Hint for Current-Affairs Story mode */}
@@ -683,13 +790,13 @@ export function StoryReaderPanel({
             data-testid="story-news-topic-input"
             value={topicHint}
             onChange={(e) => setTopicHint(e.target.value)}
-            placeholder="当下热点主题提示（可选，例如：AI 监管、气候峰会、新能源转型）"
-            className="min-h-[42px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none"
+            placeholder="热点主题提示（可选，如：AI 监管、气候峰会）"
+            className="min-h-[38px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none"
           />
         )}
 
-        {/* Version control bar */}
-        {!shouldShowUnlearnedGlobalPrompt && (
+        {/* Collapsible full Version Control Bar */}
+        {!shouldShowUnlearnedGlobalPrompt && showVersionDrawer && (
           <VersionControlBar
             versions={versions}
             activeEntry={activeEntry}
@@ -697,7 +804,7 @@ export function StoryReaderPanel({
             onSelectVersion={handleSelectVersion}
             onToggleLock={handleToggleLock}
             onGenerate={handleGenerate}
-            generateLabel={mode === 'global_story' ? 'AI 生成全局故事' : 'AI 生成本章故事'}
+            generateLabel={generateLabel}
           />
         )}
 
@@ -742,15 +849,19 @@ export function StoryReaderPanel({
             <h3 className="text-sm font-bold text-[var(--ink-primary)]">
               全局故事将自动串联你所有已学习章节的词汇
             </h3>
-            <p className="mx-auto max-w-sm text-xs leading-relaxed text-[var(--ink-muted)]">
-              你目前还没有学习任何章节。完成第 1 章学习后，系统会自动汇总全部已学词汇生成跨章节全局故事；你也可以先体验 Ch.1–2 全局精校示范。
+            <p className="mx-auto max-w-[300px] text-xs leading-relaxed text-[var(--ink-muted)] [text-wrap:balance]">
+              你尚未学习任何章节。完成第 1 章后自动串联全部已学词汇，也可先体验 Ch.1–2 精校示范。
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2 pt-1">
             <button
               type="button"
               data-testid="btn-global-story-demo"
-              onClick={() => setUseDemoGlobal(true)}
+              onClick={() => {
+                setIsClozeMode(false);
+                setShowTranslation(false);
+                setUseDemoGlobal(true);
+              }}
               className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
             >
               <Sparkles className="h-4 w-4 shrink-0" />
@@ -854,9 +965,17 @@ export function StoryReaderPanel({
 
                     const blankKey = blankKeys[tIdx]!;
                     const blankOrder = blankOrderByKey[blankKey] ?? 1;
+                    const prevTok = tIdx > 0 ? tokens[tIdx - 1] : undefined;
+                    const nextTok = tIdx + 1 < tokens.length ? tokens[tIdx + 1] : undefined;
+                    const { trimLeading, trimTrailing } = getTokenChipSpacing(
+                      prevTok?.text,
+                      nextTok?.text,
+                    );
 
                     if (!isClozeMode) {
                       const isSelected = selectedWordId === tok.wordId;
+                      const marginClass = `${trimLeading ? 'ml-0' : 'ml-0.5'} ${trimTrailing ? 'mr-0' : 'mr-0.5'}`;
+                      const padClass = `${trimLeading ? 'pl-0.5' : 'pl-1'} ${trimTrailing ? 'pr-0.5' : 'pr-1'}`;
                       return (
                         <button
                           key={tIdx}
@@ -867,7 +986,7 @@ export function StoryReaderPanel({
                             setRatingNotice(null);
                             setAudioSourceNote(null);
                           }}
-                          className={`mx-0.5 inline touch-manipulation rounded px-1 py-0.5 font-sans text-[15px] font-semibold transition-colors ${
+                          className={`${marginClass} ${padClass} inline touch-manipulation rounded py-0.5 font-sans text-[15px] font-semibold transition-colors ${
                             isSelected
                               ? 'bg-[var(--brand-primary)] text-white'
                               : 'border-b-2 border-[var(--brand-ink)]/45 bg-[var(--brand-soft)] text-[var(--brand-ink)] hover:opacity-90'
@@ -884,7 +1003,10 @@ export function StoryReaderPanel({
                     const widthCh = Math.min(18, Math.max(8, tok.text.length + 2));
 
                     return (
-                      <span key={tIdx} className="mx-1 inline-flex flex-wrap items-baseline gap-1">
+                      <span
+                        key={tIdx}
+                        className={`${trimLeading ? 'ml-0' : 'ml-1'} ${trimTrailing ? 'mr-0' : 'mr-1'} inline-flex flex-wrap items-baseline gap-1`}
+                      >
                         <input
                           ref={(el) => {
                             blankInputRefs.current[blankKey] = el;
@@ -1050,15 +1172,19 @@ export function StoryReaderPanel({
               ? `当前已学章节组合（Ch.${effectiveGlobalChapters.join('·')}）暂无缓存全局故事`
               : '当前章节与模式暂无本地缓存故事'}
           </p>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-[var(--ink-muted)]">
-            可点击上方「AI 生成」立即基于词表创作，或先体验内置离线精校示范。
+          <p className="mx-auto mt-1 max-w-[300px] text-xs leading-relaxed text-[var(--ink-muted)] [text-wrap:balance]">
+            可点击上方「{generateLabel}」创作，或先体验内置示范。
           </p>
           <div className="mt-3.5 flex flex-wrap justify-center gap-2">
             {mode === 'global_story' ? (
               <button
                 type="button"
                 data-testid="btn-global-story-demo"
-                onClick={() => setUseDemoGlobal(true)}
+                onClick={() => {
+                  setIsClozeMode(false);
+                  setShowTranslation(false);
+                  setUseDemoGlobal(true);
+                }}
                 className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-hover)]"
               >
                 <Sparkles className="h-4 w-4 shrink-0" />
@@ -1070,6 +1196,8 @@ export function StoryReaderPanel({
                   type="button"
                   data-testid="btn-jump-ch1-demo"
                   onClick={() => {
+                    setIsClozeMode(false);
+                    setShowTranslation(false);
                     setSelectedChapter(1);
                     setMode('chapter_story');
                   }}

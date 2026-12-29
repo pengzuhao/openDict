@@ -6,6 +6,8 @@ import {
   checkClozeAnswer,
   diffSpelling,
   getProgressiveHint,
+  getTokenChipSpacing,
+  resetStoryInteractionMode,
   tokenizePassageWithTargets,
 } from '../../../src/core/clozeEngine';
 import { BUILTIN_WORDS } from '../../../src/data/builtinWords';
@@ -258,5 +260,30 @@ describe('getProgressiveHint', () => {
     expect(getProgressiveHint('ban', ['vt.', 'n.'], 1)).toBe('vt./n. · 3 字母 · b__');
     expect(getProgressiveHint('ban', ['vt.', 'n.'], 2)).toBe('vt./n. · 3 字母 · ba_');
     expect(getProgressiveHint('curb', [], 2)).toBe('4 字母 · cu_b');
+  });
+});
+
+describe('story reader helpers', () => {
+  it('trims horizontal chip spacing immediately before closing punctuation and after opening punctuation', () => {
+    expect(getTokenChipSpacing('became ', ', and')).toEqual({
+      trimLeading: false,
+      trimTrailing: true,
+    });
+    expect(getTokenChipSpacing('more ', '.')).toEqual({
+      trimLeading: false,
+      trimTrailing: true,
+    });
+    expect(getTokenChipSpacing('(', 'habitat)')).toEqual({
+      trimLeading: true,
+      trimTrailing: false,
+    });
+    expect(getTokenChipSpacing('the ', ' plan')).toEqual({
+      trimLeading: false,
+      trimTrailing: false,
+    });
+  });
+
+  it('resets story interaction mode back to read', () => {
+    expect(resetStoryInteractionMode()).toBe('read');
   });
 });

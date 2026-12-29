@@ -268,6 +268,49 @@ describe('RFC 4180 CSV, TXT & JSON import', () => {
     expect(txtPreview.issues.filter((i) => i.severity === 'error')).toHaveLength(0);
     expect(txtPreview.validWords.find((w) => w.id === 'mediate')?.pos).toEqual(['vt.', 'vi.']);
   });
+
+  it('strictly rejects garbage TXT lines without valid delimiters and reports Chinese line-numbered errors', () => {
+    const garbage = [
+      'not-a-valid-csv-just-random-garbage-12345',
+      'garbage_not_valid_format_line_only',
+      'mitigate: 缓解，减轻',
+      'comply - 遵守，服从',
+    ].join('\n');
+
+    const preview = previewImport(garbage, { format: 'txt' });
+    const errors = preview.issues.filter((i) => i.severity === 'error');
+    expect(preview.validWords).toHaveLength(2);
+    expect(preview.validWords.map((w) => w.word)).toEqual(['mitigate', 'comply']);
+    expect(errors).toHaveLength(2);
+    expect(errors[0].line).toBe(1);
+    expect(errors[0].message).toContain('第 1 行');
+    expect(errors[1].line).toBe(2);
+    expect(errors[1].message).toContain('第 2 行');
+
+    // Pure garbage input produces 0 valid words
+    const pureGarbage = previewImport('not-a-valid-csv-just-random-garbage-12345');
+    expect(pureGarbage.validWords).toHaveLength(0);
+    expect(pureGarbage.issues.filter((i) => i.severity === 'error')).toHaveLength(1);
+  });
+
+  it('rejects CSV missing required meaning column while valid CSV still passes', () => {
+    const missingHeaderCol = previewImport('word,pos\nalleviate,vt.\ncomply,vi.', {
+      format: 'csv',
+    });
+    expect(missingHeaderCol.validWords).toHaveLength(0);
+    expect(missingHeaderCol.issues.some((i) => i.severity === 'error' && i.message.includes('meaning'))).toBe(true);
+
+    const missingRowMeaning = previewImport('word,pos,meaning\nalleviate,vt.,缓解\ncomply,vi.,\n', {
+      format: 'csv',
+    });
+    expect(missingRowMeaning.validWords).toHaveLength(1);
+    expect(missingRowMeaning.validWords[0].word).toBe('alleviate');
+    expect(missingRowMeaning.issues.some((i) => i.line === 3 && i.severity === 'error')).toBe(true);
+
+    const headerlessSingleCol = previewImport('onlyoneword', { format: 'csv' });
+    expect(headerlessSingleCol.validWords).toHaveLength(0);
+    expect(headerlessSingleCol.issues.some((i) => i.line === 1 && i.severity === 'error')).toBe(true);
+  });
 });
 
 describe('Exporter security & 9-attribute round-trip', () => {

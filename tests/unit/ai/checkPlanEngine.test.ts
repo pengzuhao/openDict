@@ -5,6 +5,7 @@ import { AiClientError } from '../../../src/core/aiClient';
 import {
   buildDistractorMeanings,
   buildLocalCheckPlan,
+  CHECK_QUESTION_TYPE_LABELS,
   generateCheckPlan,
   resetCheckPlanProgress,
   updateCheckPlanItemResult,
@@ -231,6 +232,25 @@ describe('buildLocalCheckPlan', () => {
 
     expect(buildLocalCheckPlan(words, 3).items).toHaveLength(3);
     expect(buildLocalCheckPlan([], 6).items).toEqual([]);
+  });
+
+  it('uses unified quiz mode labels across labels map and plan summary', () => {
+    expect(CHECK_QUESTION_TYPE_LABELS).toEqual({
+      audio_spelling: '听音拼写',
+      en_to_meaning: '看英释义',
+      meaning_to_spelling: '看义拼写',
+    });
+
+    const plan = buildLocalCheckPlan([
+      makeWord({ id: 'w1', word: 'alleviate', learnedInChapter: true }),
+    ]);
+    expect(plan.summary).toContain('听音拼写');
+    expect(plan.summary).toContain('看英释义');
+    expect(plan.summary).toContain('看义拼写');
+    expect(plan.summary).not.toContain('听发音拼写');
+    expect(plan.summary).not.toContain('看英语复习语义');
+    expect(plan.summary).not.toContain('看语义拼写');
+    expect(plan.summary).not.toContain('看英复义');
   });
 });
 

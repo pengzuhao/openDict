@@ -62,74 +62,110 @@ const IPA_SYMBOL_HINT_REGEX = /[ˈˌəɪʊɔɑæɛɜʌɒʃʒθðŋːɹɾʔɫɐɵ
 const USER_AGENT = 'OpenDict-Admin-Pipeline/1.0 (+https://github.com/opendict)';
 
 const STOPWORDS = new Set([
-  'about', 'above', 'actions', 'action', 'added', 'admin', 'advanced', 'after', 'again',
-  'against', 'align', 'allow', 'almost', 'already', 'always', 'among', 'android', 'angular',
-  'another', 'answer', 'apache', 'around', 'array', 'assets', 'asset', 'async', 'audio',
-  'author', 'authors', 'await', 'awesome', 'backend', 'backup', 'badge', 'badges', 'based',
-  'basic', 'batch', 'because', 'before', 'being', 'below', 'between', 'bilibili', 'black',
-  'blank', 'block', 'boolean', 'bootstrap', 'branch', 'branches', 'browser', 'buffer',
-  'build', 'built', 'bundle', 'button', 'cache', 'cancel', 'cards', 'category', 'center',
-  'change', 'changed', 'changelog', 'chapter', 'chapters', 'chart', 'check', 'checks',
-  'chinese', 'choose', 'chrome', 'chunk', 'class', 'clean', 'clear', 'click', 'client',
-  'clone', 'close', 'cloud', 'color', 'command', 'commands', 'commit', 'commits', 'common',
-  'community', 'compile', 'complete', 'config', 'configuration', 'console', 'contact',
-  'content', 'contents', 'context', 'contribute', 'contribution', 'contributions',
-  'contributor', 'contributors', 'cookie', 'copyright', 'could', 'count', 'coverage',
-  'create', 'created', 'current', 'custom', 'database', 'debug', 'default', 'definition',
-  'definitions', 'delete', 'deploy', 'desktop', 'detail', 'details', 'dialog', 'dictionary',
-  'directory', 'disable', 'discord', 'docker', 'document', 'documentation', 'double',
-  'download', 'downloads', 'during', 'editor', 'either', 'email', 'empty', 'enable',
-  'enabled', 'english', 'entries', 'entry', 'error', 'errors', 'eslint', 'event', 'events',
-  'every', 'example', 'examples', 'exams', 'export', 'extension', 'failing', 'false',
-  'feature', 'features', 'fetch', 'field', 'fields', 'files', 'filter', 'finish', 'firefox',
-  'first', 'fixed', 'flashcard', 'flashcards', 'focus', 'folder', 'forks', 'format',
-  'formats', 'found', 'framework', 'front', 'frontend', 'function', 'general', 'getting',
-  'github', 'global', 'grade', 'grant', 'graph', 'graphql', 'great', 'green', 'group',
-  'groups', 'guest', 'guide', 'guidelines', 'header', 'headers', 'heavy', 'height', 'hello',
-  'helper', 'history', 'homepage', 'hover', 'however', 'https', 'human', 'icons', 'ielts',
-  'image', 'images', 'import', 'improved', 'index', 'initial', 'input', 'install',
-  'installation', 'interface', 'iphone', 'issue', 'issues', 'items', 'javascript', 'label',
-  'labels', 'language', 'large', 'latest', 'layout', 'learn', 'learning', 'level',
-  'library', 'license', 'licenses', 'light', 'limit', 'links', 'linux', 'listening', 'lists',
-  'local', 'login', 'logout', 'macos', 'maintainer', 'maintainers', 'manual', 'markdown',
-  'master', 'maybe', 'meaning', 'meanings', 'media', 'member', 'memory', 'merge', 'method',
-  'metric', 'micro', 'million', 'mobile', 'modal', 'model', 'models', 'modern', 'module',
-  'month', 'multiple', 'music', 'narrow', 'neither', 'never', 'nodejs', 'nodes', 'notes',
-  'number', 'oauth', 'object', 'offline', 'offset', 'often', 'online', 'opensource',
-  'option', 'options', 'orange', 'order', 'other', 'output', 'overview', 'owner', 'package',
-  'pages', 'panel', 'param', 'params', 'parse', 'parser', 'parts', 'passing', 'paste',
-  'patch', 'paths', 'people', 'perhaps', 'phone', 'phonetic', 'phonetics', 'photo', 'place',
-  'plain', 'platform', 'player', 'please', 'plugin', 'point', 'popup', 'power', 'powered',
-  'practice', 'press', 'prettier', 'preview', 'previous', 'print', 'private', 'profile',
-  'project', 'projects', 'promise', 'pronunciation', 'props', 'provider', 'proxy', 'public',
-  'publish', 'purple', 'python', 'query', 'queue', 'quick', 'quite', 'rather', 'react',
-  'reading', 'readme', 'ready', 'really', 'record', 'records', 'register', 'release',
-  'releases', 'remove', 'removed', 'render', 'report', 'repos', 'repository', 'repositories',
-  'request', 'requests', 'reserved', 'reset', 'responsive', 'restore', 'result', 'results',
-  'return', 'review', 'right', 'rights', 'roadmap', 'route', 'router', 'rules', 'safari',
-  'sample', 'saved', 'scale', 'schema', 'score', 'screen', 'screenshot', 'screenshots',
-  'script', 'scripts', 'scroll', 'search', 'second', 'secret', 'section', 'select',
-  'sentence', 'sentences', 'serve', 'server', 'service', 'session', 'settings', 'setup',
-  'share', 'sheet', 'shell', 'shields', 'short', 'should', 'shown', 'signin', 'signup',
-  'simple', 'since', 'single', 'small', 'smart', 'sometimes', 'sound', 'source', 'space',
-  'speak', 'speaking', 'special', 'speech', 'speed', 'spell', 'split', 'sponsor', 'sponsors',
-  'stack', 'stage', 'standard', 'stars', 'start', 'started', 'starter', 'state', 'static',
-  'stats', 'status', 'still', 'storage', 'store', 'story', 'stream', 'string', 'study',
-  'style', 'styles', 'submit', 'super', 'support', 'swipe', 'switch', 'system', 'table',
-  'tailwind', 'target', 'tasks', 'telegram', 'template', 'terminal', 'terms', 'testing',
-  'tests', 'thank', 'thanks', 'their', 'theme', 'there', 'therefore', 'these', 'thing',
-  'think', 'third', 'those', 'though', 'thousand', 'thread', 'three', 'through', 'title',
-  'toast', 'today', 'toefl', 'toggle', 'token', 'toolkit', 'tools', 'topic', 'topics',
-  'total', 'touch', 'trace', 'track', 'train', 'translate', 'translation', 'translations',
-  'trees', 'twitter', 'types', 'typescript', 'ubuntu', 'ultra', 'undefined', 'under',
-  'unicode', 'union', 'units', 'unless', 'until', 'update', 'updated', 'upload', 'usage',
-  'users', 'using', 'usually', 'utility', 'utils', 'valid', 'validate', 'value', 'values',
-  'various', 'verify', 'version', 'versions', 'video', 'views', 'vitest', 'vocab',
-  'vocabulary', 'voice', 'warning', 'warnings', 'watch', 'watching', 'water', 'webpack',
-  'website', 'wechat', 'welcome', 'where', 'whether', 'which', 'while', 'white', 'whole',
-  'whose', 'width', 'windows', 'within', 'without', 'wordbook', 'wordlist', 'words',
-  'worker', 'workflow', 'workflows', 'world', 'would', 'write', 'writing', 'wrong', 'years',
-  'yellow', 'young', 'youtube', 'zhihu',
+  // Common English function/prose words
+  'about', 'above', 'added', 'after', 'again', 'against', 'almost', 'already', 'always',
+  'among', 'another', 'answer', 'around', 'because', 'before', 'being', 'below', 'between',
+  'black', 'could', 'during', 'either', 'empty', 'every', 'first', 'found', 'general',
+  'great', 'green', 'heavy', 'hello', 'however', 'human', 'large', 'latest', 'light',
+  'maybe', 'million', 'month', 'narrow', 'neither', 'never', 'often', 'orange', 'other',
+  'others', 'people', 'perhaps', 'place', 'plain', 'please', 'point', 'purple', 'quick',
+  'quite', 'rather', 'ready', 'really', 'right', 'second', 'should', 'shown', 'simple',
+  'since', 'single', 'small', 'smart', 'sometimes', 'sound', 'space', 'special', 'stage',
+  'start', 'started', 'still', 'story', 'super', 'thank', 'thanks', 'their', 'there',
+  'therefore', 'these', 'thing', 'think', 'third', 'those', 'though', 'thousand', 'three',
+  'through', 'today', 'total', 'under', 'unless', 'until', 'using', 'usually', 'various',
+  'water', 'welcome', 'where', 'whether', 'which', 'while', 'white', 'whole', 'whose',
+  'within', 'without', 'world', 'would', 'wrong', 'years', 'yellow', 'young',
+  // Countries, regions, nationalities, languages, cities
+  'america', 'american', 'australia', 'australian', 'britain', 'british', 'canada',
+  'canadian', 'china', 'chinese', 'england', 'europe', 'european', 'france', 'french',
+  'german', 'germany', 'india', 'indian', 'italy', 'italian', 'japan', 'japanese',
+  'korea', 'korean', 'london', 'mexico', 'mexican', 'russia', 'russian', 'spain',
+  'spanish', 'sweden', 'swedish', 'taiwan', 'tokyo', 'toronto', 'united', 'states',
+  'kingdom', 'vancouver', 'beijing', 'shanghai',
+  // Common proper names showing up in README credits/examples
+  'russell', 'david', 'michael', 'james', 'robert', 'william', 'peter', 'chris', 'sarah',
+  'emily', 'alice', 'daniel', 'kevin', 'brian', 'steve', 'frank', 'george', 'henry',
+  'thomas', 'richard', 'charles', 'andrew', 'joseph',
+  // Brands, platforms, AI/voice/podcast/social sites, tech stack
+  'android', 'angular', 'anthropic', 'apache', 'apple', 'baicizhan', 'bilibili', 'bootstrap',
+  'cambridge', 'chatgpt', 'chrome', 'claude', 'cloudflare', 'collins', 'copilot', 'cursor',
+  'deepseek', 'discord', 'docker', 'douban', 'duolingo', 'elevenlabs', 'eslint', 'eudic',
+  'facebook', 'figma', 'firefox', 'gemini', 'github', 'gitlab', 'google', 'graphql',
+  'instagram', 'iphone', 'javascript', 'kubernetes', 'linkedin', 'linux', 'longman',
+  'macos', 'medium', 'memrise', 'merriam', 'microsoft', 'mojidict', 'netflix', 'netlify',
+  'nodejs', 'notion', 'obsidian', 'openai', 'patreon', 'podcast', 'podcasts', 'postman',
+  'prettier', 'python', 'quizlet', 'react', 'reddit', 'safari', 'shanbay', 'shields',
+  'slack', 'spotify', 'substack', 'tailwind', 'telegram', 'tiktok', 'twitter', 'typescript',
+  'ubuntu', 'vercel', 'vitest', 'vscode', 'webpack', 'webster', 'wechat', 'weibo',
+  'whisper', 'wikipedia', 'wiktionary', 'windows', 'ximalaya', 'youdao', 'youtube', 'zhihu',
+  // GitHub, README, docs, repo meta, site/channel navigation tokens
+  'access', 'account', 'acknowledgements', 'acknowledgments', 'action', 'actions', 'admin',
+  'advanced', 'align', 'allow', 'alpha', 'archive', 'archives', 'array', 'article',
+  'articles', 'asset', 'assets', 'async', 'audio', 'author', 'authors', 'await', 'awesome',
+  'backend', 'backup', 'backups', 'badge', 'badges', 'based', 'basic', 'batch', 'beginner',
+  'blog', 'blogs', 'boolean', 'branch', 'branches', 'browser', 'buffer', 'build', 'built',
+  'bundle', 'button', 'cache', 'cancel', 'cards', 'category', 'center', 'change', 'changed',
+  'changelog', 'channel', 'channels', 'chapter', 'chapters', 'chart', 'check', 'checks',
+  'choose', 'chunk', 'class', 'clean', 'clear', 'click', 'client', 'clone', 'close',
+  'cloud', 'collection', 'collections', 'color', 'command', 'commands', 'commit', 'commits',
+  'common', 'community', 'compile', 'complete', 'config', 'configuration', 'console',
+  'contact', 'content', 'contents', 'context', 'contribute', 'contributing', 'contribution',
+  'contributions', 'contributor', 'contributors', 'cookie', 'copyright', 'count', 'course',
+  'courses', 'coverage', 'create', 'created', 'credits', 'curated', 'current', 'custom',
+  'daily', 'database', 'debug', 'default', 'delete', 'demos', 'deploy', 'desktop', 'detail',
+  'details', 'dialog', 'directory', 'disable', 'discussion', 'discussions', 'document',
+  'documentation', 'donate', 'donation', 'double', 'download', 'downloads', 'draft', 'editor',
+  'email', 'emails', 'enable', 'enabled', 'entries', 'entry', 'episode', 'episodes', 'error',
+  'errors', 'event', 'events', 'export', 'extension', 'extensions', 'failing', 'false',
+  'feature', 'features', 'featured', 'feedback', 'fetch', 'field', 'fields', 'files',
+  'filter', 'finish', 'fixed', 'folder', 'folders', 'follow', 'forks', 'format', 'formats',
+  'forum', 'forums', 'framework', 'front', 'frontend', 'function', 'getting', 'global',
+  'grant', 'graph', 'group', 'groups', 'guest', 'guide', 'guidelines', 'guides', 'header',
+  'headers', 'height', 'helper', 'history', 'homepage', 'hover', 'https', 'icons', 'image',
+  'images', 'import', 'important', 'improved', 'index', 'initial', 'input', 'install',
+  'installation', 'interface', 'intro', 'introduction', 'issue', 'issues', 'items', 'label',
+  'labels', 'layout', 'lesson', 'lessons', 'level', 'library', 'license', 'licenses',
+  'limit', 'links', 'lists', 'local', 'login', 'logout', 'maintainer', 'maintainers',
+  'manual', 'markdown', 'master', 'media', 'member', 'memory', 'merge', 'method', 'metric',
+  'micro', 'mirror', 'mirrors', 'mobile', 'modal', 'model', 'models', 'modern', 'module',
+  'monthly', 'multiple', 'music', 'newsletter', 'nodes', 'notes', 'number', 'oauth',
+  'object', 'official', 'offline', 'offset', 'online', 'opensource', 'option', 'options',
+  'order', 'output', 'overview', 'owner', 'package', 'pages', 'panel', 'param', 'params',
+  'parse', 'parser', 'parts', 'passing', 'paste', 'patch', 'paths', 'phone', 'photo',
+  'platform', 'player', 'playlist', 'playlists', 'plugin', 'plugins', 'policy', 'popular',
+  'popup', 'power', 'powered', 'press', 'preview', 'previous', 'print', 'privacy', 'private',
+  'profile', 'project', 'projects', 'promise', 'props', 'provider', 'proxy', 'public',
+  'publish', 'pulls', 'query', 'queue', 'recommended', 'record', 'records', 'reference',
+  'references', 'register', 'release', 'releases', 'remove', 'removed', 'render', 'report',
+  'repos', 'repository', 'repositories', 'request', 'requests', 'reserved', 'reset',
+  'resource', 'resources', 'responsive', 'restore', 'result', 'results', 'return', 'review',
+  'rights', 'roadmap', 'route', 'router', 'rules', 'sample', 'saved', 'scale', 'schema',
+  'screen', 'screenshot', 'screenshots', 'script', 'scripts', 'scroll', 'search', 'secret',
+  'section', 'sections', 'select', 'series', 'serve', 'server', 'service', 'session',
+  'settings', 'setup', 'share', 'sheet', 'sheets', 'shell', 'signin', 'signup', 'sites',
+  'source', 'speed', 'spell', 'split', 'sponsor', 'sponsors', 'stack', 'standard', 'stars',
+  'starter', 'state', 'static', 'stats', 'status', 'storage', 'store', 'stream', 'string',
+  'style', 'styles', 'submit', 'subtitle', 'subtitles', 'summary', 'support', 'survey',
+  'swipe', 'switch', 'system', 'table', 'target', 'tasks', 'template', 'templates',
+  'terminal', 'terms', 'testing', 'tests', 'theme', 'themes', 'thread', 'title', 'toast',
+  'toggle', 'token', 'toolkit', 'tools', 'topic', 'topics', 'touch', 'trace', 'track',
+  'train', 'transcript', 'transcripts', 'trees', 'trending', 'tutorial', 'tutorials',
+  'types', 'ultra', 'undefined', 'unicode', 'union', 'units', 'unofficial', 'update',
+  'updated', 'updates', 'upload', 'usage', 'users', 'utility', 'utils', 'valid', 'validate',
+  'value', 'values', 'verify', 'version', 'versions', 'video', 'videos', 'views', 'voice',
+  'warning', 'warnings', 'watch', 'watching', 'website', 'websites', 'weekly', 'width',
+  'worker', 'workflow', 'workflows',
+  // Vocabulary / exam / dictionary meta tokens
+  'accent', 'accents', 'academic', 'antonyms', 'collocation', 'collocations', 'definition', 'definitions',
+  'dictionaries', 'dictionary', 'english', 'example', 'examples', 'exams', 'exercise',
+  'exercises', 'flashcard', 'flashcards', 'fluency', 'glossary', 'grade', 'grammar',
+  'headword', 'ielts', 'intermediate', 'kaoyan', 'language', 'learn', 'learning',
+  'listening', 'meaning', 'meanings', 'native', 'oxford', 'phonetic', 'phonetics',
+  'practice', 'pronunciation', 'quizzes', 'reading', 'repetition', 'score', 'scores',
+  'sentence', 'sentences', 'spaced', 'speak', 'speaker', 'speakers', 'speaking', 'study',
+  'synonyms', 'thesaurus', 'toefl', 'translate', 'translation', 'translations', 'vocab',
+  'vocabulary', 'wordbook', 'wordlist', 'words', 'write', 'writing',
 ]);
 
 const IGNORED_REPO_DATA_FILES = new Set([
@@ -551,11 +587,13 @@ async function queryDatamuse(
 }
 
 function estimateFrequency(score?: number): WordFrequency {
-  if (typeof score !== 'number' || !Number.isFinite(score)) {
+  // Missing / invalid / non-positive corpus scores are unknown-safe -> default to medium
+  // so academic IELTS words (e.g. resilience, paradigm) are not misclassified as low frequency.
+  if (typeof score !== 'number' || !Number.isFinite(score) || score <= 0) {
     return 'medium';
   }
   if (score >= 10) return 'high';
-  if (score >= 2) return 'medium';
+  if (score >= 0.5) return 'medium';
   return 'low';
 }
 
@@ -611,9 +649,21 @@ function mergeVerificationResults(
   };
 }
 
+function isCleanCandidateToken(raw: string): boolean {
+  if (!/^[a-zA-Z]{5,16}$/.test(raw)) return false;
+  // Reject mixed-case brand/camelCase tokens (e.g. ElevenLabs, GitHub, YouTube, TypeScript)
+  if (/[a-z][A-Z]/.test(raw)) return false;
+  // Reject ALL-CAPS acronyms (e.g. IELTS, TOEFL, README)
+  if (raw === raw.toUpperCase()) return false;
+  const lower = raw.toLowerCase();
+  if (STOPWORDS.has(lower)) return false;
+  return true;
+}
+
 /**
  * Strip fenced code blocks, inline code, HTML tags, Markdown image/link URLs, shields/badges,
- * and filter out comprehensive web/GitHub stopwords to return clean lowercase English words (5-16 chars).
+ * and prefer extracting real vocabulary entries from structured word-list/gloss lines (CSV/TSV/
+ * bulleted gloss/markdown table rows) before falling back to denoised prose tokens.
  */
 export function extractCandidateWordsFromText(text: string, limit = 14): string[] {
   const cleaned = text
@@ -627,27 +677,97 @@ export function extractCandidateWordsFromText(text: string, limit = 14): string[
     .replace(/<[^>]+>/g, ' ')
     .replace(/https?:\/\/\S+/gi, ' ')
     .replace(/www\.\S+/gi, ' ')
+    .replace(/\b[\w.-]+@[\w.-]+\.\w+\b/g, ' ')
     .replace(
-      /\b[a-z0-9_-]+\.(?:png|svg|jpg|jpeg|gif|webp|ico|json|csv|txt|md|yml|yaml|js|ts|tsx|jsx|css|html|xml|sh|py|io|com|org|net|edu|gov)\b/gi,
+      /\b[a-z0-9_-]+\.(?:png|svg|jpg|jpeg|gif|webp|ico|json|csv|tsv|txt|md|yml|yaml|js|ts|tsx|jsx|css|html|xml|sh|py|io|com|org|net|edu|gov)\b/gi,
       ' ',
     )
     .replace(/&[a-z0-9#]+;/gi, ' ');
 
-  const matches = cleaned.match(/\b[a-zA-Z]{5,16}\b/g) ?? [];
   const unique: string[] = [];
   const seen = new Set<string>();
-  for (const raw of matches) {
+  const addWord = (raw: string): boolean => {
+    if (!isCleanCandidateToken(raw)) return false;
     const lower = raw.toLowerCase();
-    if (seen.has(lower) || STOPWORDS.has(lower)) continue;
+    if (seen.has(lower)) return false;
     seen.add(lower);
     unique.push(lower);
-    if (unique.length >= limit) break;
+    return true;
+  };
+
+  // Pass 1: Structured vocabulary list / gloss lines (highest signal)
+  const lines = cleaned.split(/\r?\n/);
+  const glossPatterns: RegExp[] = [
+    // Bullet or numbered gloss line: "- ameliorate: 改善" / "1. **paradigm** - 范式"
+    /^\s*(?:[-*+•]|\d+[.)])\s*(?:\*\*)?([a-zA-Z]{5,16})(?:\*\*)?\s*(?:[:\-–—\t|]|\/[^/\n]{1,32}\/|\[[^\]\n]{1,32}\])\s*(.+)$/,
+    // Markdown table row: "| **ameliorate** | v. | 改善 |"
+    /^\s*\|\s*(?:\*\*)?([a-zA-Z]{5,16})(?:\*\*)?\s*\|\s*([^|\n]+)\|/,
+    // CSV / TSV / pipe gloss line: "ameliorate,改善" or "ameliorate\tverb\timprove"
+    /^\s*["']?([a-zA-Z]{5,16})["']?\s*[,\t]\s*(.+)$/,
+    // Headword with IPA/POS marker: "ameliorate /əˈmiːliəreɪt/ v. 改善"
+    /^\s*(?:\*\*)?([a-zA-Z]{5,16})(?:\*\*)?\s+(?:\/[^/\n]{1,32}\/|\[[^\]\n]{1,32}\]|(?:n|v|vt|vi|adj|adv|prep|conj)\.)\s*(.+)$/,
+  ];
+
+  const isHeaderGloss = (word: string, rest: string): boolean => {
+    const w = word.toLowerCase();
+    const r = rest.toLowerCase();
+    return (
+      ['word', 'headword', 'term', 'entry', 'vocabulary'].includes(w) ||
+      /^[\s\-:|]+$/.test(r)
+    );
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    for (const pattern of glossPatterns) {
+      const m = pattern.exec(trimmed);
+      if (!m) continue;
+      const headword = m[1];
+      const rest = m[2] ?? '';
+      if (isHeaderGloss(headword, rest)) break;
+      // Extra signal check for bulleted lines: require CJK gloss or POS tag or comma/definition prose
+      if (
+        /^\s*(?:[-*+•]|\d+[.)])/.test(trimmed) &&
+        !/[\u4e00-\u9fff]|(?:^|\s)(?:n|v|vt|vi|adj|adv|prep|conj)\.|\/[^/]+\/|\[[^\]]+\]/.test(
+          rest,
+        )
+      ) {
+        break;
+      }
+      addWord(headword);
+      break;
+    }
+    if (unique.length >= limit) return unique;
   }
+
+  // If structured vocabulary lines yielded real entries, do NOT dilute them with raw README prose
+  if (unique.length >= 3) {
+    return unique;
+  }
+
+  // Pass 2: Fallback scan over non-heading lines, skipping mid-sentence capitalized proper nouns
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('|')) continue;
+    const tokenRegex = /(^|[:;,.!?\s(\["'])([a-zA-Z]{5,16})\b/g;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRegex.exec(trimmed)) !== null) {
+      const raw = m[2];
+      const isCapitalized = raw[0] >= 'A' && raw[0] <= 'Z';
+      const prefix = trimmed.slice(Math.max(0, m.index - 2), m.index + (m[1]?.length ?? 0));
+      // Allow capitalized tokens only immediately after list-introducing colon (e.g. "words: Ameliorate")
+      if (isCapitalized && !prefix.includes(':')) continue;
+      addWord(raw);
+      if (unique.length >= limit) return unique;
+    }
+  }
+
   return unique;
 }
 
 /**
- * Extract clean vocabulary headwords from a structured `.json`, `.csv`, or `.txt` lexicon file.
+ * Extract clean vocabulary headwords from a structured `.json`, `.csv`, `.tsv`, or `.txt` lexicon file.
  */
 export function extractWordsFromLexiconFile(
   content: string,
@@ -659,8 +779,10 @@ export function extractWordsFromLexiconFile(
   const seen = new Set<string>();
   const pushIfClean = (raw: unknown) => {
     if (typeof raw !== 'string') return;
-    const w = raw.trim().toLowerCase();
-    if (!/^[a-z]{5,16}$/.test(w) || STOPWORDS.has(w) || seen.has(w)) return;
+    const trimmed = raw.trim();
+    if (!isCleanCandidateToken(trimmed)) return;
+    const w = trimmed.toLowerCase();
+    if (seen.has(w)) return;
     seen.add(w);
     unique.push(w);
   };
@@ -671,20 +793,20 @@ export function extractWordsFromLexiconFile(
       const arr = Array.isArray(parsed)
         ? parsed
         : parsed && typeof parsed === 'object' && Array.isArray((parsed as { words?: unknown }).words)
-          ? ((parsed as { words: unknown[] }).words)
+          ? (parsed as { words: unknown[] }).words
           : [];
       for (const item of arr) {
         if (typeof item === 'string') {
           pushIfClean(item);
         } else if (item && typeof item === 'object') {
           const obj = item as Record<string, unknown>;
-          pushIfClean(obj.word ?? obj.headWord ?? obj.term ?? obj.name);
+          pushIfClean(obj.word ?? obj.headWord ?? obj.term ?? obj.entry ?? obj.vocabulary ?? obj.name);
         }
         if (unique.length >= limit) return unique;
       }
     } catch {
       // Fall back to line-based extraction for JSONL or truncated JSON
-      const wordFieldRegex = /"(?:word|headWord|term)"\s*:\s*"([a-zA-Z]{5,16})"/g;
+      const wordFieldRegex = /"(?:word|headWord|term|entry)"\s*:\s*"([a-zA-Z]{5,16})"/g;
       let m: RegExpExecArray | null;
       while ((m = wordFieldRegex.exec(content)) !== null) {
         pushIfClean(m[1]);
@@ -697,14 +819,15 @@ export function extractWordsFromLexiconFile(
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) continue;
       const firstCell = trimmed.split(/[,\t|]/, 1)[0]?.replace(/^["']|["']$/g, '').trim();
-      if (firstCell && /^[a-zA-Z]{5,16}$/.test(firstCell)) {
+      if (firstCell) {
         pushIfClean(firstCell);
         if (unique.length >= limit) return unique;
       }
     }
   }
 
-  if (unique.length < limit) {
+  // Only fall back to structured gloss extraction when the lexicon file yielded very few entries
+  if (unique.length < Math.min(3, limit)) {
     for (const w of extractCandidateWordsFromText(content, limit)) {
       pushIfClean(w);
       if (unique.length >= limit) break;
@@ -728,13 +851,13 @@ function scoreLexiconFile(entry: GithubContentEntry): number {
 
   const lower = entry.name.toLowerCase();
   if (IGNORED_REPO_DATA_FILES.has(lower)) return -1;
-  if (!/\.(txt|csv|json)$/.test(lower)) return -1;
+  if (!/\.(txt|csv|tsv|json)$/.test(lower)) return -1;
 
   let score = 1;
   if (/(ielts|vocab|word|dict|lexicon|academic|toefl|gre|cet|core)/.test(lower)) {
     score += 10;
   }
-  if (lower.endsWith('.csv') || lower.endsWith('.txt')) score += 2;
+  if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) score += 2;
   return score;
 }
 
@@ -829,10 +952,44 @@ async function handleGithubSearch(
         if (contentsRes.ok) {
           const entries = (await contentsRes.json()) as GithubContentEntry[];
           if (Array.isArray(entries)) {
-            const bestFile = entries
+            let bestFile = entries
               .map((entry) => ({ entry, score: scoreLexiconFile(entry) }))
               .filter((x) => x.score > 0)
               .sort((a, b) => b.score - a.score)[0]?.entry;
+
+            // If root has no lexicon file, check one promising vocabulary subdirectory
+            if (!bestFile) {
+              const vocabDir = entries.find(
+                (entry) =>
+                  entry.type === 'dir' &&
+                  entry.name &&
+                  /^(data|words|wordlists?|vocab|vocabulary|dict|dictionary|ielts|lexicon)$/i.test(
+                    entry.name,
+                  ),
+              );
+              if (vocabDir?.name) {
+                const subRes = await fetchWithTimeout(
+                  `https://api.github.com/repos/${fullName}/contents/${encodeURIComponent(vocabDir.name)}`,
+                  {
+                    headers: {
+                      Accept: 'application/vnd.github+json',
+                      'User-Agent': USER_AGENT,
+                    },
+                  },
+                  3000,
+                  fetchImpl,
+                );
+                if (subRes.ok) {
+                  const subEntries = (await subRes.json()) as GithubContentEntry[];
+                  if (Array.isArray(subEntries)) {
+                    bestFile = subEntries
+                      .map((entry) => ({ entry, score: scoreLexiconFile(entry) }))
+                      .filter((x) => x.score > 0)
+                      .sort((a, b) => b.score - a.score)[0]?.entry;
+                  }
+                }
+              }
+            }
 
             if (bestFile?.download_url && bestFile.name) {
               const fileRes = await fetchWithTimeout(

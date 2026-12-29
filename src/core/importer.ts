@@ -702,6 +702,19 @@ function normalizeHeaderKey(cell: string): string {
   return cell.trim().toLowerCase().replace(/[\s_-]+/g, '');
 }
 
+const VALID_HEADWORD_PATTERN = /^[a-zA-Z][a-zA-Z0-9' .-]{0,60}$/;
+
+function isValidHeadword(word: string): boolean {
+  const trimmed = word.trim();
+  if (!trimmed || !VALID_HEADWORD_PATTERN.test(trimmed)) return false;
+  if (trimmed.includes('--') || trimmed.startsWith('-') || trimmed.endsWith('-')) return false;
+  if (trimmed.startsWith('.') || trimmed.endsWith('.')) return false;
+  // Reject hyphenated garbage slugs like "not-a-valid-csv-just-random-garbage-12345"
+  const hyphenCount = (trimmed.match(/-/g) ?? []).length;
+  if (hyphenCount > 2) return false;
+  return true;
+}
+
 function parseCsvCandidates(
   content: string,
   issues: ImportRowIssue[],
@@ -729,9 +742,29 @@ function parseCsvCandidates(
 
   const hasHeader = matchedHeaders >= 1 && headerMap.has('word');
   const dataRows = hasHeader ? rows.slice(1) : rows;
+  if (hasHeader && !headerMap.has('meaning')) {
+    issues.push({
+      line: rows[0].line,
+      raw: firstCells.join(','),
+      severity: 'error',
+      message: `第 ${rows[0].line} 行 CSV 表头缺少必填的释义列（meaning / 中文释义）`,
+    });
+    return { totalRows: dataRows.length, candidates: [] };
+  }
+
   const candidates: RawWordCandidate[] = [];
 
   for (const row of dataRows) {
+    if (!hasHeader && row.cells.length < 2) {
+      issues.push({
+        line: row.line,
+        raw: row.cells.join(','),
+        severity: 'error',
+        message: `第 ${row.line} 行缺少分隔列，CSV 至少需要包含「单词」和「释义」两列`,
+      });
+      continue;
+    }
+
     const get = (field: string, fallbackIdx?: number): string => {
       const idx = hasHeader ? headerMap.get(field) : fallbackIdx;
       if (idx === undefined || idx < 0 || idx >= row.cells.length) return '';
@@ -739,22 +772,34 @@ function parseCsvCandidates(
     };
 
     const word = get('word', 0).trim();
-    if (!word) {
+    if (!word || !isValidHeadword(word)) {
       issues.push({
         line: row.line,
         raw: row.cells.join(','),
         severity: 'error',
-        message: `第 ${row.line} 行缺少有效的英文单词（word）`,
+        message: word
+          ? `第 ${row.line} 行不是有效的英文单词（"${word}"）`
+          : `第 ${row.line} 行缺少有效的英文单词（word）`,
       });
       continue;
     }
 
     const pos = hasHeader ? get('pos') : row.cells.length >= 3 ? get('pos', 1) : '';
-    const meaning = hasHeader
+    const meaning = (hasHeader
       ? get('meaning')
       : row.cells.length >= 3
         ? get('meaning', 2)
-        : get('meaning', 1);
+        : get('meaning', 1)).trim();
+
+    if (!meaning) {
+      issues.push({
+        line: row.line,
+        raw: row.cells.join(','),
+        severity: 'error',
+        message: `第 ${row.line} 行「${word}」缺少释义列（meaning）内容，无法导入`,
+      });
+      continue;
+    }
 
     const statusRaw = get('bookStatus').toLowerCase();
     const bookStatus = VALID_BOOK_STATUS_SET.has(statusRaw)
@@ -813,32 +858,46 @@ function parseTxtCandidates(
     }
     totalRows += 1;
 
-    let parts: string[];
+    let parts: string[] | null = null;
     if (trimmed.includes('\t')) {
       parts = trimmed.split('\t').map((s) => s.trim());
     } else if (trimmed.includes('|')) {
       parts = trimmed.split('|').map((s) => s.trim());
     } else {
-      const dashMatch = /^([a-zA-Z][a-zA-Z\s'-]{0,48}?)\s*(?:--|—|-|:)\s*(.+)$/.exec(trimmed);
-      if (dashMatch) {
-        parts = [dashMatch[1].trim(), dashMatch[2].trim()];
-      } else {
-        const spaceMatch = /^([a-zA-Z][a-zA-Z'-]{0,48})\s+(.+)$/.exec(trimmed);
-        if (spaceMatch) {
-          parts = [spaceMatch[1].trim(), spaceMatch[2].trim()];
-        } else {
-          parts = [trimmed];
+      const colonMatch = /^([^:：]+)\s*[:：]\s*(.+)$/.exec(trimmed);
+      const dashMatch = /^(.+?)\s+(?:--|-|—|–)\s+(.+)$/.exec(trimmed);
+      if (colonMatch) {
+        const left = colonMatch[1].trim();
+        const right = colonMatch[2].trim();
+        if (left && right && !right.startsWith('//')) {
+          parts = [left, right];
+        }
+      } else if (dashMatch) {
+        const left = dashMatch[1].trim();
+        const right = dashMatch[2].trim();
+        if (left && right) {
+          parts = [left, right];
         }
       }
     }
 
-    const word = (parts[0] ?? '').trim();
-    if (!word || !/[a-zA-Z]/.test(word)) {
+    if (!parts) {
       issues.push({
         line: lineNum,
         raw: trimmed,
         severity: 'error',
-        message: `第 ${lineNum} 行缺少有效的英文单词（word）`,
+        message: `第 ${lineNum} 行格式无法识别，请使用 Tab、竖线「|」、冒号「:」或两侧带空格的破折号「 - 」分隔单词与释义`,
+      });
+      return;
+    }
+
+    const word = (parts[0] ?? '').trim();
+    if (!isValidHeadword(word)) {
+      issues.push({
+        line: lineNum,
+        raw: trimmed,
+        severity: 'error',
+        message: `第 ${lineNum} 行不是有效的英文单词（"${word || trimmed}"），请检查格式`,
       });
       return;
     }
@@ -850,21 +909,31 @@ function parseTxtCandidates(
     let us: string | undefined;
 
     if (parts.length === 2) {
-      meaning = parts[1];
+      meaning = parts[1].trim();
     } else if (parts.length >= 3) {
       const maybePos = splitCompoundPos(parts[1]);
       if (maybePos.length > 0) {
         pos = parts[1];
-        meaning = parts[2];
+        meaning = (parts[2] ?? '').trim();
         example = parts[3] || undefined;
         uk = parts[4] || undefined;
         us = parts[5] || undefined;
       } else {
-        meaning = parts[1];
+        meaning = (parts[1] ?? '').trim();
         example = parts[2] || undefined;
         uk = parts[3] || undefined;
         us = parts[4] || undefined;
       }
+    }
+
+    if (!meaning) {
+      issues.push({
+        line: lineNum,
+        raw: trimmed,
+        severity: 'error',
+        message: `第 ${lineNum} 行「${word}」缺少释义内容，请补充分隔符后的中文释义`,
+      });
+      return;
     }
 
     candidates.push({

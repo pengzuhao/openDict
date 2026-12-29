@@ -11,7 +11,7 @@ export const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${GITHUB_REP
 export const APP_VERSION: string =
   typeof __APP_VERSION__ === 'string' && __APP_VERSION__.trim()
     ? __APP_VERSION__.trim()
-    : '1.1.0';
+    : '1.1.1';
 
 export const LAST_UPDATE_CHECK_KEY = 'opendict-last-update-check-at';
 export const DISMISSED_UPDATE_VERSION_KEY = 'opendict-dismissed-update-version';

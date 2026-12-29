@@ -505,3 +505,28 @@ export function getProgressiveHint(
   parts.push(masked);
   return parts.join(' · ');
 }
+
+const LEADING_PUNCTUATION_RE = /^[,.;:!?\u2019'\])}%]/;
+const TRAILING_OPENING_PUNCTUATION_RE = /[(\[\u2018\u201c"]$/;
+
+/**
+ * Determine whether horizontal margin/padding around an inline highlighted word chip
+ * should be trimmed so surrounding punctuation sits snugly (`scarce,` instead of `scarce ,`).
+ */
+export function getTokenChipSpacing(
+  prevText?: string,
+  nextText?: string,
+): { trimLeading: boolean; trimTrailing: boolean } {
+  return {
+    trimLeading: Boolean(prevText && TRAILING_OPENING_PUNCTUATION_RE.test(prevText)),
+    trimTrailing: Boolean(nextText && LEADING_PUNCTUATION_RE.test(nextText)),
+  };
+}
+
+/**
+ * Return the next story reading mode when switching story type or opening a demo story.
+ * Always resets back to `'read'` so cloze mode never leaks across stories.
+ */
+export function resetStoryInteractionMode(): 'read' {
+  return 'read';
+}

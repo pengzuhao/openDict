@@ -32,11 +32,13 @@ function formatInviteTime(iso?: string): string {
 export interface InviteManagerCardProps {
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  embedded?: boolean;
 }
 
 export function InviteManagerCard({
   settings,
   onUpdateSettings,
+  embedded = false,
 }: InviteManagerCardProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [isSyncingList, setIsSyncingList] = useState(false);
@@ -217,18 +219,22 @@ export function InviteManagerCard({
   return (
     <section
       data-testid="invite-manager-card"
-      className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs"
+      className={
+        embedded
+          ? 'min-w-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5'
+          : 'rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs'
+      }
     >
       {/* Header */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <ShieldCheck className="h-4.5 w-4.5 shrink-0 text-[var(--brand-ink)]" />
-          <h2 className="text-base font-bold text-[var(--ink-primary)]">
-            已签发激活链接管理（可随时吊销）
-          </h2>
+          <h3 className={embedded ? 'text-sm font-bold text-[var(--ink-primary)]' : 'text-base font-bold text-[var(--ink-primary)]'}>
+            已分享激活链接管理
+          </h3>
         </div>
         <span className="shrink-0 rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
-          共 {invites.length} 条{revokedCount > 0 ? ` · ${revokedCount} 已吊销` : ''}
+          共 {invites.length} 条{revokedCount > 0 ? ` · ${revokedCount} 已停用` : ''}
         </span>
       </div>
 
@@ -375,18 +381,18 @@ export function InviteManagerCard({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--ink-muted)]">
-                      <span
-                        data-testid={`invite-id-${record.inviteId}`}
-                        className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[var(--ink-secondary)]"
-                      >
-                        {record.inviteId}
-                      </span>
-                      <span>签发于 {formatInviteTime(record.createdAt)}</span>
+                      <span>创建于 {formatInviteTime(record.createdAt)}</span>
                       {isRevoked && record.revokedAt && (
                         <span className="text-rose-700 dark:text-rose-300">
-                          吊销于 {formatInviteTime(record.revokedAt)}
+                          停用于 {formatInviteTime(record.revokedAt)}
                         </span>
                       )}
+                      <span
+                        data-testid={`invite-id-${record.inviteId}`}
+                        className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]"
+                      >
+                        编号 {record.inviteId}
+                      </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-[var(--ink-secondary)]">

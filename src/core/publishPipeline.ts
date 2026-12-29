@@ -17,12 +17,25 @@ import { createInitialSrs, formatLocalDate } from './srs';
 export const ADMIN_PIPELINE_DISABLED_ERROR =
   '后台 GitHub 检索与多源验证开关当前处于关闭状态，请先开启开关后再执行';
 
+export const ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR =
+  '当前处于静态托管或未启动本地词库中间件，在线检索与三源核验暂不可用；你仍可手动建词编辑，或本地运行 pnpm dev 使用完整发布台。';
+
+export class AdminMiddlewareUnavailableError extends Error {
+  readonly code = 'MIDDLEWARE_UNAVAILABLE' as const;
+  readonly status?: number;
+
+  constructor(message = ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR, status?: number) {
+    super(message);
+    this.name = 'AdminMiddlewareUnavailableError';
+    this.status = status;
+  }
+}
+
 export const PIPELINE_HEADER_NAME = 'X-OpenDict-Pipeline';
 export const PIPELINE_HEADER_VALUE = 'enabled';
 
 const MAX_GITHUB_QUERY_LENGTH = 120;
 const VALID_WORD_REGEX = /^[a-zA-Z][a-zA-Z\-' ]{0,48}$/;
-const SAFE_REPO_FULL_NAME_REGEX = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const IPA_SYMBOL_HINT_REGEX = /[ˈˌəɪʊɔɑæɛɜʌɒʃʒθðŋːɹɾʔɫɐɵʉɯɤɞɘɚɝ]/;
 
 export interface GithubRepoSummary {
@@ -136,78 +149,122 @@ const COMMON_SUFFIXES = [
 ];
 
 const WEB_GITHUB_STOPWORDS = new Set([
-  'about', 'above', 'actions', 'action', 'added', 'admin', 'advanced', 'after', 'again',
-  'against', 'align', 'allow', 'almost', 'already', 'always', 'among', 'android', 'angular',
-  'another', 'answer', 'apache', 'around', 'array', 'assets', 'asset', 'async', 'audio',
-  'author', 'authors', 'await', 'awesome', 'backend', 'backup', 'badge', 'badges', 'based',
-  'basic', 'batch', 'because', 'before', 'being', 'below', 'between', 'bilibili', 'black',
-  'blank', 'block', 'boolean', 'bootstrap', 'branch', 'branches', 'browser', 'buffer',
-  'build', 'built', 'bundle', 'button', 'cache', 'cancel', 'cards', 'category', 'center',
-  'change', 'changed', 'changelog', 'chapter', 'chapters', 'chart', 'check', 'checks',
-  'chinese', 'choose', 'chrome', 'chunk', 'class', 'clean', 'clear', 'click', 'client',
-  'clone', 'close', 'cloud', 'color', 'command', 'commands', 'commit', 'commits', 'common',
-  'community', 'compile', 'complete', 'config', 'configuration', 'console', 'contact',
-  'content', 'contents', 'context', 'contribute', 'contribution', 'contributions',
-  'contributor', 'contributors', 'cookie', 'copyright', 'could', 'count', 'coverage',
-  'create', 'created', 'current', 'custom', 'database', 'debug', 'default', 'definition',
-  'definitions', 'delete', 'deploy', 'desktop', 'detail', 'details', 'dialog', 'dictionary',
-  'directory', 'disable', 'discord', 'docker', 'document', 'documentation', 'double',
-  'download', 'downloads', 'during', 'editor', 'either', 'email', 'empty', 'enable',
-  'enabled', 'english', 'entries', 'entry', 'error', 'errors', 'eslint', 'event', 'events',
-  'every', 'example', 'examples', 'exams', 'export', 'extension', 'failing', 'false',
-  'feature', 'features', 'fetch', 'field', 'fields', 'files', 'filter', 'finish', 'firefox',
-  'first', 'fixed', 'flashcard', 'flashcards', 'focus', 'folder', 'forks', 'format',
-  'formats', 'found', 'framework', 'front', 'frontend', 'function', 'general', 'getting',
-  'github', 'global', 'grade', 'grant', 'graph', 'graphql', 'great', 'green', 'group',
-  'groups', 'guest', 'guide', 'guidelines', 'header', 'headers', 'heavy', 'height', 'hello',
-  'helper', 'history', 'homepage', 'hover', 'however', 'https', 'human', 'icons', 'ielts',
-  'image', 'images', 'import', 'improved', 'index', 'initial', 'input', 'install',
-  'installation', 'interface', 'iphone', 'issue', 'issues', 'items', 'javascript', 'label',
-  'labels', 'language', 'large', 'latest', 'layout', 'learn', 'learning', 'level',
-  'library', 'license', 'licenses', 'light', 'limit', 'links', 'linux', 'listening', 'lists',
-  'local', 'login', 'logout', 'macos', 'maintainer', 'maintainers', 'manual', 'markdown',
-  'master', 'maybe', 'meaning', 'meanings', 'media', 'member', 'memory', 'merge', 'method',
-  'metric', 'micro', 'million', 'mobile', 'modal', 'model', 'models', 'modern', 'module',
-  'month', 'multiple', 'music', 'narrow', 'neither', 'never', 'nodejs', 'nodes', 'notes',
-  'number', 'oauth', 'object', 'offline', 'offset', 'often', 'online', 'opensource',
-  'option', 'options', 'orange', 'order', 'other', 'output', 'overview', 'owner', 'package',
-  'pages', 'panel', 'param', 'params', 'parse', 'parser', 'parts', 'passing', 'paste',
-  'patch', 'paths', 'people', 'perhaps', 'phone', 'phonetic', 'phonetics', 'photo', 'place',
-  'plain', 'platform', 'player', 'please', 'plugin', 'point', 'popup', 'power', 'powered',
-  'practice', 'press', 'prettier', 'preview', 'previous', 'print', 'private', 'profile',
-  'project', 'projects', 'promise', 'pronunciation', 'props', 'provider', 'proxy', 'public',
-  'publish', 'purple', 'python', 'query', 'queue', 'quick', 'quite', 'rather', 'react',
-  'reading', 'readme', 'ready', 'really', 'record', 'records', 'register', 'release',
-  'releases', 'remove', 'removed', 'render', 'report', 'repos', 'repository', 'repositories',
-  'request', 'requests', 'reserved', 'reset', 'responsive', 'restore', 'result', 'results',
-  'return', 'review', 'right', 'rights', 'roadmap', 'route', 'router', 'rules', 'safari',
-  'sample', 'saved', 'scale', 'schema', 'score', 'screen', 'screenshot', 'screenshots',
-  'script', 'scripts', 'scroll', 'search', 'second', 'secret', 'section', 'select',
-  'sentence', 'sentences', 'serve', 'server', 'service', 'session', 'settings', 'setup',
-  'share', 'sheet', 'shell', 'shields', 'short', 'should', 'shown', 'signin', 'signup',
-  'simple', 'since', 'single', 'small', 'smart', 'sometimes', 'sound', 'source', 'space',
-  'speak', 'speaking', 'special', 'speech', 'speed', 'spell', 'split', 'sponsor', 'sponsors',
-  'stack', 'stage', 'standard', 'stars', 'start', 'started', 'starter', 'state', 'static',
-  'stats', 'status', 'still', 'storage', 'store', 'story', 'stream', 'string', 'study',
-  'style', 'styles', 'submit', 'super', 'support', 'swipe', 'switch', 'system', 'table',
-  'tailwind', 'target', 'tasks', 'telegram', 'template', 'terminal', 'terms', 'testing',
-  'tests', 'thank', 'thanks', 'their', 'theme', 'there', 'therefore', 'these', 'thing',
-  'think', 'third', 'those', 'though', 'thousand', 'thread', 'three', 'through', 'title',
-  'toast', 'today', 'toefl', 'toggle', 'token', 'toolkit', 'tools', 'topic', 'topics',
-  'total', 'touch', 'trace', 'track', 'train', 'translate', 'translation', 'translations',
-  'trees', 'twitter', 'types', 'typescript', 'ubuntu', 'ultra', 'undefined', 'under',
-  'unicode', 'union', 'units', 'unless', 'until', 'update', 'updated', 'upload', 'usage',
-  'users', 'using', 'usually', 'utility', 'utils', 'valid', 'validate', 'value', 'values',
-  'various', 'verify', 'version', 'versions', 'video', 'views', 'vitest', 'vocab',
-  'vocabulary', 'voice', 'warning', 'warnings', 'watch', 'watching', 'water', 'webpack',
-  'website', 'wechat', 'welcome', 'where', 'whether', 'which', 'while', 'white', 'whole',
-  'whose', 'width', 'windows', 'within', 'without', 'wordbook', 'wordlist', 'words',
-  'worker', 'workflow', 'workflows', 'world', 'would', 'write', 'writing', 'wrong', 'years',
-  'yellow', 'young', 'youtube', 'zhihu',
+  // Common English function/prose words
+  'about', 'above', 'added', 'after', 'again', 'against', 'almost', 'already', 'always',
+  'among', 'another', 'answer', 'around', 'because', 'before', 'being', 'below', 'between',
+  'black', 'could', 'during', 'either', 'empty', 'every', 'first', 'found', 'general',
+  'great', 'green', 'heavy', 'hello', 'however', 'human', 'large', 'latest', 'light',
+  'maybe', 'million', 'month', 'narrow', 'neither', 'never', 'often', 'orange', 'other',
+  'others', 'people', 'perhaps', 'place', 'plain', 'please', 'point', 'purple', 'quick',
+  'quite', 'rather', 'ready', 'really', 'right', 'second', 'should', 'shown', 'simple',
+  'since', 'single', 'small', 'smart', 'sometimes', 'sound', 'space', 'special', 'stage',
+  'start', 'started', 'still', 'story', 'super', 'thank', 'thanks', 'their', 'there',
+  'therefore', 'these', 'thing', 'think', 'third', 'those', 'though', 'thousand', 'three',
+  'through', 'today', 'total', 'under', 'unless', 'until', 'using', 'usually', 'various',
+  'water', 'welcome', 'where', 'whether', 'which', 'while', 'white', 'whole', 'whose',
+  'within', 'without', 'world', 'would', 'wrong', 'years', 'yellow', 'young',
+  // Countries, regions, nationalities, languages, cities
+  'america', 'american', 'australia', 'australian', 'britain', 'british', 'canada',
+  'canadian', 'china', 'chinese', 'england', 'europe', 'european', 'france', 'french',
+  'german', 'germany', 'india', 'indian', 'italy', 'italian', 'japan', 'japanese',
+  'korea', 'korean', 'london', 'mexico', 'mexican', 'russia', 'russian', 'spain',
+  'spanish', 'sweden', 'swedish', 'taiwan', 'tokyo', 'toronto', 'united', 'states',
+  'kingdom', 'vancouver', 'beijing', 'shanghai',
+  // Common proper names showing up in README credits/examples
+  'russell', 'david', 'michael', 'james', 'robert', 'william', 'peter', 'chris', 'sarah',
+  'emily', 'alice', 'daniel', 'kevin', 'brian', 'steve', 'frank', 'george', 'henry',
+  'thomas', 'richard', 'charles', 'andrew', 'joseph',
+  // Brands, platforms, AI/voice/podcast/social sites, tech stack
+  'android', 'angular', 'anthropic', 'apache', 'apple', 'baicizhan', 'bilibili', 'bootstrap',
+  'cambridge', 'chatgpt', 'chrome', 'claude', 'cloudflare', 'collins', 'copilot', 'cursor',
+  'deepseek', 'discord', 'docker', 'douban', 'duolingo', 'elevenlabs', 'eslint', 'eudic',
+  'facebook', 'figma', 'firefox', 'gemini', 'github', 'gitlab', 'google', 'graphql',
+  'instagram', 'iphone', 'javascript', 'kubernetes', 'linkedin', 'linux', 'longman',
+  'macos', 'medium', 'memrise', 'merriam', 'microsoft', 'mojidict', 'netflix', 'netlify',
+  'nodejs', 'notion', 'obsidian', 'openai', 'patreon', 'podcast', 'podcasts', 'postman',
+  'prettier', 'python', 'quizlet', 'react', 'reddit', 'safari', 'shanbay', 'shields',
+  'slack', 'spotify', 'substack', 'tailwind', 'telegram', 'tiktok', 'twitter', 'typescript',
+  'ubuntu', 'vercel', 'vitest', 'vscode', 'webpack', 'webster', 'wechat', 'weibo',
+  'whisper', 'wikipedia', 'wiktionary', 'windows', 'ximalaya', 'youdao', 'youtube', 'zhihu',
+  // GitHub, README, docs, repo meta, site/channel navigation tokens
+  'access', 'account', 'acknowledgements', 'acknowledgments', 'action', 'actions', 'admin',
+  'advanced', 'align', 'allow', 'alpha', 'archive', 'archives', 'array', 'article',
+  'articles', 'asset', 'assets', 'async', 'audio', 'author', 'authors', 'await', 'awesome',
+  'backend', 'backup', 'backups', 'badge', 'badges', 'based', 'basic', 'batch', 'beginner',
+  'blog', 'blogs', 'boolean', 'branch', 'branches', 'browser', 'buffer', 'build', 'built',
+  'bundle', 'button', 'cache', 'cancel', 'cards', 'category', 'center', 'change', 'changed',
+  'changelog', 'channel', 'channels', 'chapter', 'chapters', 'chart', 'check', 'checks',
+  'choose', 'chunk', 'class', 'clean', 'clear', 'click', 'client', 'clone', 'close',
+  'cloud', 'collection', 'collections', 'color', 'command', 'commands', 'commit', 'commits',
+  'common', 'community', 'compile', 'complete', 'config', 'configuration', 'console',
+  'contact', 'content', 'contents', 'context', 'contribute', 'contributing', 'contribution',
+  'contributions', 'contributor', 'contributors', 'cookie', 'copyright', 'count', 'course',
+  'courses', 'coverage', 'create', 'created', 'credits', 'curated', 'current', 'custom',
+  'daily', 'database', 'debug', 'default', 'delete', 'demos', 'deploy', 'desktop', 'detail',
+  'details', 'dialog', 'directory', 'disable', 'discussion', 'discussions', 'document',
+  'documentation', 'donate', 'donation', 'double', 'download', 'downloads', 'draft', 'editor',
+  'email', 'emails', 'enable', 'enabled', 'entries', 'entry', 'episode', 'episodes', 'error',
+  'errors', 'event', 'events', 'export', 'extension', 'extensions', 'failing', 'false',
+  'feature', 'features', 'featured', 'feedback', 'fetch', 'field', 'fields', 'files',
+  'filter', 'finish', 'fixed', 'folder', 'folders', 'follow', 'forks', 'format', 'formats',
+  'forum', 'forums', 'framework', 'front', 'frontend', 'function', 'getting', 'global',
+  'grant', 'graph', 'group', 'groups', 'guest', 'guide', 'guidelines', 'guides', 'header',
+  'headers', 'height', 'helper', 'history', 'homepage', 'hover', 'https', 'icons', 'image',
+  'images', 'import', 'important', 'improved', 'index', 'initial', 'input', 'install',
+  'installation', 'interface', 'intro', 'introduction', 'issue', 'issues', 'items', 'label',
+  'labels', 'layout', 'lesson', 'lessons', 'level', 'library', 'license', 'licenses',
+  'limit', 'links', 'lists', 'local', 'login', 'logout', 'maintainer', 'maintainers',
+  'manual', 'markdown', 'master', 'media', 'member', 'memory', 'merge', 'method', 'metric',
+  'micro', 'mirror', 'mirrors', 'mobile', 'modal', 'model', 'models', 'modern', 'module',
+  'monthly', 'multiple', 'music', 'newsletter', 'nodes', 'notes', 'number', 'oauth',
+  'object', 'official', 'offline', 'offset', 'online', 'opensource', 'option', 'options',
+  'order', 'output', 'overview', 'owner', 'package', 'pages', 'panel', 'param', 'params',
+  'parse', 'parser', 'parts', 'passing', 'paste', 'patch', 'paths', 'phone', 'photo',
+  'platform', 'player', 'playlist', 'playlists', 'plugin', 'plugins', 'policy', 'popular',
+  'popup', 'power', 'powered', 'press', 'preview', 'previous', 'print', 'privacy', 'private',
+  'profile', 'project', 'projects', 'promise', 'props', 'provider', 'proxy', 'public',
+  'publish', 'pulls', 'query', 'queue', 'recommended', 'record', 'records', 'reference',
+  'references', 'register', 'release', 'releases', 'remove', 'removed', 'render', 'report',
+  'repos', 'repository', 'repositories', 'request', 'requests', 'reserved', 'reset',
+  'resource', 'resources', 'responsive', 'restore', 'result', 'results', 'return', 'review',
+  'rights', 'roadmap', 'route', 'router', 'rules', 'sample', 'saved', 'scale', 'schema',
+  'screen', 'screenshot', 'screenshots', 'script', 'scripts', 'scroll', 'search', 'secret',
+  'section', 'sections', 'select', 'series', 'serve', 'server', 'service', 'session',
+  'settings', 'setup', 'share', 'sheet', 'sheets', 'shell', 'signin', 'signup', 'sites',
+  'source', 'speed', 'spell', 'split', 'sponsor', 'sponsors', 'stack', 'standard', 'stars',
+  'starter', 'state', 'static', 'stats', 'status', 'storage', 'store', 'stream', 'string',
+  'style', 'styles', 'submit', 'subtitle', 'subtitles', 'summary', 'support', 'survey',
+  'swipe', 'switch', 'system', 'table', 'target', 'tasks', 'template', 'templates',
+  'terminal', 'terms', 'testing', 'tests', 'theme', 'themes', 'thread', 'title', 'toast',
+  'toggle', 'token', 'toolkit', 'tools', 'topic', 'topics', 'touch', 'trace', 'track',
+  'train', 'transcript', 'transcripts', 'trees', 'trending', 'tutorial', 'tutorials',
+  'types', 'ultra', 'undefined', 'unicode', 'union', 'units', 'unofficial', 'update',
+  'updated', 'updates', 'upload', 'usage', 'users', 'utility', 'utils', 'valid', 'validate',
+  'value', 'values', 'verify', 'version', 'versions', 'video', 'videos', 'views', 'voice',
+  'warning', 'warnings', 'watch', 'watching', 'website', 'websites', 'weekly', 'width',
+  'worker', 'workflow', 'workflows',
+  // Vocabulary / exam / dictionary meta tokens
+  'accent', 'accents', 'academic', 'antonyms', 'collocation', 'collocations', 'definition', 'definitions',
+  'dictionaries', 'dictionary', 'english', 'example', 'examples', 'exams', 'exercise',
+  'exercises', 'flashcard', 'flashcards', 'fluency', 'glossary', 'grade', 'grammar',
+  'headword', 'ielts', 'intermediate', 'kaoyan', 'language', 'learn', 'learning',
+  'listening', 'meaning', 'meanings', 'native', 'oxford', 'phonetic', 'phonetics',
+  'practice', 'pronunciation', 'quizzes', 'reading', 'repetition', 'score', 'scores',
+  'sentence', 'sentences', 'spaced', 'speak', 'speaker', 'speakers', 'speaking', 'study',
+  'synonyms', 'thesaurus', 'toefl', 'translate', 'translation', 'translations', 'vocab',
+  'vocabulary', 'wordbook', 'wordlist', 'words', 'write', 'writing',
 ]);
 
+function isCleanCandidateWord(raw: string): boolean {
+  if (!/^[a-zA-Z]{5,16}$/.test(raw)) return false;
+  if (/[a-z][A-Z]/.test(raw)) return false;
+  if (raw === raw.toUpperCase()) return false;
+  return !WEB_GITHUB_STOPWORDS.has(raw.toLowerCase());
+}
+
 /**
- * Strip Markdown/HTML/code/URLs/badges and extract clean English candidate words (5-16 letters).
+ * Strip Markdown/HTML/code/URLs/badges and prefer extracting clean English candidate words
+ * from structured word-list/gloss lines (CSV/TSV/bulleted gloss/table rows) before denoised prose.
  */
 export function extractCleanCandidatesFromText(text: string, limit = 14): string[] {
   const cleaned = text
@@ -221,22 +278,79 @@ export function extractCleanCandidatesFromText(text: string, limit = 14): string
     .replace(/<[^>]+>/g, ' ')
     .replace(/https?:\/\/\S+/gi, ' ')
     .replace(/www\.\S+/gi, ' ')
+    .replace(/\b[\w.-]+@[\w.-]+\.\w+\b/g, ' ')
     .replace(
-      /\b[a-z0-9_-]+\.(?:png|svg|jpg|jpeg|gif|webp|ico|json|csv|txt|md|yml|yaml|js|ts|tsx|jsx|css|html|xml|sh|py|io|com|org|net|edu|gov)\b/gi,
+      /\b[a-z0-9_-]+\.(?:png|svg|jpg|jpeg|gif|webp|ico|json|csv|tsv|txt|md|yml|yaml|js|ts|tsx|jsx|css|html|xml|sh|py|io|com|org|net|edu|gov)\b/gi,
       ' ',
     )
     .replace(/&[a-z0-9#]+;/gi, ' ');
 
-  const matches = cleaned.match(/\b[a-zA-Z]{5,16}\b/g) ?? [];
   const unique: string[] = [];
   const seen = new Set<string>();
-  for (const raw of matches) {
+  const addWord = (raw: string): boolean => {
+    if (!isCleanCandidateWord(raw)) return false;
     const lower = raw.toLowerCase();
-    if (seen.has(lower) || WEB_GITHUB_STOPWORDS.has(lower)) continue;
+    if (seen.has(lower)) return false;
     seen.add(lower);
     unique.push(lower);
-    if (unique.length >= limit) break;
+    return true;
+  };
+
+  const lines = cleaned.split(/\r?\n/);
+  const glossPatterns: RegExp[] = [
+    /^\s*(?:[-*+•]|\d+[.)])\s*(?:\*\*)?([a-zA-Z]{5,16})(?:\*\*)?\s*(?:[:\-–—\t|]|\/[^/\n]{1,32}\/|\[[^\]\n]{1,32}\])\s*(.+)$/,
+    /^\s*\|\s*(?:\*\*)?([a-zA-Z]{5,16})(?:\*\*)?\s*\|\s*([^|\n]+)\|/,
+    /^\s*["']?([a-zA-Z]{5,16})["']?\s*[,\t]\s*(.+)$/,
+    /^\s*(?:\*\*)?([a-zA-Z]{5,16})(?:\*\*)?\s+(?:\/[^/\n]{1,32}\/|\[[^\]\n]{1,32}\]|(?:n|v|vt|vi|adj|adv|prep|conj)\.)\s*(.+)$/,
+  ];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    for (const pattern of glossPatterns) {
+      const m = pattern.exec(trimmed);
+      if (!m) continue;
+      const headword = m[1];
+      const rest = m[2] ?? '';
+      if (
+        ['word', 'headword', 'term', 'entry', 'vocabulary'].includes(headword.toLowerCase()) ||
+        /^[\s\-:|]+$/.test(rest)
+      ) {
+        break;
+      }
+      if (
+        /^\s*(?:[-*+•]|\d+[.)])/.test(trimmed) &&
+        !/[\u4e00-\u9fff]|(?:^|\s)(?:n|v|vt|vi|adj|adv|prep|conj)\.|\/[^/]+\/|\[[^\]]+\]/.test(
+          rest,
+        )
+      ) {
+        break;
+      }
+      addWord(headword);
+      break;
+    }
+    if (unique.length >= limit) return unique;
   }
+
+  if (unique.length >= 3) {
+    return unique;
+  }
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('|')) continue;
+    const tokenRegex = /(^|[:;,.!?\s(\["'])([a-zA-Z]{5,16})\b/g;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRegex.exec(trimmed)) !== null) {
+      const raw = m[2];
+      const isCapitalized = raw[0] >= 'A' && raw[0] <= 'Z';
+      const prefix = trimmed.slice(Math.max(0, m.index - 2), m.index + (m[1]?.length ?? 0));
+      if (isCapitalized && !prefix.includes(':')) continue;
+      addWord(raw);
+      if (unique.length >= limit) return unique;
+    }
+  }
+
   return unique;
 }
 
@@ -371,14 +485,16 @@ export function assertAdminPipelineEnabled(pipelineConfig?: AdminPipelineConfig 
 
 /**
  * Map Datamuse `f:` frequency score to OpenDict 3-tier `WordFrequency`.
- * >= 10 -> high, >= 2 -> medium, < 2 -> low.
+ * Missing / non-positive scores default to `medium` (unknown-safe) so academic IELTS
+ * words like `resilience` or `paradigm` are not misclassified as low frequency.
+ * >= 10 -> high, >= 0.5 -> medium, 0 < score < 0.5 -> low.
  */
 export function estimateFrequencyFromDatamuse(score?: number): WordFrequency {
-  if (typeof score !== 'number' || !Number.isFinite(score)) {
+  if (typeof score !== 'number' || !Number.isFinite(score) || score <= 0) {
     return 'medium';
   }
   if (score >= 10) return 'high';
-  if (score >= 2) return 'medium';
+  if (score >= 0.5) return 'medium';
   return 'low';
 }
 
@@ -417,22 +533,6 @@ export function buildLetterStructureHeuristic(rawWord: string): string {
   if (matchedSuffix) hints.push(`-${matchedSuffix}`);
 
   return hints.length > 0 ? `${syllables} (${hints.join(' + ')})` : syllables;
-}
-
-function mapRawPosToTag(rawPos: string | undefined): PosTag | null {
-  if (!rawPos) return null;
-  const lower = rawPos.trim().toLowerCase();
-  if (lower === 'verb' || lower === 'v' || lower === 'v.') return 'v.';
-  if (lower === 'transitive verb' || lower === 'vt' || lower === 'vt.') return 'vt.';
-  if (lower === 'intransitive verb' || lower === 'vi' || lower === 'vi.') return 'vi.';
-  if (lower === 'noun' || lower === 'n' || lower === 'n.') return 'n.';
-  if (lower === 'adjective' || lower === 'adj' || lower === 'adj.') return 'adj.';
-  if (lower === 'adverb' || lower === 'adv' || lower === 'adv.') return 'adv.';
-  if (lower === 'preposition' || lower === 'prep' || lower === 'prep.') return 'prep.';
-  if (lower === 'conjunction' || lower === 'conj' || lower === 'conj.') return 'conj.';
-  if (lower === 'pronoun' || lower === 'pron' || lower === 'pron.') return 'pron.';
-  if (lower === 'phrase' || lower === 'idiom') return 'phrase';
-  return null;
 }
 
 function stripHtmlTags(html: string): string {
@@ -519,9 +619,51 @@ export function buildVerifyWordResponse(
   };
 }
 
+async function fetchAdminMiddlewareJson<T>(
+  url: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+  fallbackErrorPrefix: string,
+): Promise<T> {
+  let localRes: Response;
+  try {
+    localRes = await fetchJsonWithTimeout(url, fetchImpl, timeoutMs, {
+      Accept: 'application/json',
+      [PIPELINE_HEADER_NAME]: PIPELINE_HEADER_VALUE,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`${fallbackErrorPrefix}请求超时，请检查本地 pnpm dev 服务与网络连接后重试。`);
+    }
+    throw new AdminMiddlewareUnavailableError(ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR);
+  }
+
+  const contentType = (localRes.headers?.get?.('content-type') ?? '').toLowerCase();
+  const isJson = contentType.includes('application/json');
+
+  // Strict check: 404 or any non-JSON response (e.g. SPA HTML fallback) means middleware is unavailable.
+  if (localRes.status === 404 || !isJson) {
+    throw new AdminMiddlewareUnavailableError(ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR, localRes.status);
+  }
+
+  let data: (T & { error?: string }) | null = null;
+  try {
+    data = (await localRes.json()) as T & { error?: string };
+  } catch {
+    throw new AdminMiddlewareUnavailableError(ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR, localRes.status);
+  }
+
+  if (!localRes.ok) {
+    throw new Error(data?.error ?? `${fallbackErrorPrefix}（HTTP ${localRes.status}）`);
+  }
+
+  return data;
+}
+
 /**
- * Search GitHub repositories for IELTS vocabulary candidates.
+ * Search GitHub repositories for IELTS vocabulary candidates via local Vite middleware.
  * Strictly blocked when `pipelineConfig.enabled` is `false`.
+ * Throws `AdminMiddlewareUnavailableError` on 404 / non-JSON HTML / unreachable middleware.
  */
 export async function searchGithubCandidates(
   query: string,
@@ -537,346 +679,19 @@ export async function searchGithubCandidates(
     'ielts vocabulary json OR csv'
   ).slice(0, MAX_GITHUB_QUERY_LENGTH);
 
-  // 1. Try Vite dev/preview middleware first (avoids browser CORS and enriches repo file / README extraction)
-  let middlewareHttpError: Error | null = null;
-  try {
-    const localRes = await fetchJsonWithTimeout(
-      `/api/admin/github-search?q=${encodeURIComponent(effectiveQuery)}`,
-      fetchImpl,
-      9000,
-      {
-        Accept: 'application/json',
-        [PIPELINE_HEADER_NAME]: PIPELINE_HEADER_VALUE,
-      },
-    );
-    const contentType = localRes.headers?.get?.('content-type') ?? '';
-    if (localRes.status !== 404 && contentType.includes('application/json')) {
-      const data = (await localRes.json()) as GithubSearchResponse & { error?: string };
-      if (!localRes.ok) {
-        middlewareHttpError = new Error(data.error ?? `GitHub 检索失败（HTTP ${localRes.status}）`);
-      } else {
-        return data;
-      }
-    }
-  } catch {
-    // Middleware unavailable (pure static / Capacitor / Node unit test) -> fall through to direct GitHub REST API
-  }
-
-  if (middlewareHttpError) {
-    throw middlewareHttpError;
-  }
-
-  // 2. Direct GitHub REST API fallback (pure static / Capacitor builds).
-  //    NEVER fabricates hardcoded fake candidates: extracts real words from matched repos or reports honestly.
-  const directUrl = `https://api.github.com/search/repositories?q=${encodeURIComponent(
-    effectiveQuery,
-  )}&sort=stars&order=desc&per_page=8`;
-  const res = await fetchJsonWithTimeout(directUrl, fetchImpl, 8000, {
-    Accept: 'application/vnd.github+json',
-  });
-
-  if (res.status === 403 || res.status === 429) {
-    throw new Error('GitHub API 触发速率限制（未认证约 10 次/分钟），请稍后重试');
-  }
-  if (!res.ok) {
-    throw new Error(`GitHub 检索失败（HTTP ${res.status}）`);
-  }
-
-  const payload = (await res.json()) as {
-    items?: Array<{
-      full_name?: string;
-      description?: string | null;
-      html_url?: string;
-      stargazers_count?: number;
-      language?: string | null;
-      updated_at?: string;
-    }>;
-  };
-
-  const items = Array.isArray(payload.items) ? payload.items : [];
-  const repos: GithubRepoSummary[] = items.map((item) => ({
-    fullName: item.full_name ?? 'unknown/repo',
-    description: item.description ?? '暂无仓库简介',
-    htmlUrl: item.html_url ?? 'https://github.com',
-    stars: item.stargazers_count ?? 0,
-    language: item.language ?? undefined,
-    updatedAt: item.updated_at,
-  }));
-
-  const candidates: GithubCandidateWord[] = [];
-  const seenWords = new Set<string>();
-  let rateLimitedOnContent = false;
-
-  for (const item of items.slice(0, 2)) {
-    const fullName = item.full_name ?? '';
-    if (!SAFE_REPO_FULL_NAME_REGEX.test(fullName)) continue;
-
-    try {
-      const readmeRes = await fetchJsonWithTimeout(
-        `https://api.github.com/repos/${fullName}/readme`,
-        fetchImpl,
-        4000,
-        { Accept: 'application/vnd.github.raw+json' },
-      );
-      if (readmeRes.status === 403 || readmeRes.status === 429) {
-        rateLimitedOnContent = true;
-        break;
-      }
-      if (readmeRes.ok) {
-        const rawText = (await readmeRes.text()).slice(0, 18000);
-        const extracted = extractCleanCandidatesFromText(rawText, 10);
-        for (const w of extracted) {
-          if (seenWords.has(w)) continue;
-          seenWords.add(w);
-          candidates.push({
-            word: w,
-            sourceRepo: fullName,
-            sourceUrl: item.html_url ?? `https://github.com/${fullName}`,
-            snippet: item.description ?? undefined,
-            extractedFrom: 'readme',
-          });
-        }
-      }
-    } catch {
-      // Non-fatal per-repo README fetch error
-    }
-  }
-
-  const warning = rateLimitedOnContent
-    ? 'GitHub 内容读取触发匿名速率限制，部分仓库未能解析候选词，可稍后重试或直接手动输入单词核验'
-    : candidates.length === 0 && repos.length > 0
-      ? '已检索到相关仓库，但未从仓库 README 中提取到干净英文候选词，请调整检索词或手动输入单词核验'
-      : undefined;
-
-  return {
-    query: effectiveQuery,
-    repos,
-    candidates,
-    fetchedAt: new Date().toISOString(),
-    rateLimited: rateLimitedOnContent || undefined,
-    warning,
-  };
-}
-
-async function directVerifyFreeDictionary(
-  word: string,
-  fetchImpl: typeof fetch,
-): Promise<VerificationSourceResult> {
-  try {
-    const res = await fetchJsonWithTimeout(
-      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
-      fetchImpl,
-    );
-    if (res.status === 404) {
-      return { source: 'free_dictionary', ok: true, wordFound: false };
-    }
-    if (!res.ok) {
-      return { source: 'free_dictionary', ok: false, wordFound: false, error: `HTTP ${res.status}` };
-    }
-    const data = (await res.json()) as Array<{
-      phonetic?: string;
-      phonetics?: Array<{ text?: string; audio?: string }>;
-      meanings?: Array<{
-        partOfSpeech?: string;
-        definitions?: Array<{ definition?: string; example?: string }>;
-      }>;
-    }>;
-    if (!Array.isArray(data) || data.length === 0) {
-      return { source: 'free_dictionary', ok: true, wordFound: false };
-    }
-    let ukPhonetic: string | undefined;
-    let usPhonetic: string | undefined;
-    const posSet = new Set<PosTag>();
-    const definitions: string[] = [];
-    const examples: string[] = [];
-    for (const entry of data) {
-      for (const p of entry.phonetics ?? []) {
-        const text = p.text?.trim();
-        if (!text) continue;
-        const audio = (p.audio ?? '').toLowerCase();
-        if (audio.includes('-uk') || audio.includes('_gb')) ukPhonetic = ukPhonetic ?? text;
-        else if (audio.includes('-us') || audio.includes('_us')) usPhonetic = usPhonetic ?? text;
-        else if (!ukPhonetic) ukPhonetic = text;
-        else if (!usPhonetic) usPhonetic = text;
-      }
-      if (!ukPhonetic && entry.phonetic?.trim()) ukPhonetic = entry.phonetic.trim();
-      if (!usPhonetic && entry.phonetic?.trim()) usPhonetic = entry.phonetic.trim();
-      for (const m of entry.meanings ?? []) {
-        const mapped = mapRawPosToTag(m.partOfSpeech);
-        if (mapped) posSet.add(mapped);
-        for (const d of m.definitions ?? []) {
-          if (d.definition?.trim() && definitions.length < 4) definitions.push(d.definition.trim());
-          if (d.example?.trim() && examples.length < 3) examples.push(d.example.trim());
-        }
-      }
-    }
-    return {
-      source: 'free_dictionary',
-      ok: true,
-      wordFound: true,
-      ukPhonetic,
-      usPhonetic: usPhonetic ?? ukPhonetic,
-      pos: Array.from(posSet),
-      definitions,
-      examples,
-    };
-  } catch (err) {
-    return {
-      source: 'free_dictionary',
-      ok: false,
-      wordFound: false,
-      error: err instanceof Error ? err.message : '请求失败',
-    };
-  }
-}
-
-async function directVerifyWiktionary(
-  word: string,
-  fetchImpl: typeof fetch,
-): Promise<VerificationSourceResult> {
-  try {
-    const res = await fetchJsonWithTimeout(
-      `https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(word)}`,
-      fetchImpl,
-    );
-    if (res.status === 404) {
-      return { source: 'wiktionary', ok: true, wordFound: false };
-    }
-    if (!res.ok) {
-      return { source: 'wiktionary', ok: false, wordFound: false, error: `HTTP ${res.status}` };
-    }
-    const rawBodyText = await res.text();
-    const data = JSON.parse(rawBodyText) as {
-      en?: Array<{
-        partOfSpeech?: string;
-        definitions?: Array<{
-          definition?: string;
-          parsedExamples?: Array<{ example?: string }>;
-        }>;
-      }>;
-    };
-    const en = Array.isArray(data?.en) ? data.en : [];
-    if (en.length === 0) {
-      return { source: 'wiktionary', ok: true, wordFound: false };
-    }
-    const posSet = new Set<PosTag>();
-    const definitions: string[] = [];
-    const examples: string[] = [];
-    for (const sec of en) {
-      const mapped = mapRawPosToTag(sec.partOfSpeech);
-      if (mapped) posSet.add(mapped);
-      for (const d of sec.definitions ?? []) {
-        const clean = d.definition ? stripHtmlTags(d.definition) : '';
-        if (clean && definitions.length < 4) definitions.push(clean);
-        for (const ex of d.parsedExamples ?? []) {
-          const cleanEx = ex.example ? stripHtmlTags(ex.example) : '';
-          if (cleanEx && examples.length < 3) examples.push(cleanEx);
-        }
-      }
-    }
-    const inlineIpa = extractIpaFromText(rawBodyText);
-    return {
-      source: 'wiktionary',
-      ok: true,
-      wordFound: true,
-      ukPhonetic: inlineIpa.ukPhonetic,
-      usPhonetic: inlineIpa.usPhonetic,
-      pos: Array.from(posSet),
-      definitions,
-      examples,
-    };
-  } catch (err) {
-    return {
-      source: 'wiktionary',
-      ok: false,
-      wordFound: false,
-      error: err instanceof Error ? err.message : '请求失败',
-    };
-  }
-}
-
-async function directVerifyDatamuse(
-  word: string,
-  fetchImpl: typeof fetch,
-): Promise<VerificationSourceResult> {
-  try {
-    const res = await fetchJsonWithTimeout(
-      `https://api.datamuse.com/words?sp=${encodeURIComponent(word)}&md=dpf&max=1`,
-      fetchImpl,
-    );
-    if (!res.ok) {
-      return { source: 'datamuse', ok: false, wordFound: false, error: `HTTP ${res.status}` };
-    }
-    const data = (await res.json()) as Array<{
-      word?: string;
-      tags?: string[];
-      defs?: string[];
-    }>;
-    const first = Array.isArray(data) ? data[0] : undefined;
-    if (!first || first.word?.toLowerCase() !== word.toLowerCase()) {
-      return { source: 'datamuse', ok: true, wordFound: false };
-    }
-    const posSet = new Set<PosTag>();
-    let frequencyScore: number | undefined;
-    for (const tag of first.tags ?? []) {
-      if (tag.startsWith('f:')) {
-        const n = Number(tag.slice(2));
-        if (Number.isFinite(n)) frequencyScore = n;
-      } else {
-        const mapped = mapRawPosToTag(tag);
-        if (mapped) posSet.add(mapped);
-      }
-    }
-    const definitions: string[] = [];
-    for (const rawDef of first.defs ?? []) {
-      const parts = rawDef.split('\t');
-      if (parts.length >= 2) {
-        const mapped = mapRawPosToTag(parts[0]);
-        if (mapped) posSet.add(mapped);
-        const defText = parts.slice(1).join(' ').trim();
-        if (defText && definitions.length < 4) definitions.push(defText);
-      }
-    }
-    return {
-      source: 'datamuse',
-      ok: true,
-      wordFound: true,
-      pos: Array.from(posSet),
-      definitions,
-      frequencyScore,
-    };
-  } catch (err) {
-    return {
-      source: 'datamuse',
-      ok: false,
-      wordFound: false,
-      error: err instanceof Error ? err.message : '请求失败',
-    };
-  }
-}
-
-async function fetchWiktionaryIpaFallback(
-  word: string,
-  fetchImpl: typeof fetch,
-): Promise<{ ukPhonetic?: string; usPhonetic?: string }> {
-  try {
-    const res = await fetchJsonWithTimeout(
-      `https://en.wiktionary.org/api/rest_v1/page/html/${encodeURIComponent(word)}`,
-      fetchImpl,
-      4000,
-      { Accept: 'text/html' },
-    );
-    if (!res.ok) return {};
-    const html = (await res.text()).slice(0, 60000);
-    return extractIpaFromText(html);
-  } catch {
-    return {};
-  }
+  return fetchAdminMiddlewareJson<GithubSearchResponse>(
+    `/api/admin/github-search?q=${encodeURIComponent(effectiveQuery)}`,
+    fetchImpl,
+    9000,
+    'GitHub 检索失败',
+  );
 }
 
 /**
- * Cross-verify a candidate word across 3 real fact sources (Free Dictionary, Wiktionary, Datamuse).
+ * Cross-verify a candidate word across 3 real fact sources (Free Dictionary, Wiktionary, Datamuse)
+ * via local Vite middleware.
  * Strictly blocked when `pipelineConfig.enabled` is `false`.
+ * Throws `AdminMiddlewareUnavailableError` on 404 / non-JSON HTML / unreachable middleware.
  */
 export async function verifyWordMultiSource(
   word: string,
@@ -893,58 +708,17 @@ export async function verifyWordMultiSource(
 
   const fetchImpl = options.fetchImpl ?? fetch;
 
-  // 1. Try local Vite middleware first
-  let middlewareHttpError: Error | null = null;
-  try {
-    const localRes = await fetchJsonWithTimeout(
-      `/api/admin/verify-word?word=${encodeURIComponent(normalized)}`,
-      fetchImpl,
-      7000,
-      {
-        Accept: 'application/json',
-        [PIPELINE_HEADER_NAME]: PIPELINE_HEADER_VALUE,
-      },
-    );
-    const contentType = localRes.headers?.get?.('content-type') ?? '';
-    if (localRes.status !== 404 && contentType.includes('application/json')) {
-      const data = (await localRes.json()) as VerifyWordResponse & { error?: string };
-      if (!localRes.ok) {
-        middlewareHttpError = new Error(data.error ?? `多源验证失败（HTTP ${localRes.status}）`);
-      } else {
-        return data;
-      }
-    }
-  } catch {
-    // Middleware unavailable -> fall back cleanly to direct 3-source verification
-  }
-
-  if (middlewareHttpError) {
-    throw middlewareHttpError;
-  }
-
-  // 2. Direct concurrent 3-source fallback (pure static / Capacitor / unit test environments)
-  const sources = await Promise.all([
-    directVerifyFreeDictionary(normalized, fetchImpl),
-    directVerifyWiktionary(normalized, fetchImpl),
-    directVerifyDatamuse(normalized, fetchImpl),
-  ]);
-
-  const freeDict = sources[0];
-  const wiktionary = sources[1];
-  const hasAnyIpa = Boolean(
-    freeDict.ukPhonetic || freeDict.usPhonetic || wiktionary.ukPhonetic || wiktionary.usPhonetic,
+  return fetchAdminMiddlewareJson<VerifyWordResponse>(
+    `/api/admin/verify-word?word=${encodeURIComponent(normalized)}`,
+    fetchImpl,
+    7000,
+    '多源验证失败',
   );
-  if (!hasAnyIpa && wiktionary.ok && wiktionary.wordFound) {
-    const fallbackIpa = await fetchWiktionaryIpaFallback(normalized, fetchImpl);
-    if (fallbackIpa.ukPhonetic) wiktionary.ukPhonetic = fallbackIpa.ukPhonetic;
-    if (fallbackIpa.usPhonetic) wiktionary.usPhonetic = fallbackIpa.usPhonetic;
-  }
-
-  return buildVerifyWordResponse(normalized, sources);
 }
 
 /**
  * Build default 9-attribute scaffold for an AdminDraftWord, pre-filled from verification data.
+ * Strictly separates CN meaning and EN definition fields (never stuffs English text into Chinese fields).
  */
 export function buildDefaultWordAttributes(
   rawWord: string,
@@ -960,14 +734,16 @@ export function buildDefaultWordAttributes(
 
   const posMeanings: PosMeaning[] = pos.map((tag, idx) => ({
     pos: tag,
-    meaning: definitions[idx] ? `待补全中文释义（${definitions[idx].slice(0, 48)}）` : '待补全中文释义',
+    // Leave Chinese meaning strictly empty when no reliable Chinese source is available
+    // so truncated English definitions never contaminate the Chinese field.
+    meaning: '',
     englishDef: definitions[idx] ?? definitions[0],
     example: idx === 0 ? examplesFromVerify[0] : undefined,
   }));
 
   const examples: WordExampleItem[] = examplesFromVerify.slice(0, 2).map((sentence) => ({
     sentence,
-    translation: '待补全例句中文翻译',
+    translation: '',
   }));
 
   const collocations: WordCollocationItem[] = [];
@@ -987,10 +763,7 @@ export function buildDefaultWordAttributes(
     collocations,
     examples,
     derivatives: [],
-    aiExplanation:
-      definitions.length > 0
-        ? `多源核验释义参考：${definitions[0]}`
-        : undefined,
+    aiExplanation: undefined,
     publishedBy: verification ? 'admin_pipeline' : 'admin_manual',
     verificationSummary: verification
       ? {

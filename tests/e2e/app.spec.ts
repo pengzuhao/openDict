@@ -80,6 +80,18 @@ async function bootApp(page: Page): Promise<void> {
   await expect(page.getByTestId('study-card')).toBeVisible();
 }
 
+async function openSettingsSection(
+  page: Page,
+  section: 'ai' | 'cloud' | 'data' | 'dev',
+): Promise<void> {
+  const toggle = page.getByTestId(`settings-accordion-${section}-toggle`);
+  await expect(toggle).toBeVisible();
+  const expanded = await toggle.getAttribute('aria-expanded');
+  if (expanded !== 'true') {
+    await toggle.click();
+  }
+}
+
 test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
   let tracker: ErrorTracker;
 
@@ -143,7 +155,9 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     await page.getByTestId('nav-tab-settings').click();
     await expect(page.getByTestId('nav-tab-settings')).toHaveAttribute('aria-current', 'page');
+    await openSettingsSection(page, 'data');
     await expect(page.getByTestId('btn-export-json')).toBeVisible();
+    await openSettingsSection(page, 'dev');
     await expect(page.getByTestId('btn-open-admin')).toBeVisible();
     await assertNoHorizontalOverflow(page, 'settings');
 
@@ -424,15 +438,15 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       expect(navBox, 'Missing boundingBox for bottom-nav').not.toBeNull();
       expect(
         popoverBox!.width,
-        `Desktop 480px frame story popover width (${popoverBox!.width}px) overflowed frame`,
-      ).toBeLessThanOrEqual(482);
+        `Desktop story popover width (${popoverBox!.width}px) overflowed active frame (${navBox!.width}px)`,
+      ).toBeLessThanOrEqual(navBox!.width + 2);
       expect(
         popoverBox!.x,
-        `Desktop 480px frame story popover left (${popoverBox!.x}px) overflowed frame left (${navBox!.x}px)`,
+        `Desktop story popover left (${popoverBox!.x}px) overflowed frame left (${navBox!.x}px)`,
       ).toBeGreaterThanOrEqual(navBox!.x - 2);
       expect(
         popoverBox!.x + popoverBox!.width,
-        `Desktop 480px frame story popover right overflowed frame right`,
+        `Desktop story popover right overflowed frame right`,
       ).toBeLessThanOrEqual(navBox!.x + navBox!.width + 2);
     }
 
@@ -474,8 +488,8 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(
       page.getByText('The Autonomous Estuary: When Ecology Meets Edge AI'),
     ).toBeVisible();
-    await expect(page.getByTestId('global-story-chapters')).toContainText('第 1 章');
-    await expect(page.getByTestId('global-story-chapters')).toContainText('第 2 章');
+    await expect(page.getByTestId('global-story-chapters')).toContainText('Ch.1');
+    await expect(page.getByTestId('global-story-chapters')).toContainText('Ch.2');
     await assertNoHorizontalOverflow(page, 'studio-global-story');
 
     // --- Check Plan Tab ---
@@ -510,7 +524,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
         'check-plan-runner-bar (mobile)',
       );
       const navBox = await page.getByTestId('bottom-nav').boundingBox();
-      const activeControl = runnerTypeText.includes('看英语复习语义')
+      const activeControl = runnerTypeText.includes('看英释义')
         ? page.getByTestId('runner-meaning-opt-0')
         : page.getByTestId('runner-spelling-input');
       await assertInsideViewport(page, activeControl, 'runner active control (mobile)');
@@ -523,7 +537,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       ).toBeLessThanOrEqual(navBox!.y + 1);
     }
 
-    if (runnerTypeText.includes('看英语复习语义')) {
+    if (runnerTypeText.includes('看英释义')) {
       await page.getByTestId('runner-meaning-opt-0').click();
     } else {
       await page.getByTestId('runner-spelling-input').fill('testanswer');
@@ -573,7 +587,8 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
   }) => {
     await bootApp(page);
     await page.getByTestId('nav-tab-settings').click();
-    await expect(page.getByTestId('settings-admin-switch-badge')).toContainText('自动检索已关闭');
+    await openSettingsSection(page, 'dev');
+    await expect(page.getByTestId('settings-admin-switch-badge')).toContainText('检索已关闭');
     await page.getByTestId('btn-open-admin').click();
     await assertNoHorizontalOverflow(page, 'admin-console');
 
@@ -598,7 +613,8 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await page.reload();
     await bootApp(page);
     await page.getByTestId('nav-tab-settings').click();
-    await expect(page.getByTestId('settings-admin-switch-badge')).toContainText('自动检索已开启');
+    await openSettingsSection(page, 'dev');
+    await expect(page.getByTestId('settings-admin-switch-badge')).toContainText('检索已开启');
     await page.getByTestId('btn-open-admin').click();
     await expect(page.getByTestId('toggle-admin-pipeline')).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByTestId('btn-admin-github-search')).toBeEnabled();
@@ -633,7 +649,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await editor.getByRole('button', { name: '添加派生词' }).click();
     await editor.getByPlaceholder('派生词').fill('perspicacity');
     await editor.getByPlaceholder('词性 (n./adj.)').fill('n.');
-    await editor.getByPlaceholder('中文释义').fill('洞察力；敏锐');
+    await editor.getByPlaceholder('中文释义', { exact: true }).fill('洞察力；敏锐');
 
     await editor
       .getByTestId('attr-input-ai-explanation')
@@ -684,6 +700,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
   }) => {
     await bootApp(page);
     await page.getByTestId('nav-tab-settings').click();
+    await openSettingsSection(page, 'ai');
 
     // Unsaved AI draft key must NOT be wiped when toggling Theme in header or Settings
     const unsavedDraftKey = 'sk-unsaved-draft-key-preserve';
@@ -706,6 +723,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(page.getByText('AI 配置已保存至本地 IndexedDB')).toBeVisible();
 
     // Upload examples/ielts-sample.csv via hidden file input
+    await openSettingsSection(page, 'data');
     await page.getByTestId('import-file-input').setInputFiles(SAMPLE_CSV_PATH);
 
     // Dry-run preview renders (8 rows: 7 new + 1 duplicate 'allocate')
@@ -726,6 +744,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     // Return to Settings and verify JSON export strips apiKey by default
     await page.getByTestId('nav-tab-settings').click();
+    await openSettingsSection(page, 'data');
     const includeKeyCheckbox = page.getByTestId('checkbox-include-apikey');
     await expect(includeKeyCheckbox).not.toBeChecked();
 
@@ -759,6 +778,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     await bootApp(page);
     await page.getByTestId('nav-tab-settings').click();
+    await openSettingsSection(page, 'ai');
 
     // Configure an intentionally unreachable AI endpoint & fake key
     await page.getByTestId('provider-preset-openai_compatible').click();
@@ -836,6 +856,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
   }, testInfo) => {
     await bootApp(page);
     await page.getByTestId('nav-tab-settings').click();
+    await openSettingsSection(page, 'ai');
 
     const dummyPrimaryKey = 'ms-e2e-primary-secret-8f2a';
     const dummyFallbackKey = 'qf-e2e-fallback-secret-9c4d';
@@ -877,6 +898,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await assertNoHorizontalOverflow(page, 'settings-fallback-enabled');
 
     // 2. Verify JSON backup export strips BOTH primary & fallback API keys by default
+    await openSettingsSection(page, 'data');
     await expect(page.getByTestId('checkbox-include-apikey')).not.toBeChecked();
     const downloadPromise = page.waitForEvent('download');
     await page.getByTestId('btn-export-json').click();
@@ -903,11 +925,12 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     expect(parsedBackup.settings.ai.fallback?.enabled).toBe(true);
     expect(parsedBackup.settings.ai.fallback?.apiKey).toBe('');
 
-    // 3. Generate v3 AES-256-GCM (PBKDF2 600k + AAD) encrypted #cfg= invite link
+    // 3. Generate v3 encrypted #cfg= invite link
+    await openSettingsSection(page, 'ai');
     await page.getByTestId('btn-open-share-link').click();
     const generateModal = page.getByTestId('invite-generate-modal');
     await expect(generateModal).toBeVisible();
-    await expect(generateModal.getByTestId('invite-security-badge')).toContainText('PBKDF2 60万轮');
+    await expect(generateModal.getByTestId('invite-security-badge')).toBeVisible();
     await assertNoHorizontalOverflow(page, 'invite-generate-modal');
 
     // Default strong 12-char passphrase is auto-filled; regenerate produces another strong passphrase
@@ -941,6 +964,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     // Close modal and verify issued invite is recorded in Invite Manager Card
     await generateModal.getByTestId('btn-close-generate-modal').click();
     await expect(generateModal).toBeHidden();
+    await openSettingsSection(page, 'dev');
     const managerCard = page.getByTestId('invite-manager-card');
     await expect(managerCard).toBeVisible();
     await expect(managerCard).toContainText('我的 iPhone 16');
@@ -997,6 +1021,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
       // Verify both Primary (ModelScope) & Fallback (Baidu Qianfan) configs are active in Settings
       await freshPage.getByTestId('nav-tab-settings').click();
+      await openSettingsSection(freshPage, 'ai');
       await expect(freshPage.getByTestId('input-ai-baseurl')).toHaveValue(
         'https://api-inference.modelscope.cn/v1',
       );
@@ -1018,6 +1043,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       await freshPage.reload();
       await bootApp(freshPage);
       await freshPage.getByTestId('nav-tab-settings').click();
+      await openSettingsSection(freshPage, 'ai');
       await expect(freshPage.getByTestId('input-ai-baseurl')).toHaveValue(
         'https://api-inference.modelscope.cn/v1',
       );
@@ -1192,14 +1218,16 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     // 2. Configure AI key + GitHub Private Gist Cloud Sync in Settings
     await page.getByTestId('nav-tab-settings').click();
-    await expect(page.getByTestId('cloud-sync-card')).toBeVisible();
     await expect(page.getByTestId('storage-persisted-badge')).toBeVisible();
 
+    await openSettingsSection(page, 'ai');
     await page.getByTestId('preset-primary-modelscope').click();
     await page.getByTestId('input-ai-apikey').fill(dummyAiKey);
     await page.getByTestId('btn-save-ai').click();
     await expect(page.getByText('AI 配置已保存至本地 IndexedDB')).toBeVisible();
 
+    await openSettingsSection(page, 'cloud');
+    await expect(page.getByTestId('cloud-sync-card')).toBeVisible();
     const cloudToggle = page.getByTestId('toggle-cloud-sync');
     await expect(cloudToggle).toHaveAttribute('aria-checked', 'false');
     await cloudToggle.click();
@@ -1218,12 +1246,12 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     expect(storedGistContent).toBeTruthy();
     await assertNoHorizontalOverflow(page, 'settings-cloud-sync-enabled');
 
-    // Verify compact header cloud button appears and header titles NEVER truncate in 480px desktop frame
+    // Verify compact header cloud button appears, unlabeled admin icon is removed from header, and titles NEVER truncate
     await expect(page.getByTestId('header-cloud-sync-btn')).toBeVisible();
+    await expect(page.getByTestId('header-admin-btn')).toHaveCount(0);
     for (const [tabId, expectedTitle] of [
       ['nav-tab-today', '今日学习'],
       ['nav-tab-studio', '故事抽查'],
-      ['header-admin-btn', '后台发布'],
     ] as const) {
       await page.getByTestId(tabId).click();
       const heading = page.locator('header h1');
@@ -1234,9 +1262,20 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       expect(isTruncated, `Header title "${expectedTitle}" must not truncate`).toBe(false);
       await assertNoHorizontalOverflow(page, `header-cloud-sync-${tabId}`);
     }
+    await page.getByTestId('nav-tab-settings').click();
+    await openSettingsSection(page, 'dev');
+    await page.getByTestId('btn-open-admin').click();
+    const adminHeading = page.locator('header h1');
+    await expect(adminHeading).toHaveText('后台发布');
+    expect(
+      await adminHeading.evaluate((el) => el.scrollWidth > el.clientWidth + 1),
+      'Header title "后台发布" must not truncate',
+    ).toBe(false);
+    await assertNoHorizontalOverflow(page, 'header-cloud-sync-admin');
 
     // 3. Generate v3 encrypted #cfg= invite link: checkbox-include-cloud-sync MUST safely default UNCHECKED
     await page.getByTestId('nav-tab-settings').click();
+    await openSettingsSection(page, 'ai');
     await page.getByTestId('btn-open-share-link').click();
     const generateModal = page.getByTestId('invite-generate-modal');
     await expect(generateModal).toBeVisible();
@@ -1320,6 +1359,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
       // Verify Cloud Sync settings also restored in Settings
       await freshPage.getByTestId('nav-tab-settings').click();
+      await openSettingsSection(freshPage, 'cloud');
       await expect(freshPage.getByTestId('toggle-cloud-sync')).toHaveAttribute(
         'aria-checked',
         'true',
@@ -1446,16 +1486,19 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     // 1. Configure AI key and GitHub Token (without enabling auto cloud sync)
     await page.getByTestId('nav-tab-settings').click();
+    await openSettingsSection(page, 'ai');
     await page.getByTestId('preset-primary-modelscope').click();
     await page.getByTestId('input-ai-apikey').fill(dummyAiKey);
     await page.getByTestId('btn-save-ai').click();
     await expect(page.getByText('AI 配置已保存至本地 IndexedDB')).toBeVisible();
 
+    await openSettingsSection(page, 'cloud');
     await page.getByTestId('input-gist-token').fill(dummyGistToken);
     await page.getByTestId('btn-save-cloud-sync').click();
     await expect(page.getByText('云同步配置已保存至本机 IndexedDB')).toBeVisible();
 
     // 2. Generate a labeled revocable invite using auto-filled 12-char strong passphrase
+    await openSettingsSection(page, 'ai');
     await page.getByTestId('btn-open-share-link').click();
     const generateModal = page.getByTestId('invite-generate-modal');
     await expect(generateModal).toBeVisible();
@@ -1482,6 +1525,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await expect(generateModal).toBeHidden();
 
     // Verify Invite Manager Card shows the active invite & remote revocation list enabled
+    await openSettingsSection(page, 'dev');
     const managerCard = page.getByTestId('invite-manager-card');
     await expect(managerCard).toContainText('已启用在线吊销清单');
     await expect(managerCard.getByTestId(`invite-row-${inviteId}`)).toContainText('朋友小王');
@@ -1512,6 +1556,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
       await activeFriendPage.getByTestId('btn-invite-start-using').click();
 
       await activeFriendPage.getByTestId('nav-tab-settings').click();
+      await openSettingsSection(activeFriendPage, 'ai');
       await expect(activeFriendPage.getByTestId('input-ai-apikey')).toHaveValue(dummyAiKey);
 
       // 4. Issuer clicks "吊销失效" -> updates mocked opendict-revocations.json with ONLY inviteId
@@ -1553,6 +1598,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
         await unlockModal.getByTestId('btn-dismiss-invite').click();
         await blockedPage.getByTestId('nav-tab-settings').click();
+        await openSettingsSection(blockedPage, 'ai');
         await expect(blockedPage.getByTestId('input-ai-apikey')).toHaveValue('');
 
         assertZeroErrors(blockedTracker);
@@ -1570,6 +1616,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
       await activeFriendPage.getByTestId('btn-revoked-goto-settings').click();
       await expect(revokedBanner).toBeHidden();
+      await openSettingsSection(activeFriendPage, 'ai');
       await expect(activeFriendPage.getByTestId('input-ai-apikey')).toHaveValue('');
 
       assertZeroErrors(activeFriendTracker);
@@ -1583,10 +1630,11 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
   }) => {
     await bootApp(page);
     await page.getByTestId('nav-tab-settings').click();
+    await openSettingsSection(page, 'dev');
 
     // Verify update card renders current version
     await expect(page.getByTestId('app-update-card')).toBeVisible();
-    await expect(page.getByTestId('app-current-version')).toContainText('v1.1.0');
+    await expect(page.getByTestId('app-current-version')).toContainText('v1.1.1');
 
     // Positive path: GitHub Releases reports newer v9.9.0 with Android APK asset
     await page.route('https://api.github.com/repos/pengzuhao/openDict/releases/latest', (route) =>
@@ -1613,7 +1661,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     await page.getByTestId('btn-check-update').click();
     await expect(page.getByTestId('app-update-available')).toBeVisible();
-    await expect(page.getByTestId('app-update-available')).toContainText('v1.1.0 → v9.9.0');
+    await expect(page.getByTestId('app-update-available')).toContainText('v1.1.1 → v9.9.0');
     const downloadLink = page.getByTestId('link-download-update');
     await expect(downloadLink).toBeVisible();
     await expect(downloadLink).toHaveAttribute(
@@ -1637,6 +1685,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     );
 
     // In-app paste invite link import (for Android APK without URL bar)
+    await openSettingsSection(page, 'ai');
     await page.getByTestId('btn-open-import-invite').click();
     await expect(page.getByTestId('import-invite-panel')).toBeVisible();
 

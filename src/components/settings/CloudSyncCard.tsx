@@ -63,6 +63,8 @@ export interface CloudSyncCardProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onTriggerSync: (overrideConfig?: CloudSyncConfig) => Promise<ManualSyncResult>;
   onTriggerPull: (overrideConfig?: CloudSyncConfig) => Promise<ManualPullResult>;
+  hideBackupWarnings?: boolean;
+  embedded?: boolean;
 }
 
 export function CloudSyncCard({
@@ -72,6 +74,8 @@ export function CloudSyncCard({
   onUpdateSettings,
   onTriggerSync,
   onTriggerPull,
+  hideBackupWarnings = false,
+  embedded = false,
 }: CloudSyncCardProps) {
   const [draftSync, setDraftSync] = useState<CloudSyncConfig>(() =>
     normalizeDraftCloudSync(settings.cloudSync),
@@ -248,51 +252,60 @@ export function CloudSyncCard({
   };
 
   const showSevenDayReminder =
-    !settings.cloudSync.enabled && isLocalBackupStale(settings.lastBackupAt);
+    !hideBackupWarnings && !settings.cloudSync.enabled && isLocalBackupStale(settings.lastBackupAt);
   const isSyncingNow = isBusy || cloudSyncStatus === 'syncing';
+  const isAutoSyncActive = draftSync.enabled && draftSync.autoSync;
 
   return (
     <section
       data-testid="cloud-sync-card"
-      className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs"
+      className={
+        embedded
+          ? 'min-w-0'
+          : 'rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 shadow-xs'
+      }
     >
       {/* Header */}
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Cloud className="h-4.5 w-4.5 shrink-0 text-[var(--brand-ink)]" />
-          <h2 className="text-base font-bold text-[var(--ink-primary)]">
-            GitHub 私有 Gist 云同步（$0 免费 · 换机/清缓存防丢）
-          </h2>
+      {!embedded && (
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Cloud className="h-4.5 w-4.5 shrink-0 text-[var(--brand-ink)]" />
+            <h2 className="text-base font-bold text-[var(--ink-primary)]">
+              GitHub 私有 Gist 云同步（$0 免费 · 换机/清缓存防丢）
+            </h2>
+          </div>
+          <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
+            {isSyncDirty ? '有未保存更改' : 'Token 仅存本机'}
+          </span>
         </div>
-        <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
-          {isSyncDirty ? '有未保存更改' : 'Token 仅存本机'}
-        </span>
-      </div>
+      )}
 
       {/* Persistent Storage Durability Badge */}
-      <div
-        data-testid="storage-persisted-badge"
-        className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
-          storagePersisted === true
-            ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-200'
-            : storagePersisted === false
-              ? 'border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200'
-              : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
-        }`}
-      >
-        {storagePersisted === true ? (
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-        ) : (
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
-        )}
-        <span className="leading-snug font-medium">
-          {storagePersisted === true
-            ? '本地存储已受系统持久保护'
-            : storagePersisted === false
-              ? '未启用系统持久保护，建议开启云同步'
-              : '正在检测本地持久存储保护状态...'}
-        </span>
-      </div>
+      {!hideBackupWarnings && (
+        <div
+          data-testid="storage-persisted-badge"
+          className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
+            storagePersisted === true
+              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-200'
+              : storagePersisted === false
+                ? 'border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+          }`}
+        >
+          {storagePersisted === true ? (
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          ) : (
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+          )}
+          <span className="leading-snug font-medium">
+            {storagePersisted === true
+              ? '本地存储已受系统持久保护'
+              : storagePersisted === false
+                ? '未启用系统持久保护，建议开启云同步'
+                : '正在检测本地持久存储保护状态...'}
+          </span>
+        </div>
+      )}
 
       {/* Gentle 7-day backup reminder when cloud sync is OFF */}
       {showSevenDayReminder && (
@@ -310,14 +323,19 @@ export function CloudSyncCard({
       )}
 
       {/* Toggles */}
-      <div className="mt-3 space-y-2.5">
+      <div className={`${embedded && hideBackupWarnings ? '' : 'mt-3'} space-y-2.5`}>
+        {embedded && isSyncDirty && (
+          <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            有未保存更改，点击下方「保存云同步配置」后生效。
+          </p>
+        )}
         <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2.5">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-bold text-[var(--ink-primary)]">
               启用 GitHub 私有云同步
             </p>
             <p className="mt-0.5 text-[11px] leading-snug text-[var(--ink-secondary)]">
-              同步至你自己的 Secret Gist（严格私有，自动剔除所有 AI 密钥与 Token）。
+              同步至你自己的私有 Secret Gist（仅自己可见，自动剔除 AI 密钥与 Token）。
             </p>
           </div>
           <button
@@ -346,36 +364,51 @@ export function CloudSyncCard({
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2.5">
+        <div
+          className={`flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] px-3 py-2.5 transition-opacity ${
+            draftSync.enabled
+              ? 'bg-[var(--bg-elevated)]'
+              : 'cursor-not-allowed bg-[var(--bg-subtle)] opacity-55'
+          }`}
+        >
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-[var(--ink-primary)]">
               学习后自动静默同步
             </p>
             <p className="mt-0.5 text-[11px] leading-snug text-[var(--ink-muted)]">
-              背词或切后台后自动防抖同步（4 秒合并），无感知保护进度。
+              {draftSync.enabled
+                ? '背词或切后台后自动防抖同步（4 秒合并），无感知保护进度。'
+                : '需先开启上方「启用 GitHub 私有云同步」开关后方可启用。'}
             </p>
           </div>
           <button
             type="button"
             role="switch"
-            aria-checked={draftSync.autoSync}
+            disabled={!draftSync.enabled}
+            aria-checked={isAutoSyncActive}
+            aria-disabled={!draftSync.enabled}
             aria-label="学习后自动静默同步"
             data-testid="toggle-cloud-autosync"
-            onClick={() =>
+            onClick={() => {
+              if (!draftSync.enabled) return;
               updateDraftSync((prev) => ({
                 ...prev,
                 autoSync: !prev.autoSync,
-              }))
-            }
-            className={`relative inline-flex h-7 w-12 shrink-0 touch-manipulation items-center rounded-full border transition-colors ${
-              draftSync.autoSync
+              }));
+            }}
+            className={`relative inline-flex h-7 w-12 shrink-0 touch-manipulation items-center rounded-full border transition-colors disabled:cursor-not-allowed ${
+              isAutoSyncActive
                 ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)]'
                 : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
             }`}
           >
             <span
-              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform ${
-                draftSync.autoSync ? 'translate-x-5.5' : 'translate-x-1'
+              className={`inline-block h-5 w-5 transform rounded-full shadow-xs transition-transform ${
+                isAutoSyncActive
+                  ? 'translate-x-5.5 bg-white'
+                  : draftSync.enabled
+                    ? 'translate-x-1 bg-white'
+                    : 'translate-x-1 bg-[var(--ink-muted)]/60'
               }`}
             />
           </button>

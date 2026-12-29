@@ -67,7 +67,7 @@ export function AdminPipelineSwitch({
           data-testid="toggle-admin-pipeline"
           disabled={disabled}
           onClick={() => void onChange({ enabled: !isEnabled })}
-          className={`inline-flex min-h-[44px] shrink-0 touch-manipulation items-center gap-2.5 self-start rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all disabled:opacity-50 sm:self-center ${
+          className={`inline-flex min-h-[44px] shrink-0 whitespace-nowrap touch-manipulation items-center gap-2.5 self-start rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all disabled:opacity-50 sm:self-center ${
             isEnabled
               ? 'border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700'
               : 'border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]'

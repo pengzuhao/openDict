@@ -133,24 +133,19 @@ export function WordDetailSheet({
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              disabled={togglingWordbook}
-              onClick={() => void handleToggleWordbook()}
-              aria-label={word.inWordbook ? '移出生词本' : '加入生词本'}
-              data-testid="detail-bookmark-btn"
-              className={`flex h-11 w-11 items-center justify-center rounded-xl border transition-colors ${
-                word.inWordbook
-                  ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
-                  : 'border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
-              }`}
-            >
-              {word.inWordbook ? (
+            {word.inWordbook && (
+              <button
+                type="button"
+                disabled={togglingWordbook}
+                onClick={() => void handleToggleWordbook()}
+                aria-label="移出生词本"
+                title="移出生词本"
+                data-testid="detail-bookmark-btn"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 text-amber-700 transition-colors dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+              >
                 <BookmarkCheck className="h-5 w-5" />
-              ) : (
-                <Bookmark className="h-5 w-5" />
-              )}
-            </button>
+              </button>
+            )}
             {onEdit && (
               <button
                 type="button"
@@ -258,6 +253,7 @@ export function WordDetailSheet({
             showPhonetics={showPhonetics}
             showPronunciation
             showPosOverview={false}
+            showFrequencyBadge={false}
             onNavigateSettings={onNavigateSettings}
           />
 

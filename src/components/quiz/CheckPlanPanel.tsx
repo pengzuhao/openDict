@@ -24,9 +24,11 @@ import { db, getSettings } from '../../db';
 import { playWordAudio } from '../../core/audio';
 import { AiClientError } from '../../core/aiClient';
 import {
+  autoAddWrongWordToWordbook,
   getLearnedChapters,
   recordWordbookReview,
   toggleWordbookMembership,
+  undoAutoAddedWord,
 } from '../../core/srs';
 import {
   diffSpelling,
@@ -144,6 +146,9 @@ export function CheckPlanPanel({
     diff?: SpellingCharDiff[];
   } | null>(null);
   const [runnerFinished, setRunnerFinished] = useState(false);
+  const [autoAddState, setAutoAddState] = useState<
+    Record<string, 'auto_added' | 'already_in' | 'undone'>
+  >({});
   const [wordbookFeedback, setWordbookFeedback] = useState<Record<string, string>>({});
   const [bulkAddedMsg, setBulkAddedMsg] = useState<string | null>(null);
 
@@ -286,6 +291,7 @@ export function CheckPlanPanel({
         })();
 
     setBulkAddedMsg(null);
+    setAutoAddState({});
     setWordbookFeedback({});
     resetRunnerQuestionState();
 
@@ -316,10 +322,27 @@ export function CheckPlanPanel({
     return buildStableOptions(currentWord, words);
   }, [currentWord, currentItem?.type, words]);
 
+  const handleAutoAddOnWrong = async (itemId: string, word: WordEntry) => {
+    const wasInWordbook = Boolean(word.inWordbook);
+    setAutoAddState((prev) => ({
+      ...prev,
+      [itemId]: wasInWordbook ? 'already_in' : 'auto_added',
+    }));
+    const addRes = await autoAddWrongWordToWordbook(word.id);
+    if (addRes.alreadyInWordbook) {
+      setAutoAddState((prev) => ({ ...prev, [itemId]: 'already_in' }));
+    } else if (addRes.addedNow) {
+      setAutoAddState((prev) => ({ ...prev, [itemId]: 'auto_added' }));
+    }
+  };
+
   const handleCheckSpellingItem = async () => {
     if (!activePlan || !currentItem || !currentWord || checkedState) return;
     const diffRes = diffSpelling(spellingInput, currentWord.word);
     setCheckedState({ isCorrect: diffRes.isCorrect, diff: diffRes.chars });
+    if (!diffRes.isCorrect) {
+      await handleAutoAddOnWrong(currentItem.id, currentWord);
+    }
     await updateCheckPlanItemResult(activePlan.id, currentItem.id, diffRes.isCorrect);
     if (currentItem.type === 'audio_spelling') {
       void playWordAudio(currentWord.word, defaultAccent);
@@ -331,12 +354,18 @@ export function CheckPlanPanel({
     const isCorrect = opt === getPrimaryMeaning(currentWord);
     setSelectedChoice(opt);
     setCheckedState({ isCorrect });
+    if (!isCorrect) {
+      await handleAutoAddOnWrong(currentItem.id, currentWord);
+    }
     await updateCheckPlanItemResult(activePlan.id, currentItem.id, isCorrect);
   };
 
   const handleSelfJudgeMeaningItem = async (isCorrect: boolean) => {
-    if (!activePlan || !currentItem || checkedState) return;
+    if (!activePlan || !currentItem || !currentWord || checkedState) return;
     setCheckedState({ isCorrect });
+    if (!isCorrect) {
+      await handleAutoAddOnWrong(currentItem.id, currentWord);
+    }
     await updateCheckPlanItemResult(activePlan.id, currentItem.id, isCorrect);
   };
 
@@ -365,9 +394,19 @@ export function CheckPlanPanel({
     }
   };
 
-  const handleQuickAddWordbook = async (wordId: string) => {
+  const handleQuickAddWordbook = async (wordId: string, itemId?: string) => {
     await toggleWordbookMembership(wordId, true);
+    if (itemId) {
+      setAutoAddState((prev) => ({ ...prev, [itemId]: 'auto_added' }));
+    }
     setWordbookFeedback((prev) => ({ ...prev, [wordId]: '已入生词本' }));
+  };
+
+  const handleUndoAutoAdd = async (itemId: string, wordId: string) => {
+    if (autoAddState[itemId] !== 'auto_added') return;
+    await undoAutoAddedWord(wordId, true);
+    setAutoAddState((prev) => ({ ...prev, [itemId]: 'undone' }));
+    setWordbookFeedback((prev) => ({ ...prev, [wordId]: '已撤销自动加入' }));
   };
 
   const handleQuickMarkForgot = async (wordId: string) => {
@@ -379,18 +418,23 @@ export function CheckPlanPanel({
 
   const handleSyncAllMissedToWordbook = async () => {
     if (!activePlan) return;
-    const missedIds = activePlan.items
-      .filter((i) => i.completed && i.isCorrect === false && wordById.has(i.wordId))
-      .map((i) => i.wordId);
+    const missedIds = Array.from(
+      new Set(
+        activePlan.items
+          .filter((i) => i.completed && i.isCorrect === false && wordById.has(i.wordId))
+          .map((i) => i.wordId),
+      ),
+    );
+    let newlyAdded = 0;
     for (const id of missedIds) {
-      const live = wordById.get(id);
-      if (live?.inWordbook) {
-        await recordWordbookReview(id, 'forgot');
-      } else {
-        await toggleWordbookMembership(id, true);
-      }
+      const res = await autoAddWrongWordToWordbook(id);
+      if (res.addedNow) newlyAdded += 1;
     }
-    setBulkAddedMsg(`已将 ${missedIds.length} 个未命中词同步至生词本`);
+    setBulkAddedMsg(
+      newlyAdded > 0
+        ? `已将 ${newlyAdded} 个未命中词同步至生词本（其余已在生词本中，进度保留）`
+        : `${missedIds.length} 个未命中词均已在生词本中（已有进度保留）`,
+    );
   };
 
   // Summary metrics for active plan
@@ -476,7 +520,7 @@ export function CheckPlanPanel({
           }`}
         >
           <BookOpenCheck className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">看英复义</span>
+          <span className="truncate">看英释义</span>
         </button>
 
         <button
@@ -536,7 +580,7 @@ export function CheckPlanPanel({
                     AI 抽查计划 · 三维混合自测
                   </h2>
                   <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-                    自动优先抽查生词本「忘记 / 模糊」与已学章节词，串联听音拼写、看英复义、看义拼写。
+                    自动优先抽查生词本「忘记 / 模糊」与已学章节词，串联听音拼写、看英释义、看义拼写。
                   </p>
                 </div>
                 {savedPlans.length > 1 && (
@@ -1111,12 +1155,33 @@ export function CheckPlanPanel({
                         )}
                       </div>
 
-                      {/* V1 Two-Stage Rule: 1-tap 加入生词本 if not in wordbook; ONLY allow 标为忘记 when already in wordbook */}
+                      {/* Wrong answers auto-add to Wordbook with safe undo; pre-existing entries stay non-destructive */}
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {!currentWord.inWordbook ? (
+                        {!checkedState.isCorrect && autoAddState[currentItem.id] === 'auto_added' ? (
                           <button
                             type="button"
-                            onClick={() => void handleQuickAddWordbook(currentWord.id)}
+                            data-testid="btn-runner-wordbook-undo"
+                            onClick={() => void handleUndoAutoAdd(currentItem.id, currentWord.id)}
+                            className="inline-flex min-h-[34px] touch-manipulation items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200"
+                          >
+                            <BookmarkCheck className="h-3.5 w-3.5" />
+                            <span>已自动加入生词本 · 撤销</span>
+                          </button>
+                        ) : !checkedState.isCorrect && autoAddState[currentItem.id] === 'undone' ? (
+                          <button
+                            type="button"
+                            data-testid="btn-runner-wordbook"
+                            onClick={() => void handleQuickAddWordbook(currentWord.id, currentItem.id)}
+                            className="inline-flex min-h-[34px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                          >
+                            <BookmarkPlus className="h-3.5 w-3.5" />
+                            <span>已撤销 · 重新加入</span>
+                          </button>
+                        ) : !currentWord.inWordbook ? (
+                          <button
+                            type="button"
+                            data-testid="btn-runner-wordbook"
+                            onClick={() => void handleQuickAddWordbook(currentWord.id, currentItem.id)}
                             className="inline-flex min-h-[34px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
                           >
                             <BookmarkPlus className="h-3.5 w-3.5" />
@@ -1124,9 +1189,12 @@ export function CheckPlanPanel({
                           </button>
                         ) : (
                           <>
-                            <span className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200">
+                            <span
+                              data-testid="btn-runner-wordbook"
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200"
+                            >
                               <BookmarkCheck className="h-3.5 w-3.5" />
-                              <span>{wordbookFeedback[currentWord.id] ?? '已在生词本'}</span>
+                              <span>{wordbookFeedback[currentWord.id] ?? '已在生词本中'}</span>
                             </span>
                             {!checkedState.isCorrect && currentWord.bookStatus !== 'forgot' && (
                               <button
@@ -1263,17 +1331,17 @@ export function CheckPlanPanel({
                 <span
                   className={`rounded-lg border px-2.5 py-1 font-semibold ${MODE_BADGE_STYLES.audio_spelling}`}
                 >
-                  听发音拼写 × {planProgress.byMode.audio_spelling}
+                  {CHECK_QUESTION_TYPE_LABELS.audio_spelling} × {planProgress.byMode.audio_spelling}
                 </span>
                 <span
                   className={`rounded-lg border px-2.5 py-1 font-semibold ${MODE_BADGE_STYLES.en_to_meaning}`}
                 >
-                  看英语复习语义 × {planProgress.byMode.en_to_meaning}
+                  {CHECK_QUESTION_TYPE_LABELS.en_to_meaning} × {planProgress.byMode.en_to_meaning}
                 </span>
                 <span
                   className={`rounded-lg border px-2.5 py-1 font-semibold ${MODE_BADGE_STYLES.meaning_to_spelling}`}
                 >
-                  看语义拼写 × {planProgress.byMode.meaning_to_spelling}
+                  {CHECK_QUESTION_TYPE_LABELS.meaning_to_spelling} × {planProgress.byMode.meaning_to_spelling}
                 </span>
               </div>
 
@@ -1300,7 +1368,15 @@ export function CheckPlanPanel({
               <div className="space-y-1.5 pt-1">
                 {activePlan.items.map((item, idx) => {
                   const priorityMeta = PRIORITY_STYLES[item.priority];
-                  const isMissing = !wordById.has(item.wordId);
+                  const wordEntry = wordById.get(item.wordId);
+                  const isMissing = !wordEntry;
+                  const hideDictationSpelling =
+                    item.type === 'audio_spelling' && !item.completed && !isMissing;
+                  const letterCount = item.word.replace(/[^A-Za-z]/g, '').length || item.word.length;
+                  const meaningHint =
+                    hideDictationSpelling && wordEntry
+                      ? getPrimaryMeaning(wordEntry)
+                      : '';
                   return (
                     <div
                       key={item.id}
@@ -1311,15 +1387,27 @@ export function CheckPlanPanel({
                         <span className="font-mono text-[11px] text-[var(--ink-muted)]">
                           {String(idx + 1).padStart(2, '0')}
                         </span>
-                        <span
-                          className={`font-mono font-bold ${
-                            isMissing
-                              ? 'text-[var(--ink-muted)] line-through'
-                              : 'text-[var(--ink-primary)]'
-                          }`}
-                        >
-                          {item.word}
-                        </span>
+                        {hideDictationSpelling ? (
+                          <span
+                            aria-label={`第 ${idx + 1} 题听音拼写待测词，${letterCount} 个字母`}
+                            className="inline-flex items-center gap-1 font-mono font-bold text-[var(--ink-muted)]"
+                          >
+                            <span className="tracking-wider">••••••</span>
+                            <span className="font-sans text-[10px] font-medium">
+                              {letterCount}字母
+                            </span>
+                          </span>
+                        ) : (
+                          <span
+                            className={`font-mono font-bold ${
+                              isMissing
+                                ? 'text-[var(--ink-muted)] line-through'
+                                : 'text-[var(--ink-primary)]'
+                            }`}
+                          >
+                            {item.word}
+                          </span>
+                        )}
                         <span
                           className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
                             MODE_BADGE_STYLES[item.type]
@@ -1334,9 +1422,13 @@ export function CheckPlanPanel({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] text-[var(--ink-muted)]">
-                          {isMissing ? '词条已删除（执行时跳过）' : item.reason}
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-[11px] text-[var(--ink-muted)]">
+                          {isMissing
+                            ? '词条已删除（执行时跳过）'
+                            : hideDictationSpelling && meaningHint && meaningHint !== '暂无释义'
+                              ? `提示：${meaningHint}`
+                              : item.reason}
                         </span>
                         {item.completed &&
                           (item.isCorrect ? (

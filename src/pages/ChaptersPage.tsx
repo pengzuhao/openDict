@@ -230,7 +230,7 @@ export function ChaptersPage({
                     setVisibleLimit(PAGE_BATCH_SIZE);
                   }
                 }}
-                className={`flex w-[256px] shrink-0 cursor-pointer flex-col justify-between rounded-2xl border p-3 transition-colors ${
+                className={`flex w-[288px] shrink-0 cursor-pointer flex-col justify-between rounded-2xl border p-3 transition-colors ${
                   isSelected
                     ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)]/55'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]'
@@ -242,7 +242,7 @@ export function ChaptersPage({
                       第 {ch.chapter} 章
                     </span>
                     <span
-                      className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.cls}`}
+                      className={`shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.cls}`}
                     >
                       {statusMeta.label}
                     </span>
@@ -251,24 +251,24 @@ export function ChaptersPage({
                     {ch.title}
                   </p>
                   <div className="mt-2 flex items-center gap-2">
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                    <div className="h-1.5 min-w-[60px] flex-1 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                       <div
                         className="h-full rounded-full bg-[var(--brand-primary)]"
                         style={{ width: `${progressPct}%` }}
                       />
                     </div>
-                    <span className="font-mono text-[11px] font-medium text-[var(--ink-secondary)]">
+                    <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-medium text-[var(--ink-secondary)]">
                       已学 {ch.learnedCount}/{ch.total}
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
-                    <span>生词本 {ch.wordbookCount}</span>
-                    <span>高频 {ch.highFreqCount}</span>
+                    <span className="whitespace-nowrap">生词本 {ch.wordbookCount}</span>
+                    <span className="whitespace-nowrap">高频 {ch.highFreqCount}</span>
                   </div>
                 </div>
 
-                {/* Quick Actions: 开始学习 + 用法故事 + 热点故事 */}
-                <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                {/* Quick Actions: 2 clean rows so labels never wrap or clip on 390×844 */}
+                <div className="mt-2.5 space-y-1.5">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -276,35 +276,37 @@ export function ChaptersPage({
                       onStartChapterStudy(ch.chapter);
                     }}
                     data-testid={`btn-start-chapter-${ch.chapter}`}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-[var(--brand-primary)] px-1.5 text-[11px] font-semibold text-white hover:bg-[var(--brand-hover)]"
+                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--brand-primary)] px-3 text-xs font-semibold text-white hover:bg-[var(--brand-hover)]"
                   >
-                    <Play className="h-3 w-3 shrink-0" />
+                    <Play className="h-3.5 w-3.5 shrink-0" />
                     <span>开始学习</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenChapterStory(ch.chapter, 'chapter_story');
-                    }}
-                    data-testid={`btn-story-chapter-${ch.chapter}`}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
-                  >
-                    <BookOpen className="h-3 w-3 shrink-0" />
-                    <span>用法故事</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenChapterStory(ch.chapter, 'chapter_news');
-                    }}
-                    data-testid={`btn-news-chapter-${ch.chapter}`}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
-                  >
-                    <Newspaper className="h-3 w-3 shrink-0" />
-                    <span>热点故事</span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenChapterStory(ch.chapter, 'chapter_story');
+                      }}
+                      data-testid={`btn-story-chapter-${ch.chapter}`}
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                      <span>用法故事</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenChapterStory(ch.chapter, 'chapter_news');
+                      }}
+                      data-testid={`btn-news-chapter-${ch.chapter}`}
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--brand-primary)]"
+                    >
+                      <Newspaper className="h-3.5 w-3.5 shrink-0" />
+                      <span>热点故事</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -325,7 +327,7 @@ export function ChaptersPage({
                 setSearchQuery(e.target.value);
                 setVisibleLimit(PAGE_BATCH_SIZE);
               }}
-              placeholder="搜索单词、中文释义或 vt./vi. 搭配..."
+              placeholder="搜索单词、释义或词性"
               data-testid="chapters-search-input"
               className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] pr-9 pl-9 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand-primary)] focus:outline-none"
             />
@@ -353,9 +355,9 @@ export function ChaptersPage({
         </div>
 
         {/* Row 2: Compact Frequency Bar + Collapsible POS/Topic Drawer Toggle */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div
-            className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto"
+            className="flex min-w-0 flex-wrap items-center gap-1"
             data-testid="freq-filter-bar"
           >
             <span className="mr-0.5 shrink-0 text-[11px] font-medium text-[var(--ink-muted)]">
@@ -373,7 +375,7 @@ export function ChaptersPage({
                   }}
                   aria-pressed={active}
                   data-testid={`filter-freq-${item.value}`}
-                  className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition-colors ${
+                  className={`min-h-[40px] min-w-[44px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-colors ${
                     active
                       ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-ink)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'

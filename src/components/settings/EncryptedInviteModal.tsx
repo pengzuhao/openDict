@@ -22,9 +22,11 @@ import { checkInviteRevoked, syncRevocationListToGist } from '../../core/inviteR
 import {
   buildEncryptedInviteUrl,
   decryptShareBundleFromHashPayload,
+  EMPTY_CREDENTIALS_ERROR_MESSAGE,
   encryptShareBundleToHashPayload,
   generateInviteId,
   generateStrongPassphrase,
+  hasShareableCredentials,
   maskApiKey,
   MIN_PASSPHRASE_LENGTH_V3,
   type EncryptedShareBundle,
@@ -179,6 +181,11 @@ export function GenerateInviteModal({
 
   const fallbackEnabled = Boolean(aiConfig.fallback?.enabled);
   const hasShareableCloudSync = Boolean(cloudSync?.enabled && cloudSync.token.trim());
+  const willBundleCloudSync = Boolean(hasShareableCloudSync && includeCloudSync && cloudSync);
+  const canGenerate = hasShareableCredentials({
+    ai: aiConfig,
+    cloudSync: willBundleCloudSync ? cloudSync : undefined,
+  });
 
   const handleRegenPassphrase = () => {
     setPassphrase(generateStrongPassphrase());
@@ -206,6 +213,10 @@ export function GenerateInviteModal({
     setCopiedUrl(false);
 
     const trimmedPass = passphrase.trim();
+    if (!canGenerate) {
+      setErrorMsg(EMPTY_CREDENTIALS_ERROR_MESSAGE);
+      return;
+    }
     if (trimmedPass.length < MIN_PASSPHRASE_LENGTH_V3) {
       setErrorMsg('解锁口令至少需要 8 位字符，建议使用自动生成的随机强口令');
       return;
@@ -339,15 +350,23 @@ export function GenerateInviteModal({
           </button>
         </div>
 
-        {/* Crisp v3 Security Badge */}
+        {/* Security Summary Badge */}
         <div
           data-testid="invite-security-badge"
-          className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-medium leading-relaxed text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+          className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-medium leading-relaxed text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-200"
         >
-          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <span>
-            永久有效 · PBKDF2 60万轮 + AES-256-GCM AAD 加密 · 支持随时在下方管理列表吊销
-          </span>
+          <div className="flex items-start gap-2">
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>
+              长期有效 · 浏览器本地强加密 · 可随时在管理列表停用
+            </span>
+          </div>
+          <details className="mt-1 pl-5 text-[10px] font-normal opacity-80">
+            <summary className="cursor-pointer select-none">加密技术细节（可选查看）</summary>
+            <p className="mt-0.5">
+              PBKDF2 60万轮 + AES-256-GCM AAD 端到端加密，密钥仅在本地解锁。
+            </p>
+          </details>
         </div>
 
         {/* Summary of channels being packed */}
@@ -541,11 +560,22 @@ export function GenerateInviteModal({
             </div>
           </div>
 
+          {!canGenerate && (
+            <div
+              role="alert"
+              data-testid="invite-empty-key-warning"
+              className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-200"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+              <span>{EMPTY_CREDENTIALS_ERROR_MESSAGE}</span>
+            </div>
+          )}
+
           <button
             type="submit"
             data-testid="btn-generate-invite-url"
-            disabled={isGenerating}
-            className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-50"
+            disabled={isGenerating || !canGenerate}
+            className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Link2 className="h-4 w-4 shrink-0" />
             <span>{isGenerating ? '正在本地加密生成...' : '生成加密链接'}</span>

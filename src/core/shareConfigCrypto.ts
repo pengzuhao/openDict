@@ -21,6 +21,31 @@ const MIN_CIPHERTEXT_BYTES = 16; // AES-GCM 128-bit authentication tag
 const DECRYPT_ERROR_MESSAGE = '解锁口令错误或激活链接已损坏，请核对后重试';
 const SHORT_PASSPHRASE_ERROR_MESSAGE =
   '解锁口令至少需要 8 位字符，建议使用自动生成的随机强口令';
+export const EMPTY_CREDENTIALS_ERROR_MESSAGE =
+  '请先填写并保存至少一个通道的 API Key';
+
+/**
+ * Returns true if the share bundle contains usable credentials:
+ * - Ollama local provider (no API key required)
+ * - Non-empty primary API key
+ * - Enabled fallback with non-empty API key
+ * - Enabled cloudSync with non-empty token
+ */
+export function hasShareableCredentials(bundle: {
+  ai: AiProviderConfig;
+  cloudSync?: Pick<CloudSyncConfig, 'enabled' | 'token'>;
+}): boolean {
+  if (!bundle?.ai) return false;
+  if (bundle.ai.provider === 'ollama') return true;
+  if (bundle.ai.apiKey.trim().length > 0) return true;
+  if (bundle.ai.fallback?.enabled && bundle.ai.fallback.apiKey.trim().length > 0) {
+    return true;
+  }
+  if (bundle.cloudSync?.enabled && bundle.cloudSync.token.trim().length > 0) {
+    return true;
+  }
+  return false;
+}
 
 const VALID_PROVIDERS = new Set<AiProviderType>(['openai_compatible', 'gemini', 'ollama']);
 const INVITE_ID_REGEX = /^inv_[a-zA-Z0-9_-]{4,32}$/;
@@ -486,6 +511,9 @@ export async function encryptShareBundleToHashPayload(
     bundle.cloudSync !== undefined
       ? validateAndNormalizeShareCloudSync(bundle.cloudSync)
       : undefined;
+  if (!hasShareableCredentials({ ai: sanitizedAi, cloudSync: sanitizedCloudSync })) {
+    throw new Error(EMPTY_CREDENTIALS_ERROR_MESSAGE);
+  }
   const meta = validateOptionalMetadata(bundle as unknown as Record<string, unknown>);
 
   const envelope: {

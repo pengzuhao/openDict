@@ -8,7 +8,9 @@ import {
   saveSettings,
 } from '../../../src/db';
 import {
+  ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR,
   ADMIN_PIPELINE_DISABLED_ERROR,
+  AdminMiddlewareUnavailableError,
   PIPELINE_HEADER_NAME,
   PIPELINE_HEADER_VALUE,
   buildDefaultWordAttributes,
@@ -148,12 +150,15 @@ describe('Multi-source verification consensus & frequency heuristics', () => {
     ).toBe('unverified');
   });
 
-  it('maps Datamuse frequency scores (>=10 high, >=2 medium, <2 low) and builds letter structures', () => {
+  it('maps Datamuse frequency scores safely so academic IELTS words default to medium instead of low', () => {
     expect(estimateFrequencyFromDatamuse(25.4)).toBe('high');
     expect(estimateFrequencyFromDatamuse(10)).toBe('high');
     expect(estimateFrequencyFromDatamuse(4.8)).toBe('medium');
     expect(estimateFrequencyFromDatamuse(2)).toBe('medium');
-    expect(estimateFrequencyFromDatamuse(0.9)).toBe('low');
+    expect(estimateFrequencyFromDatamuse(1.45)).toBe('medium');
+    expect(estimateFrequencyFromDatamuse(0.9)).toBe('medium');
+    expect(estimateFrequencyFromDatamuse(0.2)).toBe('low');
+    expect(estimateFrequencyFromDatamuse(0)).toBe('medium');
     expect(estimateFrequencyFromDatamuse(undefined)).toBe('medium');
 
     const structure = buildLetterStructureHeuristic('interdisciplinary');
@@ -162,88 +167,94 @@ describe('Multi-source verification consensus & frequency heuristics', () => {
     expect(structure).toContain('-ary');
   });
 
-  it('verifies words via 3 direct fallback sources when middleware returns 404', async () => {
+  it('throws explicit AdminMiddlewareUnavailableError on 404 HTML or non-JSON SPA fallback (no silent swallowing)', async () => {
     const onConfig: AdminPipelineConfig = {
       enabled: true,
       githubQuery: 'ielts vocabulary',
       autoEnrichWithAi: false,
     };
 
-    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.startsWith('/api/admin/verify-word')) {
-        return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain' } });
-      }
-      if (url.includes('dictionaryapi.dev')) {
-        return new Response(
-          JSON.stringify([
-            {
-              phonetics: [
-                { text: '/əˈmiːliəreɪt/', audio: 'https://example.com/ameliorate-uk.mp3' },
-                { text: '/əˈmiːljəreɪt/', audio: 'https://example.com/ameliorate-us.mp3' },
-              ],
-              meanings: [
-                {
-                  partOfSpeech: 'verb',
-                  definitions: [
-                    {
-                      definition: 'to make something bad or unsatisfactory better',
-                      example: 'Targeted housing grants helped ameliorate living conditions.',
-                    },
-                  ],
-                },
-              ],
-            },
-          ]),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (url.includes('wiktionary.org')) {
-        return new Response(
-          JSON.stringify({
-            en: [
-              {
-                partOfSpeech: 'Verb',
-                definitions: [
-                  {
-                    definition: 'To make <b>better</b>, or improve.',
-                    parsedExamples: [{ example: 'Reforms can ameliorate working conditions.' }],
-                  },
-                ],
-              },
-            ],
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (url.includes('datamuse.com')) {
-        return new Response(
-          JSON.stringify([
-            {
-              word: 'ameliorate',
-              tags: ['v', 'f:1.45'],
-              defs: ['v\tto make better'],
-            },
-          ]),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      return new Response('Not Found', { status: 404 });
+    const html404Fetch = vi.fn(async () => {
+      return new Response('<!doctype html><html><body>404</body></html>', {
+        status: 404,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
     }) as unknown as typeof fetch;
 
-    const result = await verifyWordMultiSource('ameliorate', onConfig, { fetchImpl: mockFetch });
-    expect(result.consensus).toBe('verified');
-    expect(result.sources).toHaveLength(3);
-    expect(result.merged.ukPhonetic).toBe('/əˈmiːliəreɪt/');
-    expect(result.merged.usPhonetic).toBe('/əˈmiːljəreɪt/');
-    expect(result.merged.pos).toContain('v.');
-    expect(result.merged.frequency).toBe('low'); // f:1.45 < 2
-    expect(result.merged.examples.length).toBeGreaterThanOrEqual(1);
+    await expect(
+      searchGithubCandidates('ielts vocabulary', onConfig, { fetchImpl: html404Fetch }),
+    ).rejects.toThrow(AdminMiddlewareUnavailableError);
+    await expect(
+      searchGithubCandidates('ielts vocabulary', onConfig, { fetchImpl: html404Fetch }),
+    ).rejects.toThrow(ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR);
 
-    const attrs = buildDefaultWordAttributes('ameliorate', result);
-    expect(attrs.frequency).toBe('low');
+    await expect(
+      verifyWordMultiSource('resilience', onConfig, { fetchImpl: html404Fetch }),
+    ).rejects.toThrow(AdminMiddlewareUnavailableError);
+    await expect(
+      verifyWordMultiSource('resilience', onConfig, { fetchImpl: html404Fetch }),
+    ).rejects.toThrow(ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR);
+
+    // Also catch static SPA hosting that serves 200 OK with text/html
+    const spaHtml200Fetch = vi.fn(async () => {
+      return new Response('<!doctype html><html><body>OpenDict</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      searchGithubCandidates('ielts vocabulary', onConfig, { fetchImpl: spaHtml200Fetch }),
+    ).rejects.toThrow(ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR);
+    await expect(
+      verifyWordMultiSource('paradigm', onConfig, { fetchImpl: spaHtml200Fetch }),
+    ).rejects.toThrow(ADMIN_MIDDLEWARE_UNAVAILABLE_ERROR);
+  });
+
+  it('never contaminates Chinese meaning field with truncated English definitions', async () => {
+    const verification = buildVerifyWordResponse('resilience', [
+      {
+        source: 'free_dictionary',
+        ok: true,
+        wordFound: true,
+        ukPhonetic: '/rɪˈzɪl.jəns/',
+        usPhonetic: '/rɪˈzɪl.jəns/',
+        pos: ['n.'],
+        definitions: [
+          'The mental ability to recover quickly from depression, illness or misfortune.',
+        ],
+        examples: ['Community resilience grew after the flood.'],
+      },
+      {
+        source: 'datamuse',
+        ok: true,
+        wordFound: true,
+        pos: ['n.'],
+        frequencyScore: 1.45,
+      },
+    ]);
+
+    expect(verification.merged.frequency).toBe('medium');
+
+    const attrs = buildDefaultWordAttributes('resilience', verification);
+    expect(attrs.frequency).toBe('medium');
     expect(attrs.isHighFreq).toBe(false);
+    // Chinese field must stay strictly empty (no English definition, no placeholder prefix stuffed in value)
+    expect(attrs.posMeanings[0]?.meaning).toBe('');
+    expect(attrs.posMeanings[0]?.englishDef).toBe(
+      'The mental ability to recover quickly from depression, illness or misfortune.',
+    );
+    expect(attrs.examples[0]?.sentence).toBe('Community resilience grew after the flood.');
+    expect(attrs.examples[0]?.translation).toBe('');
+    expect(attrs.aiExplanation).toBeUndefined();
     expect(attrs.verificationSummary?.consensus).toBe('verified');
+
+    // Publishing must stay blocked until editor fills a genuine Chinese meaning
+    const draft = createAdminDraftWord({ word: 'resilience' }, verification);
+    await saveAdminDraft(draft, testDb);
+    await expect(publishDraftToLexicon(draft.id, { database: testDb })).rejects.toThrow(
+      /中文释义/,
+    );
   });
 });
 
@@ -517,7 +528,50 @@ describe('Admin server security guard, junk-free extraction & Wiktionary IPA fal
     expect(csvWords).toEqual(['ameliorate', 'meticulous', 'resilient']);
   });
 
-  it('sends X-OpenDict-Pipeline: enabled header and avoids hardcoded fake candidates in static fallback', async () => {
+  it('filters countries, nationalities, brands, proper names, and repo meta tokens and prefers structured gloss lines', () => {
+    const noisyRepoReadme = `
+      # Official IELTS English Vocabulary Dictionary Repo
+      Intro discussions for podcasts, sites, channels and others from Canada, Russian authors like Russell, and ElevenLabs voices.
+      Check GitHub README license details.
+
+      - **resilience**: n. 韧性；恢复力
+      - **paradigm**: n. 范式；典范
+      - **ubiquitous**: adj. 无处不在的
+      - **mitigate**: vt. 减轻；缓和
+      - Canada: 国家名不应出现
+      - ElevenLabs: 品牌名不应出现
+    `;
+
+    const extracted = extractCandidateWordsFromText(noisyRepoReadme, 12);
+    expect(extracted).toEqual(['resilience', 'paradigm', 'ubiquitous', 'mitigate']);
+
+    const bannedNoise = [
+      'canada',
+      'russian',
+      'russell',
+      'elevenlabs',
+      'github',
+      'podcasts',
+      'sites',
+      'channels',
+      'others',
+      'intro',
+      'official',
+      'discussions',
+      'readme',
+      'license',
+      'english',
+      'vocabulary',
+      'dictionary',
+      'ielts',
+      'repo',
+    ];
+    for (const noise of bannedNoise) {
+      expect(extracted).not.toContain(noise);
+    }
+  });
+
+  it('sends X-OpenDict-Pipeline: enabled header to local middleware and returns valid JSON payload', async () => {
     const onConfig: AdminPipelineConfig = {
       enabled: true,
       githubQuery: 'ielts vocabulary',
@@ -530,27 +584,21 @@ describe('Admin server security guard, junk-free extraction & Wiktionary IPA fal
       if (url.startsWith('/api/admin/github-search')) {
         const hdrs = (init?.headers ?? {}) as Record<string, string>;
         sawHeaderValue = hdrs[PIPELINE_HEADER_NAME];
-        return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain' } });
-      }
-      if (url.includes('api.github.com/search/repositories')) {
         return new Response(
           JSON.stringify({
-            items: [
+            query: 'ielts vocabulary',
+            repos: [
               {
-                full_name: 'demo/empty-ielts',
-                description: 'Empty demo repo',
-                html_url: 'https://github.com/demo/empty-ielts',
-                stargazers_count: 10,
+                fullName: 'demo/ielts-core',
+                description: 'IELTS core wordlist',
+                htmlUrl: 'https://github.com/demo/ielts-core',
+                stars: 42,
               },
             ],
+            candidates: [],
+            fetchedAt: new Date().toISOString(),
           }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (url.includes('/readme')) {
-        return new Response(
-          '![badge](https://img.shields.io/badge/github-actions-blue.svg)\nWelcome to README license guidelines.',
-          { status: 200, headers: { 'content-type': 'text/plain' } },
+          { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } },
         );
       }
       return new Response('Not Found', { status: 404 });
@@ -561,9 +609,26 @@ describe('Admin server security guard, junk-free extraction & Wiktionary IPA fal
     });
     expect(sawHeaderValue).toBe(PIPELINE_HEADER_VALUE);
     expect(result.repos).toHaveLength(1);
-    // Must NOT fabricate hardcoded fake candidates when repo has no real vocabulary words
     expect(result.candidates).toEqual([]);
-    expect(result.warning).toBeTruthy();
+  });
+
+  it('propagates structured JSON error from middleware (e.g. HTTP 429 rate limit)', async () => {
+    const onConfig: AdminPipelineConfig = {
+      enabled: true,
+      githubQuery: 'ielts vocabulary',
+      autoEnrichWithAi: false,
+    };
+
+    const rateLimitedFetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({ error: 'GitHub API 触发速率限制，请稍后重试' }),
+        { status: 429, headers: { 'content-type': 'application/json; charset=utf-8' } },
+      );
+    }) as unknown as typeof fetch;
+
+    await expect(
+      searchGithubCandidates('ielts vocabulary', onConfig, { fetchImpl: rateLimitedFetch }),
+    ).rejects.toThrow('GitHub API 触发速率限制');
   });
 
   it('extracts UK/US IPA from Wiktionary fallback when Free Dictionary fails (403/429/404)', async () => {

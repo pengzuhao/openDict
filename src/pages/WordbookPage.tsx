@@ -390,7 +390,7 @@ export function WordbookPage({
               ) : (
                 <EyeOff className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span>默认展开</span>
+              <span>{defaultExpanded ? '默认展开：开' : '默认展开：关'}</span>
             </button>
           </div>
 
@@ -429,7 +429,7 @@ export function WordbookPage({
               忘记 {reviewStats.forgot}
             </p>
             <p className="mt-1 text-xs text-[var(--ink-muted)]">
-              新的打标结果已同步，可直接生成针对性的 AI 抽查计划（听音拼写 / 看英复义 / 看义拼写）
+              新的打标结果已同步，可直接生成针对性的 AI 抽查计划（听音拼写 / 看英释义 / 看义拼写）
             </p>
 
             <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
@@ -520,7 +520,13 @@ export function WordbookPage({
                     </div>
                     <div className="space-y-1">
                       <p className="text-sm font-semibold text-[var(--ink-primary)]">
-                        点击此处或按 Space 查看释义，再进行二次打标
+                        点击此处
+                        {isWideLayout && (
+                          <span className="hidden md:[@media(hover:hover)_and_(pointer:fine)]:inline">
+                            或按 Space{' '}
+                          </span>
+                        )}
+                        查看释义，再进行二次打标
                       </p>
                       {isWideLayout && (
                         <p className="hidden text-xs text-[var(--ink-muted)] md:block">
@@ -704,7 +710,7 @@ export function WordbookPage({
 
       {/* Filter Pills */}
       <div
-        className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5"
+        className="flex flex-wrap gap-1.5 pb-0.5"
         data-testid="wordbook-filter-bar"
       >
         {filterTabs.map((tab) => {

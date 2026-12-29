@@ -126,7 +126,7 @@ export function calculateNextSrs(
   const nextReps = safeReps + 1;
   let intervalDays: number;
   if (safeReps === 0) {
-    intervalDays = 1;
+    intervalDays = 3;
   } else if (safeReps === 1) {
     intervalDays = 4;
   } else {
@@ -282,6 +282,55 @@ export async function recordWordReview(
   const result = applyReviewToWord(existing, rating, now);
   await database.words.put(result.updated);
   return result;
+}
+
+export interface AutoAddWrongAnswerResult {
+  word?: WordEntry;
+  /** True only when this call newly added the word to the Wordbook (safe to undo). */
+  addedNow: boolean;
+  /** True when the word was already in the Wordbook beforehand (existing SRS preserved). */
+  alreadyInWordbook: boolean;
+}
+
+/**
+ * Automatically add a wrongly answered quiz word to the Wordbook.
+ * - If not in Wordbook: persists `inWordbook: true` immediately (`addedNow: true`).
+ * - If already in Wordbook: preserves existing SRS scheduling and `bookStatus` untouched (`alreadyInWordbook: true`).
+ */
+export async function autoAddWrongWordToWordbook(
+  wordId: string,
+  database: OpenDictDB = db,
+  now: Date = new Date(),
+): Promise<AutoAddWrongAnswerResult> {
+  const existing = await database.words.get(wordId);
+  if (!existing) {
+    return { word: undefined, addedNow: false, alreadyInWordbook: false };
+  }
+  if (existing.inWordbook) {
+    return { word: existing, addedNow: false, alreadyInWordbook: true };
+  }
+  const updated = await toggleWordbookMembership(wordId, true, database, now);
+  return {
+    word: updated,
+    addedNow: Boolean(updated?.inWordbook),
+    alreadyInWordbook: false,
+  };
+}
+
+/**
+ * Undo an automatic wrong-answer addition ONLY if that wrong answer added the word.
+ * Safe no-op when `addedNow` is false so pre-existing Wordbook entries are never removed.
+ */
+export async function undoAutoAddedWord(
+  wordId: string,
+  addedNow: boolean,
+  database: OpenDictDB = db,
+  now: Date = new Date(),
+): Promise<WordEntry | undefined> {
+  if (!addedNow) {
+    return database.words.get(wordId);
+  }
+  return toggleWordbookMembership(wordId, false, database, now);
 }
 
 const DUE_STATUS_PRIORITY: Record<BookStatus, number> = {

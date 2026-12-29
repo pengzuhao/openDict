@@ -13,9 +13,11 @@ import {
 import { db, saveQuizSession } from '../../db';
 import { playWordAudio } from '../../core/audio';
 import {
+  autoAddWrongWordToWordbook,
   buildChapterSummaries,
   recordWordbookReview,
   toggleWordbookMembership,
+  undoAutoAddedWord,
 } from '../../core/srs';
 import { diffSpelling, getProgressiveHint, type SpellingCharDiff } from '../../core/clozeEngine';
 import type {
@@ -65,6 +67,9 @@ export function ReverseRecallPanel({
   } | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
   const [wrongWordIds, setWrongWordIds] = useState<string[]>([]);
+  const [autoAddState, setAutoAddState] = useState<
+    Record<string, 'auto_added' | 'already_in' | 'undone'>
+  >({});
   const [wordbookNotice, setWordbookNotice] = useState<Record<string, string>>({});
   const [isFinished, setIsFinished] = useState(false);
 
@@ -125,6 +130,7 @@ export function ReverseRecallPanel({
     setCheckedResult(null);
     setCorrectCount(0);
     setWrongWordIds([]);
+    setAutoAddState({});
     setWordbookNotice({});
     setIsFinished(false);
     startedAtRef.current = Date.now();
@@ -134,7 +140,7 @@ export function ReverseRecallPanel({
   const currentWord = queuedWord ? (wordById.get(queuedWord.id) ?? queuedWord) : undefined;
   const currentParaphrase = currentWord ? paraphraseCacheMap.get(currentWord.id) : undefined;
 
-  const handleCheck = () => {
+  const handleCheck = async () => {
     if (!currentWord || checkedResult) return;
     const result = diffSpelling(inputVal, currentWord.word);
     setCheckedResult(result);
@@ -144,12 +150,31 @@ export function ReverseRecallPanel({
       setWrongWordIds((prev) =>
         prev.includes(currentWord.id) ? prev : [...prev, currentWord.id],
       );
+      const wasInWordbook = Boolean(currentWord.inWordbook);
+      setAutoAddState((prev) => ({
+        ...prev,
+        [currentWord.id]: wasInWordbook ? 'already_in' : 'auto_added',
+      }));
+      const addRes = await autoAddWrongWordToWordbook(currentWord.id);
+      if (addRes.alreadyInWordbook) {
+        setAutoAddState((prev) => ({ ...prev, [currentWord.id]: 'already_in' }));
+      } else if (addRes.addedNow) {
+        setAutoAddState((prev) => ({ ...prev, [currentWord.id]: 'auto_added' }));
+      }
     }
   };
 
   const handleAddWordbook = async (wordId: string) => {
     await toggleWordbookMembership(wordId, true);
+    setAutoAddState((prev) => ({ ...prev, [wordId]: 'auto_added' }));
     setWordbookNotice((prev) => ({ ...prev, [wordId]: '已入生词本' }));
+  };
+
+  const handleUndoAutoAdd = async (wordId: string) => {
+    if (autoAddState[wordId] !== 'auto_added') return;
+    await undoAutoAddedWord(wordId, true);
+    setAutoAddState((prev) => ({ ...prev, [wordId]: 'undone' }));
+    setWordbookNotice((prev) => ({ ...prev, [wordId]: '已撤销自动加入' }));
   };
 
   const handleMarkForgot = async (wordId: string) => {
@@ -197,6 +222,7 @@ export function ReverseRecallPanel({
     setCheckedResult(null);
     setCorrectCount(0);
     setWrongWordIds([]);
+    setAutoAddState({});
     setWordbookNotice({});
     setIsFinished(false);
     startedAtRef.current = Date.now();
@@ -356,10 +382,10 @@ export function ReverseRecallPanel({
               )}
             </div>
 
-            {/* Chinese Meaning Primary Prompt (V1 看语义拼写) */}
+            {/* Chinese Meaning Primary Prompt (看义拼写) */}
             <div className="space-y-1">
               <p className="text-[11px] font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
-                看语义拼写（根据释义拼出目标词）
+                看义拼写（根据释义拼出目标词）
               </p>
               <p className="text-sm font-semibold text-[var(--ink-primary)]">
                 {currentWord.posMeanings.map((m) => `${m.pos} ${m.meaning}`).join('；')}
@@ -425,7 +451,7 @@ export function ReverseRecallPanel({
               if (checkedResult) {
                 handleNext();
               } else {
-                handleCheck();
+                void handleCheck();
               }
             }}
             className="space-y-2.5"
@@ -507,7 +533,27 @@ export function ReverseRecallPanel({
                   >
                     <Volume2 className="h-4 w-4" />
                   </button>
-                  {!currentWord.inWordbook ? (
+                  {!checkedResult.isCorrect && autoAddState[currentWord.id] === 'auto_added' ? (
+                    <button
+                      type="button"
+                      data-testid="btn-recall-wordbook-undo"
+                      onClick={() => void handleUndoAutoAdd(currentWord.id)}
+                      className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-100/70 px-2.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-200/70 dark:border-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200"
+                    >
+                      <BookmarkCheck className="h-3.5 w-3.5" />
+                      <span>已自动加入生词本 · 撤销</span>
+                    </button>
+                  ) : !checkedResult.isCorrect && autoAddState[currentWord.id] === 'undone' ? (
+                    <button
+                      type="button"
+                      data-testid="btn-recall-wordbook"
+                      onClick={() => void handleAddWordbook(currentWord.id)}
+                      className="inline-flex min-h-[36px] touch-manipulation items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                    >
+                      <BookmarkPlus className="h-3.5 w-3.5" />
+                      <span>已撤销 · 重新加入</span>
+                    </button>
+                  ) : !currentWord.inWordbook ? (
                     <button
                       type="button"
                       data-testid="btn-recall-wordbook"
@@ -524,7 +570,7 @@ export function ReverseRecallPanel({
                         className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-100/70 px-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200"
                       >
                         <BookmarkCheck className="h-3.5 w-3.5" />
-                        <span>{wordbookNotice[currentWord.id] ?? '已在生词本'}</span>
+                        <span>{wordbookNotice[currentWord.id] ?? '已在生词本中'}</span>
                       </span>
                       {!checkedResult.isCorrect && currentWord.bookStatus !== 'forgot' && (
                         <button

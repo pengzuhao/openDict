@@ -519,30 +519,35 @@ export function WordEditorModal({
           </div>
 
           {/* 2. UK / US Phonetics */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
-                2. 英式音标 (UK)
-              </label>
-              <input
-                type="text"
-                value={ukPhonetic}
-                onChange={(e) => setUkPhonetic(e.target.value)}
-                placeholder="/əˈliːvieɪt/"
-                className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 font-mono text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
-                2. 美式音标 (US)
-              </label>
-              <input
-                type="text"
-                value={usPhonetic}
-                onChange={(e) => setUsPhonetic(e.target.value)}
-                placeholder="/əˈliːvieɪt/"
-                className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 font-mono text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
-              />
+          <div className="space-y-1.5">
+            <span className="block text-xs font-semibold text-[var(--ink-secondary)]">
+              2. 美英发音音标
+            </span>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[var(--ink-muted)]">
+                  英式音标 (UK)
+                </label>
+                <input
+                  type="text"
+                  value={ukPhonetic}
+                  onChange={(e) => setUkPhonetic(e.target.value)}
+                  placeholder="/əˈliːvieɪt/"
+                  className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 font-mono text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[var(--ink-muted)]">
+                  美式音标 (US)
+                </label>
+                <input
+                  type="text"
+                  value={usPhonetic}
+                  onChange={(e) => setUsPhonetic(e.target.value)}
+                  placeholder="/əˈliːvieɪt/"
+                  className="min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 font-mono text-base sm:text-sm text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
+                />
+              </div>
             </div>
           </div>
 

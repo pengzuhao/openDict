@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   isLocalConfigDevEnv,
@@ -6,6 +6,33 @@ import {
 } from '../core/localConfigSync';
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from '../db';
 import type { AccentType, AppSettings, LayoutMode, ThemeMode } from '../types';
+
+const LAYOUT_MODE_EXPLICIT_KEY = 'opendict-layout-mode-explicit';
+
+function getViewportDefaultLayoutMode(): LayoutMode {
+  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+    return 'wide';
+  }
+  return 'mobile';
+}
+
+function hasExplicitLayoutMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(LAYOUT_MODE_EXPLICIT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markExplicitLayoutMode(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAYOUT_MODE_EXPLICIT_KEY, '1');
+  } catch {
+    // Ignore storage access errors in restricted WebViews
+  }
+}
 
 function resolveEffectiveDark(theme: ThemeMode): boolean {
   if (theme === 'dark') return true;
@@ -43,7 +70,24 @@ export interface UseAppSettingsResult {
 export function useAppSettings(): UseAppSettingsResult {
   const liveSettings = useLiveQuery(() => getSettings(), []);
   const isLoaded = liveSettings !== undefined;
-  const settings = liveSettings ?? DEFAULT_SETTINGS;
+  const baseSettings = liveSettings ?? DEFAULT_SETTINGS;
+  const [explicitLayout, setExplicitLayout] = useState<boolean>(() => hasExplicitLayoutMode());
+  const [viewportDefaultLayout, setViewportDefaultLayout] = useState<LayoutMode>(() =>
+    getViewportDefaultLayoutMode(),
+  );
+
+  useEffect(() => {
+    if (explicitLayout || typeof window === 'undefined') return;
+    const onResize = () => {
+      setViewportDefaultLayout(getViewportDefaultLayoutMode());
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [explicitLayout]);
+
+  const settings: AppSettings = explicitLayout
+    ? baseSettings
+    : { ...baseSettings, layoutMode: viewportDefaultLayout };
 
   useEffect(() => {
     applyThemeToDocument(settings.theme);
@@ -61,6 +105,10 @@ export function useAppSettings(): UseAppSettingsResult {
   const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
     const { key: _ignored, ...rest } = patch;
     void _ignored;
+    if ('layoutMode' in rest && rest.layoutMode) {
+      markExplicitLayoutMode();
+      setExplicitLayout(true);
+    }
     const saved = await saveSettings(rest);
     if (
       isLocalConfigDevEnv() &&
@@ -91,6 +139,8 @@ export function useAppSettings(): UseAppSettingsResult {
   }, [settings.theme]);
 
   const setLayoutMode = useCallback(async (mode: LayoutMode) => {
+    markExplicitLayoutMode();
+    setExplicitLayout(true);
     await saveSettings({ layoutMode: mode });
   }, []);
 

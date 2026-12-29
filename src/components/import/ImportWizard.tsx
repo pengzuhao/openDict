@@ -125,7 +125,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
     preview?.chapterRange ? preview.chapterRange[1] - preview.chapterRange[0] + 1 : 0;
 
   return (
-    <div className="min-w-0 space-y-3">
+    <div className="min-w-0 space-y-3 pb-4">
       {/* File Upload Drop Area */}
       <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3.5">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -365,15 +365,37 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
 
           {/* Row issues (errors & warnings with exact line numbers) */}
           {(errorIssues.length > 0 || warningIssues.length > 0) && (
-            <div className="space-y-1.5 rounded-lg border border-amber-200/90 bg-amber-50/70 p-2.5 text-xs dark:border-amber-800/60 dark:bg-amber-950/30">
-              <div className="flex items-center gap-1.5 font-semibold text-amber-900 dark:text-amber-200">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <div
+              data-testid="import-issues-box"
+              className={`space-y-1.5 rounded-lg border p-2.5 text-xs ${
+                errorIssues.length > 0
+                  ? 'border-rose-200 bg-rose-50/80 dark:border-rose-800/70 dark:bg-rose-950/35'
+                  : 'border-amber-200/90 bg-amber-50/70 dark:border-amber-800/60 dark:bg-amber-950/30'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-1.5 font-semibold ${
+                  errorIssues.length > 0
+                    ? 'text-rose-900 dark:text-rose-200'
+                    : 'text-amber-900 dark:text-amber-200'
+                }`}
+              >
+                {errorIssues.length > 0 ? (
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+                ) : (
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                )}
                 <span>
                   行级校验提示（{errorIssues.length} 条错误，{warningIssues.length} 条警告）
                 </span>
               </div>
-              <ul className="max-h-36 space-y-1 overflow-y-auto pr-1 text-[11px]">
-                {preview.issues.slice(0, 15).map((issue, idx) => (
+              {preview.validWords.length === 0 && errorIssues.length > 0 && (
+                <p className="text-[11px] font-medium text-rose-800 dark:text-rose-200">
+                  未识别到可导入的有效词条，请按以下错误提示修正后再试。
+                </p>
+              )}
+              <ul className="max-h-48 space-y-1 overflow-y-auto pr-1 pb-2 text-[11px]">
+                {preview.issues.slice(0, 50).map((issue, idx) => (
                   <li
                     key={`${issue.line}-${idx}`}
                     className={`break-words ${
@@ -385,9 +407,9 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
                     <span className="font-mono font-semibold">L{issue.line}:</span> {issue.message}
                   </li>
                 ))}
-                {preview.issues.length > 15 && (
+                {preview.issues.length > 50 && (
                   <li className="text-[var(--ink-muted)]">
-                    ... 另有 {preview.issues.length - 15} 条提示未展开
+                    ... 另有 {preview.issues.length - 50} 条提示未展开
                   </li>
                 )}
               </ul>
@@ -395,7 +417,7 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
           )}
 
           {/* Commit Button */}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1 pb-1">
             <button
               type="button"
               data-testid="btn-confirm-import"
@@ -407,7 +429,9 @@ export function ImportWizard({ onImportComplete }: ImportWizardProps) {
               <span>
                 {isCommitting
                   ? '正在分批写入 IndexedDB...'
-                  : `确认导入词库（${preview.validWords.length} 词）`}
+                  : preview.validWords.length === 0
+                    ? '无可导入的有效词条'
+                    : `确认导入词库（${preview.validWords.length} 词）`}
               </span>
             </button>
           </div>

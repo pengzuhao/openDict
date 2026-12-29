@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EMPTY_CREDENTIALS_ERROR_MESSAGE,
   FORMAT_VERSION_V1,
   FORMAT_VERSION_V2,
   FORMAT_VERSION_V3,
@@ -12,6 +13,7 @@ import {
   extractEncryptedHashPayload,
   generateInviteId,
   generateStrongPassphrase,
+  hasShareableCredentials,
   isAllowedRevocationUrl,
   maskApiKey,
   type EncryptedShareBundle,
@@ -446,5 +448,94 @@ describe('shareConfigCrypto - Web Crypto v3 AES-256-GCM invite links', () => {
     await expect(
       decryptShareBundleFromHashPayload(badCloudProviderPayload, 'bad-cloud-pass'),
     ).rejects.toThrow(/云同步服务商类型无效/);
+  });
+
+  it('rejects empty-key invite payloads for non-Ollama providers while allowing fallback key, cloudSync token, or Ollama', async () => {
+    const pass = 'StrongPass-2026';
+    const emptyOpenAi: AiProviderConfig = {
+      provider: 'openai_compatible',
+      baseUrl: AI_PROVIDER_PRESETS.modelscope.baseUrl,
+      apiKey: '   ',
+      model: AI_PROVIDER_PRESETS.modelscope.model,
+    };
+
+    expect(hasShareableCredentials({ ai: emptyOpenAi })).toBe(false);
+    await expect(encryptAiConfigToHashPayload(emptyOpenAi, pass)).rejects.toThrow(
+      EMPTY_CREDENTIALS_ERROR_MESSAGE,
+    );
+    await expect(
+      encryptShareBundleToHashPayload({ ai: emptyOpenAi }, pass),
+    ).rejects.toThrow(EMPTY_CREDENTIALS_ERROR_MESSAGE);
+
+    // Disabled fallback with a key does NOT count as usable credentials
+    const disabledFallbackWithKey: AiProviderConfig = {
+      ...emptyOpenAi,
+      fallback: {
+        enabled: false,
+        provider: 'openai_compatible',
+        baseUrl: AI_PROVIDER_PRESETS.qianfan.baseUrl,
+        apiKey: 'qf-not-enabled-key',
+        model: AI_PROVIDER_PRESETS.qianfan.model,
+      },
+    };
+    await expect(
+      encryptShareBundleToHashPayload({ ai: disabledFallbackWithKey }, pass),
+    ).rejects.toThrow(EMPTY_CREDENTIALS_ERROR_MESSAGE);
+
+    // Enabled fallback with non-empty API key IS allowed
+    const enabledFallbackWithKey: AiProviderConfig = {
+      ...emptyOpenAi,
+      fallback: {
+        enabled: true,
+        provider: 'openai_compatible',
+        baseUrl: AI_PROVIDER_PRESETS.qianfan.baseUrl,
+        apiKey: 'qf-valid-fallback-key',
+        model: AI_PROVIDER_PRESETS.qianfan.model,
+      },
+    };
+    expect(hasShareableCredentials({ ai: enabledFallbackWithKey })).toBe(true);
+    await expect(
+      encryptShareBundleToHashPayload({ ai: enabledFallbackWithKey }, pass),
+    ).resolves.toMatch(/^[A-Za-z0-9_-]+$/);
+
+    // Bundled valid cloudSync token IS allowed even with empty AI key
+    expect(
+      hasShareableCredentials({
+        ai: emptyOpenAi,
+        cloudSync: { enabled: true, token: 'ghp_valid_token_123' },
+      }),
+    ).toBe(true);
+    await expect(
+      encryptShareBundleToHashPayload(
+        {
+          ai: emptyOpenAi,
+          cloudSync: {
+            enabled: true,
+            provider: 'github_gist',
+            token: 'ghp_valid_token_123',
+            gistId: '',
+            autoSync: true,
+          },
+        },
+        pass,
+      ),
+    ).resolves.toMatch(/^[A-Za-z0-9_-]+$/);
+
+    // Whitespace-only cloudSync token is still rejected
+    await expect(
+      encryptShareBundleToHashPayload(
+        {
+          ai: emptyOpenAi,
+          cloudSync: {
+            enabled: true,
+            provider: 'github_gist',
+            token: '   ',
+            gistId: '',
+            autoSync: true,
+          },
+        },
+        pass,
+      ),
+    ).rejects.toThrow(EMPTY_CREDENTIALS_ERROR_MESSAGE);
   });
 });

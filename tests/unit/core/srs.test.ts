@@ -4,6 +4,7 @@ import { OpenDictDB } from '../../../src/db';
 import {
   addDaysToLocalDate,
   applyReviewToWord,
+  autoAddWrongWordToWordbook,
   buildChapterSummaries,
   buildTodayQueue,
   calculateNextSrs,
@@ -15,6 +16,7 @@ import {
   recordWordbookReview,
   requeueForgottenWord,
   toggleWordbookMembership,
+  undoAutoAddedWord,
 } from '../../../src/core/srs';
 import type { SrsState, WordEntry } from '../../../src/types';
 
@@ -75,13 +77,17 @@ describe('SRS date helpers', () => {
 describe('SM-2 tuned scheduler', () => {
   const fixedNow = new Date(2025, 4, 10, 10, 0, 0); // 2025-05-10
 
-  it('progresses intervals 1 -> 4 -> round(interval * EF) and caps at 90 days', () => {
+  it('progresses intervals 3 -> 4 -> round(interval * EF) and caps at 90 days', () => {
     const srs: SrsState = createInitialSrs('2025-05-10');
+
+    const firstFuzzy = calculateNextSrs(srs, 'fuzzy', fixedNow);
+    expect(firstFuzzy.srs.intervalDays).toBe(1);
+    expect(firstFuzzy.srs.dueDate).toBe('2025-05-11');
 
     const r1 = calculateNextSrs(srs, 'known', fixedNow);
     expect(r1.srs.reps).toBe(1);
-    expect(r1.srs.intervalDays).toBe(1);
-    expect(r1.srs.dueDate).toBe('2025-05-11');
+    expect(r1.srs.intervalDays).toBe(3);
+    expect(r1.srs.dueDate).toBe('2025-05-13');
     expect(r1.srs.easeFactor).toBe(2.55);
 
     const r2 = calculateNextSrs(r1.srs, 'known', fixedNow);
@@ -262,6 +268,60 @@ describe('Two-stage learning & Wordbook secondary tagging', () => {
 
     expect(getLearnedChapters(words)).toEqual([1, 2]);
     expect(getCompletedChapters(words)).toEqual([1]);
+  });
+
+  it('auto-adds wrong quiz answers, preserves existing Wordbook SRS, and safely undoes only new additions', async () => {
+    const freshWord = makeWordFixture({
+      id: 'scarce',
+      word: 'scarce',
+      inWordbook: false,
+      bookStatus: 'new',
+    });
+    const existingSrs: SrsState = {
+      reps: 3,
+      intervalDays: 10,
+      easeFactor: 2.6,
+      dueDate: '2025-05-20',
+      lapses: 1,
+    };
+    const existingWord = makeWordFixture({
+      id: 'resilient',
+      word: 'resilient',
+      inWordbook: true,
+      bookStatus: 'known',
+      srs: existingSrs,
+    });
+    await testDb.words.bulkPut([freshWord, existingWord]);
+
+    // 1. Fresh word is auto-added immediately and flagged addedNow=true
+    const addedRes = await autoAddWrongWordToWordbook('scarce', testDb, fixedNow);
+    expect(addedRes.addedNow).toBe(true);
+    expect(addedRes.alreadyInWordbook).toBe(false);
+    const storedFresh = await testDb.words.get('scarce');
+    expect(storedFresh?.inWordbook).toBe(true);
+    expect(storedFresh?.srs.dueDate).toBe('2025-05-10');
+
+    // 2. Pre-existing Wordbook word keeps its exact SRS scheduling & bookStatus untouched
+    const existingRes = await autoAddWrongWordToWordbook('resilient', testDb, fixedNow);
+    expect(existingRes.addedNow).toBe(false);
+    expect(existingRes.alreadyInWordbook).toBe(true);
+    const storedExisting = await testDb.words.get('resilient');
+    expect(storedExisting?.inWordbook).toBe(true);
+    expect(storedExisting?.bookStatus).toBe('known');
+    expect(storedExisting?.srs).toEqual(existingSrs);
+
+    // 3. Undo with addedNow=false MUST NOT remove a pre-existing Wordbook entry
+    await undoAutoAddedWord('resilient', existingRes.addedNow, testDb, fixedNow);
+    const afterBlockedUndo = await testDb.words.get('resilient');
+    expect(afterBlockedUndo?.inWordbook).toBe(true);
+    expect(afterBlockedUndo?.bookStatus).toBe('known');
+    expect(afterBlockedUndo?.srs).toEqual(existingSrs);
+
+    // 4. Undo with addedNow=true removes the newly auto-added word cleanly
+    await undoAutoAddedWord('scarce', addedRes.addedNow, testDb, fixedNow);
+    const afterValidUndo = await testDb.words.get('scarce');
+    expect(afterValidUndo?.inWordbook).toBe(false);
+    expect(afterValidUndo?.bookStatus).toBe('new');
   });
 });
 
