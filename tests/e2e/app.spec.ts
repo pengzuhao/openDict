@@ -1712,7 +1712,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     // Verify update card renders current version
     await expect(page.getByTestId('app-update-card')).toBeVisible();
-    await expect(page.getByTestId('app-current-version')).toContainText('v1.2.0');
+    await expect(page.getByTestId('app-current-version')).toContainText('v1.2.1');
 
     // Positive path: GitHub Releases reports newer v9.9.0 with Android APK asset
     await page.route('https://api.github.com/repos/pengzuhao/openDict/releases/latest', (route) =>
@@ -1739,7 +1739,7 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
 
     await page.getByTestId('btn-check-update').click();
     await expect(page.getByTestId('app-update-available')).toBeVisible();
-    await expect(page.getByTestId('app-update-available')).toContainText('v1.2.0 → v9.9.0');
+    await expect(page.getByTestId('app-update-available')).toContainText('v1.2.1 → v9.9.0');
     const downloadLink = page.getByTestId('link-download-update');
     await expect(downloadLink).toBeVisible();
     await expect(downloadLink).toHaveAttribute(
@@ -1748,11 +1748,15 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     );
     await assertNoHorizontalOverflow(page, 'settings-update-available');
 
-    // Negative path: GitHub API returns 403 rate limit -> explicit error + fallback Releases link
+    // Negative path: GitHub API returns 403 rate limit AND static Pages fallback fails -> explicit error + fallback Releases link
     tracker.allowNetworkErrorUrls.push('https://api.github.com/repos/pengzuhao/openDict/releases/latest');
+    tracker.allowNetworkErrorUrls.push('https://pengzuhao.github.io/openDict/latest-release.json');
     await page.unroute('https://api.github.com/repos/pengzuhao/openDict/releases/latest');
     await page.route('https://api.github.com/repos/pengzuhao/openDict/releases/latest', (route) =>
       route.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"rate limit"}' }),
+    );
+    await page.route('https://pengzuhao.github.io/openDict/latest-release.json', (route) =>
+      route.fulfill({ status: 503, contentType: 'text/plain', body: 'unavailable' }),
     );
     await page.getByTestId('btn-check-update').click();
     await expect(page.getByTestId('app-update-error')).toBeVisible();

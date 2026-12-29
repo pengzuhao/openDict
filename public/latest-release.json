@@ -1,0 +1,19 @@
+{
+  "tag_name": "v1.2.1",
+  "name": "OpenDict v1.2.1",
+  "html_url": "https://github.com/pengzuhao/openDict/releases/tag/v1.2.1",
+  "published_at": "2026-12-29T12:00:00Z",
+  "body": "- Fix Android APK/IPA local vocab pack hydration (`no protocol: ./data/packs/...`) by keeping relative/local bundled assets on WebView fetch.\n- Fix remote optional pack downloads on Capacitor native so raw bytes are preserved for SHA-256 verification.\n- Add GitHub Pages static release metadata fallback when GitHub API returns 403/429 rate limits on shared mobile IPs.",
+  "assets": [
+    {
+      "name": "openDict-v1.2.1-android.apk",
+      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.2.1/openDict-v1.2.1-android.apk",
+      "size": 3806363
+    },
+    {
+      "name": "openDict-v1.2.1-ios-unsigned.ipa",
+      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.2.1/openDict-v1.2.1-ios-unsigned.ipa",
+      "size": 1267196
+    }
+  ]
+}

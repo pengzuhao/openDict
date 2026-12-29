@@ -14,7 +14,12 @@ vi.mock('@capacitor/core', () => ({
   },
 }));
 
-import { HttpAbortedError, HttpTimeoutError, httpFetch } from '../../../src/core/nativeHttp';
+import {
+  HttpAbortedError,
+  HttpTimeoutError,
+  httpFetch,
+  shouldUseCapacitorNativeHttp,
+} from '../../../src/core/nativeHttp';
 
 describe('nativeHttp transport', () => {
   afterEach(() => {
@@ -84,5 +89,65 @@ describe('nativeHttp transport', () => {
         fetchImpl: mockFetch as unknown as typeof fetch,
       }),
     ).rejects.toBeInstanceOf(HttpAbortedError);
+  });
+
+  it('keeps relative ./data/packs URLs on WebView fetch on native platforms (never CapacitorHttp)', async () => {
+    isNativePlatformMock.mockReturnValue(true);
+    expect(shouldUseCapacitorNativeHttp('./data/packs/ielts-core/shard-01.json')).toBe(false);
+    expect(shouldUseCapacitorNativeHttp('./data/packs/manifest.json')).toBe(false);
+    expect(shouldUseCapacitorNativeHttp('/data/packs/manifest.json')).toBe(false);
+    expect(
+      shouldUseCapacitorNativeHttp('https://pengzuhao.github.io/openDict/data/packs/manifest.json'),
+    ).toBe(true);
+
+    const origFetch = globalThis.fetch;
+    const webFetchSpy = vi.fn(async () => new Response('{"words":[]}', { status: 200 }));
+    globalThis.fetch = webFetchSpy as unknown as typeof fetch;
+    try {
+      const res = await httpFetch('./data/packs/ielts-core/shard-01.json', {
+        timeoutMs: 5000,
+        rawBytes: true,
+      });
+      expect(res.ok).toBe(true);
+      expect(capacitorHttpRequestMock).not.toHaveBeenCalled();
+      expect(webFetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('preserves raw bytes via CapacitorHttp blob base64 fallback when remote rawBytes fetch fails', async () => {
+    isNativePlatformMock.mockReturnValue(true);
+    const originalText = '{"packId":"ielts-listening-scenarios","words":[]}';
+    const originalBytes = new TextEncoder().encode(originalText);
+    const b64 = Buffer.from(originalBytes).toString('base64');
+
+    const origFetch = globalThis.fetch;
+    const failingWebFetch = vi.fn(async () => {
+      throw new TypeError('CORS blocked');
+    });
+    globalThis.fetch = failingWebFetch as unknown as typeof fetch;
+    capacitorHttpRequestMock.mockResolvedValue({
+      status: 200,
+      url: 'https://pengzuhao.github.io/openDict/data/packs/ielts-listening-scenarios/shard-01.json',
+      headers: { 'Content-Type': 'application/json' },
+      data: b64,
+    });
+
+    try {
+      const res = await httpFetch(
+        'https://pengzuhao.github.io/openDict/data/packs/ielts-listening-scenarios/shard-01.json',
+        { timeoutMs: 5000, rawBytes: true },
+      );
+      expect(failingWebFetch).toHaveBeenCalledTimes(1);
+      expect(capacitorHttpRequestMock).toHaveBeenCalledWith(
+        expect.objectContaining({ responseType: 'blob' }),
+      );
+      const buf = new Uint8Array(await res.arrayBuffer());
+      expect(new TextDecoder().decode(buf)).toBe(originalText);
+      expect(buf.byteLength).toBe(originalBytes.byteLength);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

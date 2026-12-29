@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
+  LATEST_RELEASE_PAGES_FALLBACK_URL,
   checkForAppUpdate,
   compareSemver,
   dismissUpdateVersion,
@@ -114,6 +115,40 @@ describe('appUpdate core', () => {
 
     expect(res.hasUpdate).toBe(false);
     expect(res.latestVersion).toBe('1.1.0');
+  });
+
+  it('falls back to GitHub Pages latest-release.json when GitHub API returns 403 rate limit', async () => {
+    const fallbackFetch = vi.fn(async (url: string) => {
+      if (url === LATEST_RELEASE_PAGES_FALLBACK_URL) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v1.2.1',
+            name: 'OpenDict v1.2.1',
+            html_url: 'https://github.com/pengzuhao/openDict/releases/tag/v1.2.1',
+            body: 'Fallback metadata',
+            assets: [
+              {
+                name: 'openDict-v1.2.1-android.apk',
+                browser_download_url:
+                  'https://github.com/pengzuhao/openDict/releases/download/v1.2.1/openDict-v1.2.1-android.apk',
+                size: 3_800_000,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('rate limit', { status: 403 });
+    });
+
+    const res = await checkForAppUpdate({
+      currentVersion: '1.2.0',
+      fetchImpl: fallbackFetch as unknown as typeof fetch,
+    });
+    expect(fallbackFetch).toHaveBeenCalledTimes(2);
+    expect(res.hasUpdate).toBe(true);
+    expect(res.latestVersion).toBe('1.2.1');
+    expect(res.androidApk?.name).toBe('openDict-v1.2.1-android.apk');
   });
 
   it('rejects untrusted asset URLs and returns clear Chinese errors on rate limit or network failure', async () => {

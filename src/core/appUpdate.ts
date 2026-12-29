@@ -7,11 +7,12 @@ export const GITHUB_REPO_NAME = 'openDict';
 export const RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/releases`;
 export const LATEST_RELEASE_PAGE_URL = `${RELEASES_PAGE_URL}/latest`;
 export const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/releases/latest`;
+export const LATEST_RELEASE_PAGES_FALLBACK_URL = `https://${GITHUB_REPO_OWNER}.github.io/${GITHUB_REPO_NAME}/latest-release.json`;
 
 export const APP_VERSION: string =
   typeof __APP_VERSION__ === 'string' && __APP_VERSION__.trim()
     ? __APP_VERSION__.trim()
-    : '1.2.0';
+    : '1.2.1';
 
 export const LAST_UPDATE_CHECK_KEY = 'opendict-last-update-check-at';
 export const DISMISSED_UPDATE_VERSION_KEY = 'opendict-dismissed-update-version';
@@ -220,9 +221,11 @@ export async function checkForAppUpdate(options?: {
   const currentVersion = (options?.currentVersion ?? APP_VERSION).trim().replace(/^v/i, '');
   const timeoutMs = options?.timeoutMs ?? 12_000;
 
-  let res: Response;
+  let res: Response | null = null;
+  let primaryError: Error | null = null;
+
   try {
-    res = await httpFetch(LATEST_RELEASE_API_URL, {
+    const apiRes = await httpFetch(LATEST_RELEASE_API_URL, {
       method: 'GET',
       headers: {
         Accept: 'application/vnd.github+json',
@@ -231,24 +234,50 @@ export async function checkForAppUpdate(options?: {
       signal: options?.signal,
       fetchImpl: options?.fetchImpl,
     });
+    if (apiRes.ok) {
+      res = apiRes;
+    } else if (apiRes.status === 403 || apiRes.status === 429) {
+      primaryError = new Error('GitHub API 触发频率限制（HTTP 403/429），请稍后重试或直接前往 Release 页面下载。');
+    } else if (apiRes.status === 404) {
+      primaryError = new Error('暂未发现已发布的 GitHub Release 版本。');
+    } else {
+      primaryError = new Error(`检查更新失败（HTTP ${apiRes.status}），请稍后重试。`);
+    }
   } catch (err) {
     if (err instanceof HttpTimeoutError) {
-      throw new Error('检查更新超时，请确认网络连接正常或直接打开 GitHub Releases 页面下载。');
-    }
-    if (err instanceof HttpAbortedError) {
+      primaryError = new Error('检查更新超时，请确认网络连接正常或直接打开 GitHub Releases 页面下载。');
+    } else if (err instanceof HttpAbortedError) {
       throw new Error('已取消更新检查');
+    } else {
+      primaryError = new Error('无法连接到 GitHub Release 服务，请检查网络后重试。');
     }
-    throw new Error('无法连接到 GitHub Release 服务，请检查网络后重试。');
   }
 
-  if (res.status === 403 || res.status === 429) {
-    throw new Error('GitHub API 触发频率限制（HTTP 403/429），请稍后重试或直接前往 Release 页面下载。');
+  // Fallback to GitHub Pages static CDN JSON when GitHub API rate-limits shared mobile IPs or fails
+  if (!res) {
+    try {
+      const fallbackRes = await httpFetch(LATEST_RELEASE_PAGES_FALLBACK_URL, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+        },
+        timeoutMs,
+        signal: options?.signal,
+        fetchImpl: options?.fetchImpl,
+      });
+      if (fallbackRes.ok) {
+        res = fallbackRes;
+      }
+    } catch (err) {
+      if (err instanceof HttpAbortedError) {
+        throw new Error('已取消更新检查');
+      }
+      // Keep original primaryError below
+    }
   }
-  if (res.status === 404) {
-    throw new Error('暂未发现已发布的 GitHub Release 版本。');
-  }
-  if (!res.ok) {
-    throw new Error(`检查更新失败（HTTP ${res.status}），请稍后重试。`);
+
+  if (!res) {
+    throw primaryError ?? new Error('无法连接到 GitHub Release 服务，请检查网络后重试。');
   }
 
   let raw: GitHubReleaseRaw;

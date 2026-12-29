@@ -1,6 +1,20 @@
 import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { isNativeMock, capacitorHttpMock } = vi.hoisted(() => ({
+  isNativeMock: vi.fn<() => boolean>(() => false),
+  capacitorHttpMock: vi.fn(),
+}));
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: {
+    isNativePlatform: isNativeMock,
+  },
+  CapacitorHttp: {
+    request: capacitorHttpMock,
+  },
+}));
 import {
   DEFAULT_PACK_ID,
   OpenDictDB,
@@ -843,5 +857,59 @@ describe('packManager downloads, verification, merging, archiving & hydration', 
     const { toFriendlyNetworkError } = await import('../../../src/core/packManager');
     expect(toFriendlyNetworkError(new TypeError('Failed to fetch'))).not.toMatch(/failed to fetch/i);
     expect(toFriendlyNetworkError(new Error('HTTP 500 错误'))).toBe('HTTP 500 错误');
+  });
+
+  it('hydrateCorePackBackground keeps ./data/packs on WebView fetch (0 CapacitorHttp calls) when running on Capacitor native', async () => {
+    isNativeMock.mockReturnValue(true);
+    capacitorHttpMock.mockRejectedValue(
+      new Error('MalformedURLException: no protocol: ./data/packs/ielts-core/shard-01.json'),
+    );
+    const origFetch = globalThis.fetch;
+
+    const shard = await buildShardFixture('ielts-core', 'ielts-core-01', 'ielts-core/shard-01.json', [
+      makeShardWord('nativelemma', 'ielts-core', 6, 1),
+    ]);
+    const manifest: VocabPacksManifest = {
+      schemaVersion: 1,
+      generatedAt: '2026-12-29T00:00:00.000Z',
+      packs: [
+        {
+          packId: 'ielts-core',
+          name: '雅思核心',
+          description: '',
+          builtIn: true,
+          version: '1.1.0',
+          license: 'MIT',
+          examSkills: ['reading'],
+          totalCoveredWords: 101,
+          overlapCount: 0,
+          uniqueNewWords: 101,
+          builtinIncludedWords: 100,
+          chapterCount: 6,
+          bytes: shard.bytes.byteLength,
+          compressedBytes: shard.bytes.byteLength,
+          shards: [shard.manifestShard],
+        },
+      ],
+    };
+
+    const webFetchSpy = vi.fn(async () => new Response(new Uint8Array(shard.bytes), { status: 200 }));
+    globalThis.fetch = webFetchSpy as unknown as typeof fetch;
+    try {
+      await ensureSeedData(testDb);
+      const res = await hydrateCorePackBackground({
+        manifest,
+        database: testDb,
+      });
+      expect(res.errors).toEqual([]);
+      expect(res.addedWords).toBe(1);
+      expect(capacitorHttpMock).not.toHaveBeenCalled();
+      expect(webFetchSpy).toHaveBeenCalledTimes(1);
+      expect((await testDb.words.get('nativelemma'))?.word).toBe('nativelemma');
+    } finally {
+      globalThis.fetch = origFetch;
+      capacitorHttpMock.mockReset();
+      isNativeMock.mockReturnValue(false);
+    }
   });
 });

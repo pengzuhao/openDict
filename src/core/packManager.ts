@@ -491,6 +491,7 @@ export async function hydrateCorePackBackground(
         timeoutMs: options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
         signal: options.signal,
         fetchImpl: options.fetchImpl,
+        rawBytes: true,
       });
       if (!res.ok) {
         throw new Error(`核心分片 ${shard.id} 加载失败（HTTP ${res.status}）。`);
@@ -734,6 +735,7 @@ export async function downloadOptionalPack(
         timeoutMs: options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
         signal: options.signal,
         fetchImpl: options.fetchImpl,
+        rawBytes: true,
       });
       if (!res.ok) {
         throw new Error(`分片下载失败（HTTP ${res.status}），已保留已完成分片，请点击一键重试。`);
