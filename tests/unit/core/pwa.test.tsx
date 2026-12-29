@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -135,5 +137,22 @@ describe('PwaInstallBanner', () => {
     window.localStorage.setItem(PWA_DISMISSED_STORAGE_KEY, '1');
     const { container } = render(<PwaInstallBanner />);
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('Referrer policy and TTS CSP configuration', () => {
+  it('declares no-referrer meta tag in index.html', () => {
+    const html = readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    expect(html).toContain('name="referrer" content="no-referrer"');
+  });
+
+  it('allows Baidu TTS, Google TTS, and blob: in vite.config.ts media-src CSP', () => {
+    const viteConfig = readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+    const mediaSrcMatch = viteConfig.match(/media-src\s+([^;]+);/);
+    expect(mediaSrcMatch).not.toBeNull();
+    const mediaSrc = mediaSrcMatch?.[1] ?? '';
+    expect(mediaSrc).toContain('https://fanyi.baidu.com');
+    expect(mediaSrc).toContain('https://translate.google.com');
+    expect(mediaSrc).toContain('blob:');
   });
 });

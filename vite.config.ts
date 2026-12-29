@@ -79,7 +79,7 @@ function loadOptInEmbeddedLocalConfig(): LocalConfigPayload | null {
 const EMBEDDED_LOCAL_CONFIG = loadOptInEmbeddedLocalConfig();
 
 const PRODUCTION_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' https://dict.youdao.com blob: data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self';";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' https://dict.youdao.com https://fanyi.baidu.com https://translate.google.com blob: data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self';";
 
 function strictCspPlugin(): Plugin {
   const cspMetaTag = `<meta http-equiv="Content-Security-Policy" content="${PRODUCTION_CSP}" />`;
