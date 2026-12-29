@@ -1,9 +1,11 @@
 import type { AccentType, AudioPlaybackSource, AudioPlayResult } from '../types';
+import { fetchNativeAudioBlobUrl, speakNativeTts, stopNativeTts } from './nativeTts';
+import { isCapacitorNativePlatform } from './pwa';
 
 const DEFAULT_ONLINE_TIMEOUT_MS = 2500;
 const DEFAULT_SENTENCE_ONLINE_TIMEOUT_MS = 3000;
 const DEFAULT_SPEECH_START_TIMEOUT_MS = 1500;
-const MAX_YOUDAO_SENTENCE_LENGTH = 160;
+const DEFAULT_TTS_CHUNK_MAX_CHARS = 140;
 
 export type AudioPlaybackRate = 0.75 | 1;
 
@@ -27,11 +29,26 @@ export interface SentencePlayResult {
 }
 
 let activeAudioElement: HTMLAudioElement | null = null;
+let activeObjectUrl: string | null = null;
 let activePlaybackCleanup: (() => void) | null = null;
 let sharedAudioContext: AudioContext | null = null;
 let audioWarmedUp = false;
 let gestureListenersAttached = false;
 let playbackSeq = 0;
+
+function revokeObjectUrl(url: string | null): void {
+  if (!url) return;
+  if (activeObjectUrl === url) {
+    activeObjectUrl = null;
+  }
+  try {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    // Ignore revokeObjectURL errors in restricted WebViews / tests
+  }
+}
 
 /**
  * Reset module-scoped warm-up state (primarily for deterministic unit testing).
@@ -46,12 +63,28 @@ export function resetAudioWarmUpState(): void {
 }
 
 /**
- * Build the Youdao online pronunciation URL.
+ * Build the Youdao online pronunciation URL (word-only; sentences return HTTP 500).
  * type=1 -> British English (UK), type=2 -> American English (US).
  */
 export function getYoudaoAudioUrl(word: string, accent: AccentType = 'uk'): string {
   const type = accent === 'uk' ? 1 : 2;
   return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word.trim())}&type=${type}`;
+}
+
+/**
+ * Build the Baidu TTS URL for sentence or word pronunciation.
+ */
+export function getBaiduTtsUrl(text: string, accent: AccentType = 'uk'): string {
+  const lan = accent === 'uk' ? 'uk' : 'en';
+  return `https://fanyi.baidu.com/gettts?lan=${lan}&text=${encodeURIComponent(text.trim())}&spd=3&source=web`;
+}
+
+/**
+ * Build the Google Translate TTS URL for sentence pronunciation fallback.
+ */
+export function getGoogleTtsUrl(text: string, accent: AccentType = 'uk'): string {
+  const tl = accent === 'uk' ? 'en-GB' : 'en-US';
+  return `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(text.trim())}&tl=${tl}&client=tw-ob`;
 }
 
 /**
@@ -62,8 +95,96 @@ export function getYouGlishUrl(word: string, accent: AccentType = 'uk'): string 
   return `https://youglish.com/pronounce/${encodeURIComponent(word.trim())}/english/${region}`;
 }
 
+function splitLongTextByWords(text: string, maxChars: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxChars) {
+      current += ` ${word}`;
+    } else {
+      chunks.push(current);
+      current = word;
+    }
+  }
+  if (current) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+function splitLongSentenceByClauses(sentence: string, maxChars: number): string[] {
+  const rawClauses = sentence.match(/[^;,:—]+[;,:—]*/g) ?? [sentence];
+  const clauses = rawClauses.map((part) => part.trim()).filter(Boolean);
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const clause of clauses) {
+    if (!current) {
+      if (clause.length <= maxChars) {
+        current = clause;
+      } else {
+        chunks.push(...splitLongTextByWords(clause, maxChars));
+      }
+    } else if (current.length + 1 + clause.length <= maxChars) {
+      current += ` ${clause}`;
+    } else {
+      chunks.push(current);
+      if (clause.length <= maxChars) {
+        current = clause;
+      } else {
+        chunks.push(...splitLongTextByWords(clause, maxChars));
+        current = '';
+      }
+    }
+  }
+  if (current) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
 /**
- * Stop any active audio playback or Web Speech utterance cleanly.
+ * Split English text into TTS-friendly chunks (default <= 140 chars).
+ * 1) Normalize whitespace.
+ * 2) Prefer splitting on sentence-ending punctuation [.!?。！？]+ (preserving punctuation).
+ * 3) Split sentences still > maxChars on clause delimiters ;,:—.
+ * 4) Fall back to word-boundary hard splits for extreme unpunctuated strings.
+ */
+export function splitTextIntoTtsChunks(
+  text: string,
+  maxChars: number = DEFAULT_TTS_CHUNK_MAX_CHARS,
+): string[] {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized) {
+    return [];
+  }
+
+  const limit = Math.max(1, Math.floor(maxChars));
+  if (normalized.length <= limit) {
+    return [normalized];
+  }
+
+  const rawSentences = normalized.match(/[^.!?。！？]+[.!?。！？]*/g) ?? [normalized];
+  const sentences = rawSentences.map((part) => part.trim()).filter(Boolean);
+  const chunks: string[] = [];
+
+  for (const sentence of sentences) {
+    if (sentence.length <= limit) {
+      chunks.push(sentence);
+    } else {
+      chunks.push(...splitLongSentenceByClauses(sentence, limit));
+    }
+  }
+
+  return chunks;
+}
+
+/**
+ * Stop any active audio playback, blob URL, native TTS, or Web Speech utterance cleanly.
  */
 export function stopWordAudio(): void {
   playbackSeq += 1;
@@ -88,6 +209,9 @@ export function stopWordAudio(): void {
     }
     activeAudioElement = null;
   }
+
+  revokeObjectUrl(activeObjectUrl);
+  void stopNativeTts();
 
   if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis) {
     try {
@@ -163,377 +287,49 @@ export function warmUpAudio(): void {
   }
 }
 
-function playOnlineYoudao(
-  word: string,
-  accent: AccentType,
-  timeoutMs: number,
-  rate: AudioPlaybackRate,
-  seq: number,
-  onEnd?: () => void,
-): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
-      resolve(false);
-      return;
-    }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      resolve(false);
-      return;
-    }
-
-    const audio = new Audio(getYoudaoAudioUrl(word, accent));
-    audio.preload = 'auto';
-    audio.playbackRate = rate;
-    activeAudioElement = audio;
-
-    let settled = false;
-    let endedHandled = false;
-
-    const removeAllListeners = () => {
-      audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('error', onError);
-    };
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      removeAllListeners();
-      if (activePlaybackCleanup === cleanup) {
-        activePlaybackCleanup = null;
-      }
-    };
-
-    activePlaybackCleanup = cleanup;
-
-    const finish = (ok: boolean) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      audio.removeEventListener('playing', onPlaying);
-      if (!ok) {
-        cleanup();
-        if (activeAudioElement === audio) {
-          try {
-            audio.pause();
-            audio.src = '';
-          } catch {
-            // ignore
-          }
-          activeAudioElement = null;
-        }
-      }
-      resolve(ok);
-    };
-
-    const onPlaying = () => {
-      if (seq !== playbackSeq) {
-        finish(false);
-        return;
-      }
-      try {
-        audio.playbackRate = rate;
-      } catch {
-        // ignore playbackRate errors on restricted WebViews
-      }
-      finish(true);
-    };
-    const onEnded = () => {
-      if (endedHandled) return;
-      endedHandled = true;
-      const isCurrent = seq === playbackSeq;
-      cleanup();
-      if (activeAudioElement === audio) {
-        activeAudioElement = null;
-      }
-      if (!settled) {
-        finish(isCurrent);
-      }
-      if (isCurrent) {
-        onEnd?.();
-      }
-    };
-    const onError = () => {
-      const isCurrent = seq === playbackSeq;
-      if (!settled) {
-        finish(false);
-        return;
-      }
-      cleanup();
-      if (activeAudioElement === audio) {
-        activeAudioElement = null;
-      }
-      if (isCurrent && !endedHandled) {
-        endedHandled = true;
-        onEnd?.();
-      }
-    };
-
-    const timer = setTimeout(() => finish(false), timeoutMs);
-
-    audio.addEventListener('playing', onPlaying);
-    audio.addEventListener('ended', onEnded);
-    audio.addEventListener('error', onError);
-
-    try {
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.then === 'function') {
-        playPromise
-          .then(() => {
-            if (seq !== playbackSeq) {
-              finish(false);
-              return;
-            }
-            try {
-              audio.playbackRate = rate;
-            } catch {
-              // ignore playbackRate errors on restricted WebViews
-            }
-            finish(true);
-          })
-          .catch(() => finish(false));
-      }
-    } catch {
-      finish(false);
-    }
-  });
-}
-
-function playWebSpeech(
-  word: string,
-  accent: AccentType,
-  startTimeoutMs: number = DEFAULT_SPEECH_START_TIMEOUT_MS,
-  rate: AudioPlaybackRate = 1,
-  seq: number = playbackSeq,
-  onEnd?: () => void,
-): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (
-      typeof window === 'undefined' ||
-      !('speechSynthesis' in window) ||
-      !window.speechSynthesis ||
-      typeof SpeechSynthesisUtterance === 'undefined'
-    ) {
-      resolve(false);
-      return;
-    }
-
-    try {
-      const synth = window.speechSynthesis;
-      synth.cancel();
-
-      const utterance = new SpeechSynthesisUtterance(word.trim());
-      const targetLang = accent === 'uk' ? 'en-GB' : 'en-US';
-      utterance.lang = targetLang;
-      utterance.rate = rate === 0.75 ? 0.75 : 0.95;
-
-      const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
-      const exactVoice = voices.find(
-        (v) => v.lang.toLowerCase() === targetLang.toLowerCase(),
-      );
-      const fallbackEnVoice = voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-      if (exactVoice) {
-        utterance.voice = exactVoice;
-      } else if (fallbackEnVoice) {
-        utterance.voice = fallbackEnVoice;
-      }
-
-      let settled = false;
-      let endedHandled = false;
-
-      const clearTimers = () => {
-        clearTimeout(guardTimer);
-        if (activePlaybackCleanup === clearTimers) {
-          activePlaybackCleanup = null;
-        }
-      };
-
-      activePlaybackCleanup = clearTimers;
-
-      const done = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(guardTimer);
-        if (!ok) {
-          clearTimers();
-        }
-        resolve(ok);
-      };
-
-      utterance.onstart = () => {
-        if (seq !== playbackSeq) {
-          done(false);
-          return;
-        }
-        done(true);
-      };
-      utterance.onend = () => {
-        if (endedHandled) return;
-        endedHandled = true;
-        const isCurrent = seq === playbackSeq;
-        clearTimers();
-        if (!settled) {
-          done(isCurrent);
-        }
-        if (isCurrent) {
-          onEnd?.();
-        }
-      };
-      utterance.onerror = () => {
-        const isCurrent = seq === playbackSeq;
-        clearTimers();
-        if (!settled) {
-          done(false);
-          return;
-        }
-        if (isCurrent && !endedHandled) {
-          endedHandled = true;
-          onEnd?.();
-        }
-      };
-
-      // Honest timeout: if neither onstart nor onend fires (e.g., silent Android WebView /
-      // blocked autoplay on iOS WKWebView), cancel and report false instead of faking success.
-      const guardTimer = setTimeout(() => {
-        try {
-          synth.cancel();
-        } catch {
-          // ignore
-        }
-        done(false);
-      }, startTimeoutMs);
-
-      synth.speak(utterance);
-    } catch {
-      resolve(false);
-    }
-  });
-}
-
-/**
- * Play English pronunciation using Youdao online UK/US audio first (with 2500ms timeout),
- * falling back seamlessly to offline Web Speech Synthesis.
- */
-export async function playWordAudio(
-  word: string,
-  accent: AccentType = 'uk',
-  options: {
-    timeoutMs?: number;
-    speechTimeoutMs?: number;
-    preferSpeech?: boolean;
-    rate?: AudioPlaybackRate;
-    onEnd?: () => void;
-  } = {},
-): Promise<AudioPlayResult> {
-  const cleanWord = word.trim();
-  const rate: AudioPlaybackRate = options.rate === 0.75 ? 0.75 : 1;
-  if (!cleanWord) {
-    return {
-      ok: false,
-      source: 'unavailable',
-      accent,
-      word: cleanWord,
-      error: '空词条无法播放发音',
-    };
-  }
-
-  stopWordAudio();
-  const seq = playbackSeq;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_ONLINE_TIMEOUT_MS;
-  const speechTimeoutMs = options.speechTimeoutMs ?? DEFAULT_SPEECH_START_TIMEOUT_MS;
-
-  if (!options.preferSpeech) {
-    const onlineOk = await playOnlineYoudao(
-      cleanWord,
-      accent,
-      timeoutMs,
-      rate,
-      seq,
-      options.onEnd,
-    );
-    if (seq !== playbackSeq) {
-      return {
-        ok: false,
-        source: 'unavailable',
-        accent,
-        word: cleanWord,
-        error: '播放已被新请求取代',
-      };
-    }
-    if (onlineOk) {
-      return {
-        ok: true,
-        source: 'online',
-        accent,
-        word: cleanWord,
-      };
-    }
-  }
-
-  if (seq !== playbackSeq) {
-    return {
-      ok: false,
-      source: 'unavailable',
-      accent,
-      word: cleanWord,
-      error: '播放已被新请求取代',
-    };
-  }
-
-  const speechOk = await playWebSpeech(
-    cleanWord,
-    accent,
-    speechTimeoutMs,
-    rate,
-    seq,
-    options.onEnd,
-  );
-  if (seq !== playbackSeq) {
-    return {
-      ok: false,
-      source: 'unavailable',
-      accent,
-      word: cleanWord,
-      error: '播放已被新请求取代',
-    };
-  }
-  if (speechOk) {
-    return {
-      ok: true,
-      source: 'speech',
-      accent,
-      word: cleanWord,
-    };
-  }
-
-  return {
-    ok: false,
-    source: 'unavailable',
-    accent,
-    word: cleanWord,
-    error: '当前设备暂不支持在线或本地语音播报',
-  };
-}
-
-function playOnlineSentenceYoudao(
-  text: string,
-  accent: AccentType,
+async function playOnlineAudioUrl(
+  url: string,
   rate: AudioPlaybackRate,
   timeoutMs: number,
   seq: number,
   onProgress?: (progress: number) => void,
   onEnd?: () => void,
 ): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
-      resolve(false);
-      return;
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
+  if (seq !== playbackSeq) {
+    return false;
+  }
+
+  let mediaUrl = url;
+  let objectUrl: string | null = null;
+
+  if (isCapacitorNativePlatform()) {
+    const fetchedBlobUrl = await fetchNativeAudioBlobUrl(url, timeoutMs);
+    if (seq !== playbackSeq) {
+      revokeObjectUrl(fetchedBlobUrl);
+      return false;
     }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (!fetchedBlobUrl) {
+      return false;
+    }
+    objectUrl = fetchedBlobUrl;
+    activeObjectUrl = fetchedBlobUrl;
+    mediaUrl = fetchedBlobUrl;
+  }
+
+  return new Promise<boolean>((resolve) => {
+    if (seq !== playbackSeq) {
+      revokeObjectUrl(objectUrl);
       resolve(false);
       return;
     }
 
-    const audio = new Audio(getYoudaoAudioUrl(text, accent));
+    const audio = new Audio(mediaUrl);
     audio.preload = 'auto';
     audio.playbackRate = rate;
     activeAudioElement = audio;
@@ -551,6 +347,8 @@ function playOnlineSentenceYoudao(
     const cleanup = () => {
       clearTimeout(timer);
       removeAllListeners();
+      revokeObjectUrl(objectUrl);
+      objectUrl = null;
       if (activePlaybackCleanup === cleanup) {
         activePlaybackCleanup = null;
       }
@@ -649,6 +447,11 @@ function playOnlineSentenceYoudao(
               finish(false);
               return;
             }
+            try {
+              audio.playbackRate = rate;
+            } catch {
+              // ignore playbackRate errors on restricted WebViews
+            }
             finish(true);
           })
           .catch(() => finish(false));
@@ -659,10 +462,11 @@ function playOnlineSentenceYoudao(
   });
 }
 
-function playSentenceWebSpeech(
+function playWebSpeechUtterance(
   text: string,
   accent: AccentType,
   rate: AudioPlaybackRate,
+  normalSpeechRate: number,
   startTimeoutMs: number,
   seq: number,
   onProgress?: (progress: number) => void,
@@ -686,7 +490,7 @@ function playSentenceWebSpeech(
       const utterance = new SpeechSynthesisUtterance(text);
       const targetLang = accent === 'uk' ? 'en-GB' : 'en-US';
       utterance.lang = targetLang;
-      utterance.rate = rate === 0.75 ? 0.75 : 0.96;
+      utterance.rate = rate === 0.75 ? 0.75 : normalSpeechRate;
 
       const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
       const exactVoice = voices.find(
@@ -788,6 +592,8 @@ function playSentenceWebSpeech(
         }
       };
 
+      // Honest timeout: if neither onstart nor onend fires (e.g., silent Android WebView /
+      // blocked autoplay on iOS WKWebView), cancel and report false instead of faking success.
       const guardTimer = setTimeout(() => {
         try {
           synth.cancel();
@@ -805,9 +611,246 @@ function playSentenceWebSpeech(
 }
 
 /**
- * Play English sentence or paragraph narration.
- * Short online sentences (<= 160 chars) try Youdao dictvoice first with playbackRate,
- * falling back seamlessly to Web Speech Synthesis on timeout, error, offline, or long text.
+ * Play English word pronunciation with 4-tier failover:
+ * 1) Youdao word audio -> 2) Baidu TTS -> 3) Capacitor Native TTS -> 4) Web Speech API.
+ */
+export async function playWordAudio(
+  word: string,
+  accent: AccentType = 'uk',
+  options: {
+    timeoutMs?: number;
+    speechTimeoutMs?: number;
+    preferSpeech?: boolean;
+    rate?: AudioPlaybackRate;
+    onEnd?: () => void;
+  } = {},
+): Promise<AudioPlayResult> {
+  const cleanWord = word.trim();
+  const rate: AudioPlaybackRate = options.rate === 0.75 ? 0.75 : 1;
+  if (!cleanWord) {
+    return {
+      ok: false,
+      source: 'unavailable',
+      accent,
+      word: cleanWord,
+      error: '空词条无法播放发音',
+    };
+  }
+
+  stopWordAudio();
+  const seq = playbackSeq;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_ONLINE_TIMEOUT_MS;
+  const speechTimeoutMs = options.speechTimeoutMs ?? DEFAULT_SPEECH_START_TIMEOUT_MS;
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+
+  if (!options.preferSpeech && isOnline) {
+    // Tier 1: Youdao word pronunciation
+    const youdaoOk = await playOnlineAudioUrl(
+      getYoudaoAudioUrl(cleanWord, accent),
+      rate,
+      timeoutMs,
+      seq,
+      undefined,
+      options.onEnd,
+    );
+    if (seq !== playbackSeq) {
+      return {
+        ok: false,
+        source: 'unavailable',
+        accent,
+        word: cleanWord,
+        error: '播放已被新请求取代',
+      };
+    }
+    if (youdaoOk) {
+      return {
+        ok: true,
+        source: 'online',
+        accent,
+        word: cleanWord,
+      };
+    }
+
+    // Tier 2: Baidu TTS
+    const baiduOk = await playOnlineAudioUrl(
+      getBaiduTtsUrl(cleanWord, accent),
+      rate,
+      timeoutMs,
+      seq,
+      undefined,
+      options.onEnd,
+    );
+    if (seq !== playbackSeq) {
+      return {
+        ok: false,
+        source: 'unavailable',
+        accent,
+        word: cleanWord,
+        error: '播放已被新请求取代',
+      };
+    }
+    if (baiduOk) {
+      return {
+        ok: true,
+        source: 'online',
+        accent,
+        word: cleanWord,
+      };
+    }
+  }
+
+  if (seq !== playbackSeq) {
+    return {
+      ok: false,
+      source: 'unavailable',
+      accent,
+      word: cleanWord,
+      error: '播放已被新请求取代',
+    };
+  }
+
+  // Tier 3: Capacitor Native TTS (native platforms only)
+  if (isCapacitorNativePlatform()) {
+    const nativeOk = await speakNativeTts(cleanWord, {
+      accent,
+      rate,
+      isStillActive: () => seq === playbackSeq,
+      onEnd: options.onEnd,
+    });
+    if (seq !== playbackSeq) {
+      return {
+        ok: false,
+        source: 'unavailable',
+        accent,
+        word: cleanWord,
+        error: '播放已被新请求取代',
+      };
+    }
+    if (nativeOk) {
+      return {
+        ok: true,
+        source: 'speech',
+        accent,
+        word: cleanWord,
+      };
+    }
+  }
+
+  // Tier 4: Web Speech Synthesis
+  const speechOk = await playWebSpeechUtterance(
+    cleanWord,
+    accent,
+    rate,
+    0.95,
+    speechTimeoutMs,
+    seq,
+    undefined,
+    options.onEnd,
+  );
+  if (seq !== playbackSeq) {
+    return {
+      ok: false,
+      source: 'unavailable',
+      accent,
+      word: cleanWord,
+      error: '播放已被新请求取代',
+    };
+  }
+  if (speechOk) {
+    return {
+      ok: true,
+      source: 'speech',
+      accent,
+      word: cleanWord,
+    };
+  }
+
+  return {
+    ok: false,
+    source: 'unavailable',
+    accent,
+    word: cleanWord,
+    error: '当前设备暂不支持在线或本地语音播报',
+  };
+}
+
+async function playSentenceChunk(
+  chunkText: string,
+  accent: AccentType,
+  rate: AudioPlaybackRate,
+  timeoutMs: number,
+  speechTimeoutMs: number,
+  preferSpeech: boolean,
+  isOnline: boolean,
+  seq: number,
+  onChunkProgress?: (ratio: number) => void,
+  onChunkEnd?: () => void,
+): Promise<AudioPlaybackSource> {
+  if (!preferSpeech && isOnline) {
+    // Tier 1: Baidu TTS
+    const baiduOk = await playOnlineAudioUrl(
+      getBaiduTtsUrl(chunkText, accent),
+      rate,
+      timeoutMs,
+      seq,
+      onChunkProgress,
+      onChunkEnd,
+    );
+    if (seq !== playbackSeq) return 'unavailable';
+    if (baiduOk) return 'online';
+
+    // Tier 2: Google TTS
+    const googleOk = await playOnlineAudioUrl(
+      getGoogleTtsUrl(chunkText, accent),
+      rate,
+      timeoutMs,
+      seq,
+      onChunkProgress,
+      onChunkEnd,
+    );
+    if (seq !== playbackSeq) return 'unavailable';
+    if (googleOk) return 'online';
+  }
+
+  if (seq !== playbackSeq) return 'unavailable';
+
+  // Tier 3: Capacitor Native TTS (native platforms only)
+  if (isCapacitorNativePlatform()) {
+    const nativeOk = await speakNativeTts(chunkText, {
+      accent,
+      rate,
+      isStillActive: () => seq === playbackSeq,
+      onEnd: () => {
+        if (seq !== playbackSeq) return;
+        onChunkProgress?.(1);
+        onChunkEnd?.();
+      },
+    });
+    if (seq !== playbackSeq) return 'unavailable';
+    if (nativeOk) return 'speech';
+  }
+
+  // Tier 4: Web Speech API
+  const speechOk = await playWebSpeechUtterance(
+    chunkText,
+    accent,
+    rate,
+    0.96,
+    speechTimeoutMs,
+    seq,
+    onChunkProgress,
+    onChunkEnd,
+  );
+  if (seq !== playbackSeq) return 'unavailable';
+  if (speechOk) return 'speech';
+
+  return 'unavailable';
+}
+
+/**
+ * Play English sentence or paragraph narration using chunked sequential playback
+ * and 4-tier failover per chunk:
+ * 1) Baidu TTS -> 2) Google TTS -> 3) Capacitor Native TTS -> 4) Web Speech API.
  */
 export async function playSentenceAudio(
   sentence: string,
@@ -828,45 +871,78 @@ export async function playSentenceAudio(
     };
   }
 
+  const chunks = splitTextIntoTtsChunks(cleanText, DEFAULT_TTS_CHUNK_MAX_CHARS);
+  if (chunks.length === 0) {
+    return {
+      ok: false,
+      source: 'unavailable',
+      accent,
+      rate,
+      text: cleanText,
+      error: '空文本无法播放朗读',
+    };
+  }
+
   stopWordAudio();
   const seq = playbackSeq;
   const timeoutMs = options.timeoutMs ?? DEFAULT_SENTENCE_ONLINE_TIMEOUT_MS;
   const speechTimeoutMs = options.speechTimeoutMs ?? DEFAULT_SPEECH_START_TIMEOUT_MS;
+  const preferSpeech = Boolean(options.preferSpeech);
   const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
-  const canTryYoudao =
-    !options.preferSpeech && isOnline && cleanText.length <= MAX_YOUDAO_SENTENCE_LENGTH;
 
-  if (canTryYoudao) {
-    const onlineOk = await playOnlineSentenceYoudao(
-      cleanText,
+  const startChunk = async (chunkIndex: number): Promise<AudioPlaybackSource> => {
+    if (seq !== playbackSeq) {
+      return 'unavailable';
+    }
+
+    const chunkText = chunks[chunkIndex]!;
+    let advanced = false;
+
+    const onChunkProgress = options.onProgress
+      ? (ratio: number) => {
+          if (seq !== playbackSeq) return;
+          const clamped = Math.min(1, Math.max(0, ratio));
+          // Emit final 1.0 exactly once when the last chunk finishes.
+          if (clamped >= 1 && chunkIndex === chunks.length - 1) return;
+          options.onProgress!((chunkIndex + clamped) / chunks.length);
+        }
+      : undefined;
+
+    const advance = () => {
+      if (advanced || seq !== playbackSeq) return;
+      advanced = true;
+      const nextIndex = chunkIndex + 1;
+      if (nextIndex >= chunks.length) {
+        options.onProgress?.(1);
+        options.onEnd?.();
+        return;
+      }
+      void startChunk(nextIndex);
+    };
+
+    const source = await playSentenceChunk(
+      chunkText,
       accent,
       rate,
       timeoutMs,
+      speechTimeoutMs,
+      preferSpeech,
+      isOnline,
       seq,
-      options.onProgress,
-      options.onEnd,
+      onChunkProgress,
+      advance,
     );
-    if (seq !== playbackSeq) {
-      return {
-        ok: false,
-        source: 'unavailable',
-        accent,
-        rate,
-        text: cleanText,
-        error: '播放已被新请求取代',
-      };
-    }
-    if (onlineOk) {
-      return {
-        ok: true,
-        source: 'online',
-        accent,
-        rate,
-        text: cleanText,
-      };
-    }
-  }
 
+    // If a subsequent chunk fails all 4 tiers during multi-chunk narration,
+    // advance so narration does not stall silently.
+    if (source === 'unavailable' && chunkIndex > 0 && seq === playbackSeq) {
+      advance();
+    }
+
+    return source;
+  };
+
+  const firstSource = await startChunk(0);
   if (seq !== playbackSeq) {
     return {
       ok: false,
@@ -878,29 +954,10 @@ export async function playSentenceAudio(
     };
   }
 
-  const speechOk = await playSentenceWebSpeech(
-    cleanText,
-    accent,
-    rate,
-    speechTimeoutMs,
-    seq,
-    options.onProgress,
-    options.onEnd,
-  );
-  if (seq !== playbackSeq) {
-    return {
-      ok: false,
-      source: 'unavailable',
-      accent,
-      rate,
-      text: cleanText,
-      error: '播放已被新请求取代',
-    };
-  }
-  if (speechOk) {
+  if (firstSource !== 'unavailable') {
     return {
       ok: true,
-      source: 'speech',
+      source: firstSource,
       accent,
       rate,
       text: cleanText,
