@@ -12,6 +12,7 @@ import type {
   QuizSessionRecord,
   SrsState,
   WordEntry,
+  WordMnemonic,
   WordProgressSyncItem,
 } from '../types';
 import { buildGistSyncBackupV3 } from './exporter';
@@ -442,6 +443,17 @@ function validateBackupPayload(raw: unknown): ExportBackupPayload | GistSyncBack
   return v2 as ExportBackupPayload;
 }
 
+function cloneMnemonic(mnemonic?: WordMnemonic): WordMnemonic | undefined {
+  if (!mnemonic || typeof mnemonic !== 'object') return undefined;
+  const text = typeof mnemonic.text === 'string' ? mnemonic.text.trim() : '';
+  if (!text) return undefined;
+  return {
+    type: mnemonic.type,
+    text,
+    ...(mnemonic.updatedAt ? { updatedAt: mnemonic.updatedAt } : {}),
+  };
+}
+
 function mergeSingleWordEntry(
   existing: WordEntry | undefined,
   incoming: WordEntry,
@@ -455,6 +467,7 @@ function mergeSingleWordEntry(
   const existingTs = getWordFreshnessMs(existing);
 
   if (options?.preserveExistingContent) {
+    const incomingMnemonic = cloneMnemonic(incoming.mnemonic);
     if (incomingTs > existingTs) {
       const next: WordEntry = {
         ...existing,
@@ -463,6 +476,8 @@ function mergeSingleWordEntry(
         bookStatus: incoming.bookStatus,
         srs: cloneSrsOrDefault(incoming.srs),
         ...(incoming.notes !== undefined ? { notes: incoming.notes } : {}),
+        ...(incomingMnemonic ? { mnemonic: incomingMnemonic } : {}),
+        ...(typeof incoming.chopped === 'boolean' ? { chopped: incoming.chopped } : {}),
         updatedAt: incoming.updatedAt || existing.updatedAt,
       };
       return { next, changed: JSON.stringify(existing) !== JSON.stringify(next) };
@@ -470,10 +485,15 @@ function mergeSingleWordEntry(
     if (incomingTs === existingTs) {
       const nextLearned = Boolean(existing.learnedInChapter || incoming.learnedInChapter);
       const nextInWordbook = Boolean(existing.inWordbook || incoming.inWordbook);
+      const hasExistingMnemonic = Boolean(existing.mnemonic?.text?.trim());
       const next: WordEntry = {
         ...existing,
         learnedInChapter: nextLearned,
         inWordbook: nextInWordbook,
+        ...(!hasExistingMnemonic && incomingMnemonic ? { mnemonic: incomingMnemonic } : {}),
+        ...(existing.chopped === undefined && typeof incoming.chopped === 'boolean'
+          ? { chopped: incoming.chopped }
+          : {}),
       };
       return { next, changed: JSON.stringify(existing) !== JSON.stringify(next) };
     }
@@ -603,6 +623,7 @@ export async function mergeSyncBackupIntoDb(
 
           if (existing) {
             const existingTs = getWordFreshnessMs(existing);
+            const incomingMnemonic = cloneMnemonic(item.mnemonic);
             if (incomingTs > existingTs) {
               const next: WordEntry = {
                 ...existing,
@@ -611,6 +632,8 @@ export async function mergeSyncBackupIntoDb(
                 bookStatus: item.bookStatus,
                 srs: cloneSrsOrDefault(item.srs),
                 ...(item.notes !== undefined ? { notes: item.notes } : {}),
+                ...(incomingMnemonic ? { mnemonic: incomingMnemonic } : {}),
+                ...(typeof item.chopped === 'boolean' ? { chopped: item.chopped } : {}),
                 updatedAt: item.updatedAt || existing.updatedAt,
               };
               if (JSON.stringify(existing) !== JSON.stringify(next)) {
@@ -618,6 +641,7 @@ export async function mergeSyncBackupIntoDb(
               }
             } else if (incomingTs === existingTs) {
               const nextLearned = Boolean(existing.learnedInChapter || item.learnedInChapter);
+              const hasExistingMnemonic = Boolean(existing.mnemonic?.text?.trim());
               const next: WordEntry = {
                 ...existing,
                 learnedInChapter: nextLearned,
@@ -628,6 +652,12 @@ export async function mergeSyncBackupIntoDb(
                     : existing.bookStatus,
                 ...(existing.notes === undefined && item.notes !== undefined
                   ? { notes: item.notes }
+                  : {}),
+                ...(!hasExistingMnemonic && incomingMnemonic
+                  ? { mnemonic: incomingMnemonic }
+                  : {}),
+                ...(existing.chopped === undefined && typeof item.chopped === 'boolean'
+                  ? { chopped: item.chopped }
                   : {}),
               };
               if (JSON.stringify(existing) !== JSON.stringify(next)) {
@@ -647,6 +677,7 @@ export async function mergeSyncBackupIntoDb(
             const existingArch = archivedMap.get(item.id);
             const resolvedPackId: PackId =
               item.packId && item.packId !== 'custom' ? item.packId : DEFAULT_PACK_ID;
+            const incomingMnemonic = cloneMnemonic(item.mnemonic);
 
             if (!existingArch) {
               const archived: ArchivedWordProgress = {
@@ -657,6 +688,8 @@ export async function mergeSyncBackupIntoDb(
                 bookStatus: item.bookStatus,
                 srs: cloneSrsOrDefault(item.srs),
                 ...(item.notes !== undefined ? { notes: item.notes } : {}),
+                ...(incomingMnemonic ? { mnemonic: incomingMnemonic } : {}),
+                ...(typeof item.chopped === 'boolean' ? { chopped: item.chopped } : {}),
                 updatedAt: item.updatedAt || new Date().toISOString(),
               };
               archivedMap.set(archived.id, archived);
@@ -673,6 +706,8 @@ export async function mergeSyncBackupIntoDb(
                   bookStatus: item.bookStatus,
                   srs: cloneSrsOrDefault(item.srs),
                   ...(item.notes !== undefined ? { notes: item.notes } : {}),
+                  ...(incomingMnemonic ? { mnemonic: incomingMnemonic } : {}),
+                  ...(typeof item.chopped === 'boolean' ? { chopped: item.chopped } : {}),
                   updatedAt: item.updatedAt || existingArch.updatedAt,
                 };
                 if (JSON.stringify(existingArch) !== JSON.stringify(archived)) {

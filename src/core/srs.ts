@@ -345,8 +345,80 @@ const DUE_STATUS_PRIORITY: Record<BookStatus, number> = {
   known: 3,
 };
 
+export interface ChopPrevSnapshot {
+  chopped: boolean;
+  learnedInChapter: boolean;
+  inWordbook: boolean;
+  bookStatus: BookStatus;
+}
+
+/**
+ * Toggle "斩词" (mastered / kill word) status and return the previous snapshot
+ * so callers can offer lossless undo via `restoreChoppedWord`.
+ * - Chopping sets `chopped: true, learnedInChapter: true, inWordbook: false`.
+ * - Unchopping sets `chopped: false` while preserving `learnedInChapter`, `inWordbook`, and `bookStatus`.
+ */
+export async function toggleChopWord(
+  wordId: string,
+  chopped?: boolean,
+  database: OpenDictDB = db,
+  now: Date = new Date(),
+): Promise<{ updated?: WordEntry; prev?: ChopPrevSnapshot }> {
+  const existing = await database.words.get(wordId);
+  if (!existing) {
+    return {};
+  }
+  const prev: ChopPrevSnapshot = {
+    chopped: Boolean(existing.chopped),
+    learnedInChapter: Boolean(existing.learnedInChapter),
+    inWordbook: Boolean(existing.inWordbook),
+    bookStatus: existing.bookStatus,
+  };
+  const nextChopped = typeof chopped === 'boolean' ? chopped : !prev.chopped;
+  const updated: WordEntry = nextChopped
+    ? {
+        ...existing,
+        chopped: true,
+        learnedInChapter: true,
+        inWordbook: false,
+        updatedAt: now.toISOString(),
+      }
+    : {
+        ...existing,
+        chopped: false,
+        updatedAt: now.toISOString(),
+      };
+  await database.words.put(updated);
+  return { updated, prev };
+}
+
+/**
+ * Losslessly restore the four fields captured by `toggleChopWord`.
+ */
+export async function restoreChoppedWord(
+  wordId: string,
+  prev: ChopPrevSnapshot,
+  database: OpenDictDB = db,
+  now: Date = new Date(),
+): Promise<WordEntry | undefined> {
+  const existing = await database.words.get(wordId);
+  if (!existing) {
+    return undefined;
+  }
+  const updated: WordEntry = {
+    ...existing,
+    chopped: prev.chopped,
+    learnedInChapter: prev.learnedInChapter,
+    inWordbook: prev.inWordbook,
+    bookStatus: prev.bookStatus,
+    updatedAt: now.toISOString(),
+  };
+  await database.words.put(updated);
+  return updated;
+}
+
 export function isWordLearned(word: WordEntry): boolean {
-  return Boolean(word.learnedInChapter) || word.bookStatus !== 'new';
+  return Boolean(word.learnedInChapter) || Boolean(word.chopped) || word.bookStatus !== 'new';
 }
 
 /**
@@ -366,7 +438,9 @@ export function buildTodayQueue(
   const dailyNewLimit = Math.max(0, options.dailyNewLimit ?? 20);
 
   const dueQueue = words
-    .filter((w) => (w.bookStatus !== 'new' || w.inWordbook) && w.srs.dueDate <= today)
+    .filter(
+      (w) => w.chopped !== true && (w.bookStatus !== 'new' || w.inWordbook) && w.srs.dueDate <= today,
+    )
     .sort((a, b) => {
       const statusDiff = DUE_STATUS_PRIORITY[a.bookStatus] - DUE_STATUS_PRIORITY[b.bookStatus];
       if (statusDiff !== 0) return statusDiff;

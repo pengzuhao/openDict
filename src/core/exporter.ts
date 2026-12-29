@@ -55,11 +55,13 @@ function sanitizeSettingsForBackup(settings: AppSettings, includeApiKey: boolean
 export function hasUserWordProgress(word: WordEntry): boolean {
   return Boolean(
     word.learnedInChapter === true ||
+      word.chopped === true ||
       word.inWordbook === true ||
       word.bookStatus !== 'new' ||
       (word.srs?.reps ?? 0) > 0 ||
       (word.srs?.lapses ?? 0) > 0 ||
-      Boolean(word.notes?.trim()),
+      Boolean(word.notes?.trim()) ||
+      Boolean(word.mnemonic?.text?.trim()),
   );
 }
 
@@ -88,6 +90,7 @@ function toWordProgressSyncItem(
   word: WordEntry | ArchivedWordProgress,
 ): WordProgressSyncItem {
   const hasNotes = Boolean(word.notes?.trim());
+  const hasMnemonic = Boolean(word.mnemonic?.text?.trim());
   return {
     id: word.id,
     ...(word.packId ? { packId: word.packId } : {}),
@@ -96,6 +99,8 @@ function toWordProgressSyncItem(
     bookStatus: word.bookStatus,
     srs: { ...word.srs },
     ...(hasNotes ? { notes: word.notes } : {}),
+    ...(hasMnemonic && word.mnemonic ? { mnemonic: { ...word.mnemonic } } : {}),
+    ...(typeof word.chopped === 'boolean' ? { chopped: word.chopped } : {}),
     updatedAt: word.updatedAt,
   };
 }
@@ -145,6 +150,8 @@ function buildWordbookFallbackSnapshot(word: WordEntry): WordEntry {
     source: word.source,
     ...(word.publishedBy ? { publishedBy: word.publishedBy } : {}),
     ...(word.notes !== undefined ? { notes: word.notes } : {}),
+    ...(word.mnemonic?.text?.trim() ? { mnemonic: { ...word.mnemonic } } : {}),
+    ...(typeof word.chopped === 'boolean' ? { chopped: word.chopped } : {}),
     createdAt: word.createdAt,
     updatedAt: word.updatedAt,
   };

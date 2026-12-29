@@ -213,6 +213,21 @@ export interface InstalledPackRecord {
   errorMessage?: string;
 }
 
+export type MnemonicType = 'root' | 'assoc' | 'confusable' | 'custom';
+
+export const MNEMONIC_TYPE_LABELS: Record<MnemonicType, string> = {
+  root: '词根拆解',
+  assoc: '谐音联想',
+  confusable: '形近辨析',
+  custom: '我的助记',
+};
+
+export interface WordMnemonic {
+  type: MnemonicType;
+  text: string;
+  updatedAt?: string;
+}
+
 export interface ArchivedWordProgress {
   id: string;
   packId: PackId;
@@ -223,6 +238,8 @@ export interface ArchivedWordProgress {
   bookStatus: BookStatus;
   srs: SrsState;
   notes?: string;
+  mnemonic?: WordMnemonic;
+  chopped?: boolean;
   updatedAt: string;
 }
 
@@ -348,6 +365,12 @@ export interface WordEntry {
   derivatives: WordDerivative[];
   /** 后台预置或 AI 生成的精炼 AI 释义 / 记忆要点 */
   aiExplanation?: string;
+  /** 结构化助记（词根拆解 / 谐音联想 / 形近辨析 / 我的助记），与 static content 解耦 */
+  mnemonic?: WordMnemonic;
+  /** 已斩词标记：计入已学并从今日到期队列排除 */
+  chopped?: boolean;
+  /** 最近一次词内 AI 补全时间 */
+  aiEnrichedAt?: string;
   /** 是否已在所属 20 词章节中完成初学 */
   learnedInChapter: boolean;
   /** 是否加入生词本 */
@@ -710,6 +733,8 @@ export interface WordProgressSyncItem {
   bookStatus: BookStatus;
   srs: SrsState;
   notes?: string;
+  mnemonic?: WordMnemonic;
+  chopped?: boolean;
   updatedAt: string;
 }
 

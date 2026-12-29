@@ -285,6 +285,8 @@ function materializeShardWord(
       bookStatus: archived.bookStatus,
       srs: archived.srs ? { ...archived.srs } : baseWord.srs,
       notes: archived.notes,
+      ...(archived.mnemonic?.text?.trim() ? { mnemonic: { ...archived.mnemonic } } : {}),
+      ...(typeof archived.chopped === 'boolean' ? { chopped: archived.chopped } : {}),
       updatedAt: archived.updatedAt || nowIso,
     };
   }
@@ -932,9 +934,11 @@ export interface UninstallOptionalPackResult {
 function hasWordLearningProgress(word: WordEntry): boolean {
   return Boolean(
     word.learnedInChapter ||
+      word.chopped ||
       word.bookStatus !== 'new' ||
       (word.srs?.reps ?? 0) > 0 ||
-      (word.srs?.lapses ?? 0) > 0,
+      (word.srs?.lapses ?? 0) > 0 ||
+      Boolean(word.mnemonic?.text?.trim()),
   );
 }
 
@@ -1010,6 +1014,8 @@ export async function uninstallOptionalPack(
             bookStatus: word.bookStatus,
             srs: { ...word.srs },
             ...(word.notes ? { notes: word.notes } : {}),
+            ...(word.mnemonic?.text?.trim() ? { mnemonic: { ...word.mnemonic } } : {}),
+            ...(typeof word.chopped === 'boolean' ? { chopped: word.chopped } : {}),
             updatedAt: word.updatedAt || nowIso,
           });
           archivedProgressCount += 1;
