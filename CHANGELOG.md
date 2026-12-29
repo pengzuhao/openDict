@@ -4,6 +4,18 @@ All notable changes to OpenDict will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-30
+
+### Added
+- **Example Sentence Audio & Story Narration (`src/core/audio.ts`, `ExampleAudioRow`, `StoryReaderPanel`)**: Adds sentence-level UK/US playback with `0.75x / 1.0x` speed toggle, Youdao short-sentence → Web Speech fallback, target-word highlighting, `YouGlish` external reference links, and full-story / per-paragraph reading with active highlight.
+- **Stacked Derivative Navigation & Custom Pack Collection (`WordDetailSheet`, `WordAttributesCard`, `WordAiPanel`, `src/core/wordActions.ts`)**: Makes derivative cards clickable across study, review, and AI panels with a multi-hop history stack and `← 返回` breadcrumb. Uncollected derivatives open a lightweight preview supporting one-tap AI 9-attribute enrichment and globally deduplicated collection into the `custom` pack.
+- **Structured Mnemonics & On-Demand Ch.6+ Enrichment (`MnemonicCard`, `src/core/wordActions.ts`)**: Adds inline editable mnemonics (`词根拆解 / 谐音联想 / 形近辨析 / 我的助记`), amber highlight pinning for stubborn Wordbook entries (`lapses >= 2`), and one-tap AI enrichment for sparse Ch.6+ words without overwriting user mnemonics or progress. Propagates `mnemonic` and `chopped` cleanly across Gist v3 sync and pack uninstall/reinstall archives without leaking static dictionary bodies (`NN-13`).
+- **Commuter Radio & One-Tap Chop Word (`CommuterRadioBar`, `src/core/srs.ts`, `TodayStudyPage`, `WordbookPage`, `ChaptersPage`)**: Adds a bottom mini player looping `word → meaning → example` with blind listening mode, speed toggle, and `Media Session` lock-screen controls; adds reversible one-tap「斩」word skipping with a 4s undo toast and chapter-list restoration.
+
+### Fixed
+- **Derivative Sheet Initial Stack (`WordDetailSheet`)**: Preserves the source root word when opening a sheet with both `word` and `initialDerivative`, resolving existing library entries so the return breadcrumb renders on the first hop.
+- **Commuter Radio Positioning (`CommuterRadioBar`)**: Moves the floating radio bar cleanly above `bottom-nav` (`bottom-[calc(60px+env(safe-area-inset-bottom,0px))] z-[35]`) so controls are never intercepted by the navigation bar while staying below modals (`z-40`).
+
 ## [1.2.1] - 2026-12-29
 
 ### Fixed

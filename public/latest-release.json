@@ -1,19 +1,19 @@
 {
-  "tag_name": "v1.2.1",
-  "name": "OpenDict v1.2.1",
-  "html_url": "https://github.com/pengzuhao/openDict/releases/tag/v1.2.1",
-  "published_at": "2026-12-29T12:00:00Z",
-  "body": "- Fix Android APK/IPA local vocab pack hydration (`no protocol: ./data/packs/...`) by keeping relative/local bundled assets on WebView fetch.\n- Fix remote optional pack downloads on Capacitor native so raw bytes are preserved for SHA-256 verification.\n- Add GitHub Pages static release metadata fallback when GitHub API returns 403/429 rate limits on shared mobile IPs.",
+  "tag_name": "v1.3.0",
+  "name": "OpenDict v1.3.0",
+  "html_url": "https://github.com/pengzuhao/openDict/releases/tag/v1.3.0",
+  "published_at": "2026-12-30T00:18:00Z",
+  "body": "- Example sentence audio & story narration with 0.75x/1.0x speed toggle, Youdao → Web Speech fallback, target-word highlight, and YouGlish external link.\n- Stacked clickable derivative navigation with return breadcrumb, lightweight preview, AI 9-attribute enrichment, and deduplicated collection into custom pack.\n- Editable structured mnemonics (4 tags), stubborn-word pinning (lapses >= 2), and Ch.6+ on-demand AI enrichment with Gist v3 & pack archive preservation (NN-13).\n- Commuter radio mini bar (word → meaning → example loop, blind mode, Media Session) and reversible one-tap chop word with 4s undo toast.",
   "assets": [
     {
-      "name": "openDict-v1.2.1-android.apk",
-      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.2.1/openDict-v1.2.1-android.apk",
-      "size": 3806363
+      "name": "openDict-v1.3.0-android.apk",
+      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.3.0/openDict-v1.3.0-android.apk",
+      "size": 3822747
     },
     {
-      "name": "openDict-v1.2.1-ios-unsigned.ipa",
-      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.2.1/openDict-v1.2.1-ios-unsigned.ipa",
-      "size": 1267196
+      "name": "openDict-v1.3.0-ios-unsigned.ipa",
+      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.3.0/openDict-v1.3.0-ios-unsigned.ipa",
+      "size": 1282224
     }
   ]
 }
