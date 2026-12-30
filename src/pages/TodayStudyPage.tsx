@@ -544,7 +544,7 @@ export function TodayStudyPage({
     >
       {/* Top Concise Chapter Progress & Control Strip */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-2.5 shadow-xs">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2">
           <div className="flex min-w-0 items-center justify-between gap-2">
             <div
               className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)]"
@@ -553,24 +553,24 @@ export function TodayStudyPage({
               {activeChapterSummary ? (
                 <>
                   {effectiveStudyPackId !== DEFAULT_PACK_ID && (
-                    <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)]">
+                    <span className="shrink-0 whitespace-nowrap rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)]">
                       {STUDY_PACK_SHORT_LABELS[effectiveStudyPackId] ?? effectiveStudyPackId}
                     </span>
                   )}
-                  <span className="rounded-md bg-[var(--brand-soft)] px-2 py-0.5 font-semibold text-[var(--brand-ink)]">
+                  <span className="shrink-0 whitespace-nowrap rounded-md bg-[var(--brand-soft)] px-2 py-0.5 font-semibold text-[var(--brand-ink)]">
                     第 {activeChapterSummary.chapter} 章
                   </span>
-                  <span className="font-semibold text-[var(--ink-primary)]">
+                  <span className="shrink-0 whitespace-nowrap font-semibold text-[var(--ink-primary)]">
                     已学 {learnedCount} / {totalInChapter}
                   </span>
                   {chapterWordbookCount > 0 && (
-                    <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                    <span className="shrink-0 whitespace-nowrap rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                       生词本 {chapterWordbookCount}
                     </span>
                   )}
                 </>
               ) : (
-                <span>准备章节词库</span>
+                <span className="shrink-0 whitespace-nowrap">准备章节词库</span>
               )}
             </div>
 
@@ -590,13 +590,13 @@ export function TodayStudyPage({
             </button>
           </div>
 
-          <div className="flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0">
+          <div className="flex w-full items-center gap-2">
             <select
               aria-label="切换学习章节"
               value={selectedChapter === null ? 'auto' : String(selectedChapter)}
               onChange={(e) => handleChapterChange(e.target.value)}
               data-testid="today-chapter-select"
-              className="min-h-[44px] min-w-0 flex-1 truncate rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-[13px] font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none sm:w-auto sm:max-w-[280px] sm:flex-initial"
+              className="min-h-[44px] min-w-0 flex-1 truncate rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-[13px] font-medium text-[var(--ink-primary)] focus:border-[var(--brand-primary)] focus:outline-none"
             >
               <option value="auto">自动推进章节</option>
               {chapterSummaries.map((ch) => {

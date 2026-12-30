@@ -591,14 +591,14 @@ describe('packManager downloads, verification, merging, archiving & hydration', 
     await testDb.words.put({
       ...edited,
       aiExplanation: '手动编辑的解释',
-      updatedAt: '2026-12-30T00:00:00.000Z',
+      updatedAt: new Date(Date.parse(edited.createdAt) + 60_000).toISOString(),
     });
     // 4. Item with user notes
     const noted = (await testDb.words.get('noted-item'))!;
     await testDb.words.put({
       ...noted,
       notes: '听力容易漏写双写字母',
-      updatedAt: '2026-12-30T00:00:00.000Z',
+      updatedAt: new Date(Date.parse(noted.createdAt) + 60_000).toISOString(),
     });
 
     const uninstallRes = await uninstallOptionalPack(packId, { database: testDb });

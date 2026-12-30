@@ -2055,4 +2055,92 @@ test.describe('OpenDict V1 Dual-Viewport E2E Suite', () => {
     await radioBar.getByTestId('commuter-radio-close').click();
     await expect(radioBar).toBeHidden();
   });
+
+  test('today study top strip stays non-overlapping and single-line across mobile & desktop frames', async ({
+    page,
+  }, testInfo) => {
+    const tracker = attachErrorTracker(page);
+    await bootApp(page);
+
+    // Trigger all status badges simultaneously (chapter, learned count, wordbook count)
+    await page.getByTestId('study-toggle-wordbook').click();
+    await page.getByTestId('study-mark-learned').click();
+    await expect(page.getByTestId('today-progress-strip')).toContainText('已学 1 / 20');
+    await expect(page.getByTestId('today-progress-strip')).toContainText('生词本 1');
+
+    const assertTopStripLayout = async (label: string) => {
+      const progressStrip = page.getByTestId('today-progress-strip');
+      const radioBtn = page.getByTestId('btn-toggle-radio');
+      const chapterSelect = page.getByTestId('today-chapter-select');
+      const expandBtn = page.getByTestId('toggle-default-expanded');
+
+      await expect(progressStrip).toBeVisible();
+      await expect(radioBtn).toBeVisible();
+      await expect(chapterSelect).toBeVisible();
+      await expect(expandBtn).toBeVisible();
+
+      const [progressBox, radioBox, selectBox, expandBox] = await Promise.all([
+        progressStrip.boundingBox(),
+        radioBtn.boundingBox(),
+        chapterSelect.boundingBox(),
+        expandBtn.boundingBox(),
+      ]);
+
+      expect(progressBox, `${label}: missing progressBox`).not.toBeNull();
+      expect(radioBox, `${label}: missing radioBox`).not.toBeNull();
+      expect(selectBox, `${label}: missing selectBox`).not.toBeNull();
+      expect(expandBox, `${label}: missing expandBox`).not.toBeNull();
+
+      // Row 1: progress strip and radio button must not overlap horizontally
+      expect(
+        progressBox!.x + progressBox!.width,
+        `${label}: progressStrip overlaps radioBtn`,
+      ).toBeLessThanOrEqual(radioBox!.x + 1);
+
+      // Row 2: select must sit cleanly below Row 1 (progressStrip and radioBtn)
+      const row1Bottom = Math.max(
+        progressBox!.y + progressBox!.height,
+        radioBox!.y + radioBox!.height,
+      );
+      expect(
+        row1Bottom,
+        `${label}: Row 1 overlaps chapter select (row1Bottom=${row1Bottom}, selectY=${selectBox!.y})`,
+      ).toBeLessThanOrEqual(selectBox!.y + 1);
+
+      // Row 2: chapter select and default-expanded button must not overlap horizontally
+      expect(
+        selectBox!.x + selectBox!.width,
+        `${label}: chapterSelect overlaps expandBtn`,
+      ).toBeLessThanOrEqual(expandBox!.x + 1);
+
+      // Every direct span inside today-progress-strip must stay single-line (no vertical CJK wrap)
+      const spans = progressStrip.locator(':scope > span');
+      const spanCount = await spans.count();
+      expect(spanCount, `${label}: expected >= 3 status spans`).toBeGreaterThanOrEqual(3);
+      for (let i = 0; i < spanCount; i += 1) {
+        const span = spans.nth(i);
+        const box = await span.boundingBox();
+        const text = (await span.innerText()).trim();
+        expect(box, `${label}: missing box for span "${text}"`).not.toBeNull();
+        expect(
+          box!.height,
+          `${label}: status span "${text}" wrapped vertically (height=${box!.height})`,
+        ).toBeLessThanOrEqual(32);
+      }
+
+      await assertNoHorizontalOverflow(page, label);
+    };
+
+    if (testInfo.project.name === 'desktop') {
+      await page.getByTestId('layout-btn-mobile').click();
+      await assertTopStripLayout('today-strip-desktop-mobile-frame');
+
+      await page.getByTestId('layout-btn-wide').click();
+      await assertTopStripLayout('today-strip-desktop-wide-frame');
+    } else {
+      await assertTopStripLayout('today-strip-mobile');
+    }
+
+    assertZeroErrors(tracker);
+  });
 });
