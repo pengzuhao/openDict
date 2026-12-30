@@ -1,19 +1,19 @@
 {
-  "tag_name": "v1.3.2",
-  "name": "OpenDict v1.3.2",
-  "html_url": "https://github.com/pengzuhao/openDict/releases/tag/v1.3.2",
-  "published_at": "2026-12-30T00:53:00Z",
-  "body": "- Prioritizes high-quality Google TTS (64kbps/24kHz) with a 60s circuit breaker before Baidu TTS (spd=4/3), Capacitor Native TTS, and Web Speech (preferring Natural/Neural/Enhanced voices).\n- Commuter radio now displays full unwrapped English example sentences (target-word highlighted), full Chinese translations, and current-accent phonetics.\n- Syncs the main study card to the active radio word while suppressing auto-play during radio sessions.",
+  "tag_name": "v1.3.3",
+  "name": "OpenDict v1.3.3",
+  "html_url": "https://github.com/pengzuhao/openDict/releases/tag/v1.3.3",
+  "published_at": "2026-12-30T10:15:00Z",
+  "body": "- Fixes the Today Study top chapter progress strip collapsing into vertical character-by-character CJK wrapping and overlapping the chapter dropdown inside desktop mobile-frame (480px) viewports.\n- Keeps chapter/progress/wordbook pills single-line (`shrink-0 whitespace-nowrap`) in a clean 2-row stacked layout across mobile, desktop mobile-frame, and wide modes.\n- Makes the `uninstallOptionalPack` unit test timestamp deterministic across system dates.",
   "assets": [
     {
-      "name": "openDict-v1.3.2-android.apk",
-      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.3.2/openDict-v1.3.2-android.apk",
+      "name": "openDict-v1.3.3-android.apk",
+      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.3.3/openDict-v1.3.3-android.apk",
       "size": 3827007
     },
     {
-      "name": "openDict-v1.3.2-ios-unsigned.ipa",
-      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.3.2/openDict-v1.3.2-ios-unsigned.ipa",
-      "size": 1307072
+      "name": "openDict-v1.3.3-ios-unsigned.ipa",
+      "browser_download_url": "https://github.com/pengzuhao/openDict/releases/download/v1.3.3/openDict-v1.3.3-ios-unsigned.ipa",
+      "size": 1307003
     }
   ]
 }

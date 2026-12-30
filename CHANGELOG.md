@@ -4,6 +4,12 @@ All notable changes to OpenDict will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.3] - 2026-12-30
+
+### Fixed
+- **Today Study Top Progress Strip Layout (`TodayStudyPage`)**: Keeps the chapter progress strip in a clean 2-row layout across mobile viewports, desktop mobile-frame (`480px`), and wide mode, and adds `shrink-0 whitespace-nowrap` to all chapter/progress/wordbook badges so CJK pills never wrap vertically character-by-character or get overlapped by the chapter dropdown.
+- **Deterministic Pack Uninstall Unit Test (`packManager.test.ts`)**: Computes `updatedAt` relative to `createdAt` instead of hardcoding `2026-12-30T00:00:00.000Z` so CI stays green across system dates.
+
 ## [1.3.2] - 2026-12-30
 
 ### Changed
